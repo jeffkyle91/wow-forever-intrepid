@@ -193,6 +193,13 @@ describe('the percentage', () => {
     assert.equal(attendancePercentText(null), 'no raids yet')
     assert.equal(attendancePercentText(0), '0%')
   })
+
+  test('an exact half rounds up', () => {
+    const tenRaids = [...Array.from({ length: 5 }, () => raid({ category: 'in', credit: 1 })), raid({ category: 'late', credit: 0.75 }), ...Array.from({ length: 4 }, () => raid({ category: 'absent-last-minute', credit: 0 }))]
+    assert.equal(attendancePercent(tenRaids, KEY), 57.5)
+    assert.equal(attendancePercentText(attendancePercent(tenRaids, KEY)), '58%')
+    assert.equal(attendancePercentText(attendancePercent([raid({ category: 'in', credit: 1 }), ...Array.from({ length: 7 }, () => raid({ category: 'absent-scheduled', credit: 0 }))], KEY)), '13%')
+  })
 })
 
 describe('stored documents', () => {

@@ -155,7 +155,8 @@ export function attendancePercent(records: readonly AttendanceFigureRecord[], ke
     counted += 1
     credits += row.credit
   }
-  return counted ? (credits / counted) * 100 : null
+  // Credits are multiples of ¼, so credits × 100 is a whole number and an exact half stays exact (5¾ of 10 is 57.5, which shows as 58%).
+  return counted ? (credits * 100) / counted : null
 }
 
 /** A figure as it is shown: "83%", or "no raids yet". */

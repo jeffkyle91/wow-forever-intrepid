@@ -1,0 +1,112 @@
+# Design: recording raid attendance (RAID-005)
+
+Status: slice 1 of 4 (record and correct) is built locally on `feat/attendance-record` and not pushed. It needs the Firestore rules deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan.
+
+## Who it is for, and what must not break
+
+Guild and Raid Leaders record who came to each raid after it starts, prefilled from the raid's starting snapshot, and correct it later. Members see nothing of it in slice 1: a record holds everyone's attendance, so the rules let only leaders read it. The starting snapshot stays as it was captured (attendance is a separate record), a correction never erases what was there (every save is a history entry with the old and new values), and a sign-up or a snapshot alone never counts as attendance until a leader saves it.
+
+## Data
+
+**`guilds/{guildId}/attendance/{raidId}`**, one document per raid, and nothing else in it:
+
+| Field | Meaning |
+| --- | --- |
+| `raidDate`, `raidName` | the raid's date and name as they stood when it was saved (the rules require them to equal the raid's) |
+| `people` | a map from a person to their row (below), at most 150 |
+| `rev` | 1 for the first record, one more on every correction |
+| `createdBy`, `createdAt` | who saved it first, and when (server time); never change |
+| `updatedBy`, `updatedAt` | who saved it last, and when (server time) |
+
+**No loot phase is stored.** The plan's section 6 listed the phase among a record's fields; instead the phase comes from `raidDate` and the phase start dates of RAID-019 (`phaseOfDate`), so correcting a start date in Settings never rewrites a record, and the grid (slice 2) places each record the way All raids places each raid.
+
+**A person** is the key of the map: `uid:{accountUid}` when the character played (or its main) is linked to an account, otherwise `char:{mainId ?? characterId}`, so an alt counts toward its main (`personKey` in `src/shared/raids/attendance.ts`). Linked characters are mains, so an alt is resolved through its main's link: an alt played by a linked main's account has the account's key, never a key of its own. Each **row** holds:
+
+| Field | Meaning |
+| --- | --- |
+| `name` | the account's display name, or the main's name, when it was recorded |
+| `category` | one of the seven below |
+| `credit` | what the row earns, a number saved with the row, so changing the late steps later never rewrites a past figure |
+| `lateStep` | on a Late row only: `under-15`, `15-60` or `over-60` |
+| `ready` | on either bench only: whether a leader confirmed the person was ready and around |
+| `characterId`, `characterName`, `className`, `specialization`, `role` | the character played, from the snapshot or the roster (`role` is Tank, Healer, Melee, Ranged or none) |
+
+| Category | Words | Credit | Counted |
+| --- | --- | --- | --- |
+| `in` | In | 1 | yes |
+| `late` | Late | ¾ under 15 minutes, ½ for 15 to 60, ¼ over an hour | yes |
+| `bench-guild` | Bench (guild) | 1 when ready, else 0 (an unconfirmed bench is a missed raid) | yes |
+| `bench-self` | Bench (self) | 1 when ready, else 0 | yes |
+| `absent-scheduled` | Absent, scheduled | 0 | yes |
+| `absent-last-minute` | Absent, last-minute | 0 | yes |
+| `not-counted` | Not counted | 0 | no: kept in the record, left out of every figure |
+
+**The percentage** is `attendancePercent` in the same module, the one calculation the grid and the dashboard will use: the credits of a person's rows divided by the raids that count for them, leaving out records that do not list them, Not counted rows and raids cancelled after they were recorded (the caller says which, from the raid). With nothing counted it is null, shown as "no raids yet", never 0%. Slice 1 does not show a figure anywhere.
+
+## The history: a collection of its own
+
+**`guilds/{guildId}/attendanceLog/{entryId}`**, id `attendance_{raidId}_{rev}`:
+
+| Field | Meaning |
+| --- | --- |
+| `at`, `by`, `byName` | server time, uid, and the member's display name (checked against the members document, as for the Log) |
+| `raidId`, `rev` | which record, which revision |
+| `action` | `create` for the first record, `edit` for a correction |
+| `item` | the raid's name as it was before the change (as saved, for the first record) |
+| `changed` | exactly which of `raidDate`, `raidName` and `people` differ between the record before and after the save |
+| `before`, `after` | their old and new values (a first record has nothing before) |
+| `reason` | optional, up to 300 characters |
+
+**Why not `auditLog`.** Every guild role reads `auditLog`, and the Log lists it with an unfiltered query (`subscribeAuditLog`). An attendance entry there would show everyone's attendance to Members, and a rule that hid attendance entries from them would refuse that query outright (a list query is refused when any document it could return is unreadable). A separate collection keeps the Log as it is. Its rules are written apart from `validAuditEntry` and `auditDescribesChange`, which are close to the 1,000 expressions a request may evaluate, so their headroom is unaffected.
+
+## Rules
+
+`firestore.rules` (`validAttendanceCreate`, `validAttendanceEdit`, `validAttendanceEntry`) is the authorization boundary:
+
+- Both collections are read and written by Guild and Raid Leaders only (`canManageRaid`). Members, strangers, other guilds and signed-out visitors read and write neither.
+- A record's create or update is accepted only with its entry written in the same request (`writtenNow`), and the entry only with its record written in the same batch (`getAfter`), so each needs the other.
+- `rev` is 1 on create and one more on every edit; `createdBy` and `createdAt` never change; `updatedBy` is the writer and `updatedAt` the request time. No other field is allowed.
+- `raidDate` and `raidName` equal the raid document's date and name at the write. The raid must exist, have a saved start that has passed (`startsAt <= request.time`) and not be cancelled. A raid marked complete can be recorded.
+- `people` is a map of at most 150 entries. **The rules cannot loop over a map's values**, so they cannot check a row: each row is checked by the app before it writes (`attendancePeopleProblems`, with unit tests: the key, the category, the credit for that category and step or tick, a step only on a Late row, a tick only on a bench row, and the character), and the app reads stored rows tolerantly (`readAttendanceRow`). A leader with a modified browser could store a row the app would not write; the history keeps it, and the app leaves it out and says so.
+- The entry must list exactly the changed fields, with old and new values equal to what the record had and has, and `item` must be the raid's name before the change. A save that changes nothing is refused.
+- A record is never deleted, and an entry is never changed or deleted.
+- Lookups for one save (a record and its entry): the member document (exists and get), the raid, the entry after the batch, and the record before and after it, well inside the 20 a batch may make. A 40-person and a 150-person record each save in one batch (`tests/rules/attendance.test.ts`).
+
+No index is needed: the list asks for records by `raidDate >=` and the history by `raidId ==`, both single-field. Deploy the rules before the hosting build.
+
+## The prefill
+
+When a leader opens a raid that is not recorded yet, the app reads that raid's starting snapshot once (the query Audit Info runs, then its character and account records) and suggests one row per person (`prefillAttendance` in `src/features/raid-history/attendancePrefill.ts`, pure, with unit tests). The accounts give who was invited, their sign-up and its bench kind; the characters give their placements, main, account, role, class and spec. In order:
+
+1. Placed in a team in any lineup: **In**. If their sign-up was Late: **Late** with no step yet, and the leader must pick one before saving.
+2. Otherwise on a lineup's bench: **Bench (guild)**, ready not ticked.
+3. Otherwise signed up Bench (the voluntary bench, `benchKind: 'self'`): **Bench (self)**, ready not ticked.
+4. Otherwise signed up Absent (unavailable dates are Absent sign-ups by the start): **Absent, scheduled**.
+5. Otherwise signed up to come (Accept, Tentative or Late) but not placed: **Bench (guild)**, ready not ticked.
+6. Otherwise invited with no response: **Absent, last-minute**.
+7. Anyone else is not listed.
+
+The character a row names is the one placed (the signed-up one when it is), else the one on the bench, else the sign-up's, else the invited main. A capture that is missing, still in progress or failed (RAID-015) starts with an empty list and says which; a partial capture is never used, because it can be missing people. Starting snapshots are taken by a daily run at 9:00 PM Eastern on or after a raid's start, so a raid that starts later than that has no snapshot until the next evening. Everything prefilled is a suggestion the leader can change before saving.
+
+## Where leaders record it
+
+Raid History has a third section, **Attendance**, after All raids, so no existing element moves. Its button and panel are rendered only when `ctx.identity.canEditRaidData`, so a Member, or a Guild Leader previewing a Member with VIEW AS, never mounts it, its reads or its write helper; its content mounts the first time a leader opens it.
+
+- The list: raids with a saved start that has passed and are not cancelled, newest first, 25 at a time, each marked Recorded or Not recorded. One listener reads the records dated from the oldest raid shown on.
+- Opening a raid: its record, grouped Tank, Healer, Melee, Ranged, then no role, with the count of each category and each row's category in words with its color; **Edit attendance**; and its history (who, when, the reason, and per person what changed, for example "Jorren Ashvale: In → Late ½"). One listener on the record and one on its history, only while it is open.
+- Not recorded yet: **Record attendance**, the editor, prefilled. Each row has one control for its category, a "how late" choice when Late and a "ready" tick on either bench; anyone on the roster who is not listed can be added (as In). Before saving it says how many bench rows are not ticked (they will count as missed), and it refuses to save while a Late row has no step, while nothing has changed, or when someone else saved since the list was started.
+- Saving is `saveRaidAttendance` in `src/guildApi.ts`: the record and its entry in one batch, with the busy, notice and error feedback of Mark complete.
+
+## Known limits
+
+- A Raid Leader cannot read other members' documents, so a person added from the roster, or placed without being invited, is named after their main when the snapshot has no display name for them; a Guild Leader's list uses the account's display name.
+- A raid moved or renamed after it was recorded keeps the old date and name in its record until a leader saves a correction, which brings them up to date (and lists them in the entry). The list marks a raid Recorded from the records dated from the oldest raid shown, so a record whose raid moved later than its old date may show as Not recorded in the list; opening the raid reads the record by its id and shows it.
+- A raid cancelled after it was recorded leaves the list; its record stays and is left out of figures.
+- The one-time launch reset (`docs/design/launch-reset.md`) erases loot only; attendance recorded before launch stays and would count in a three-month figure.
+
+## Still to build
+
+- Slice 2: the leader-only Attendance tab with the per-phase grid and both figures.
+- Slice 3: the "benched last time" marker in Scheduled Raids.
+- Slice 4: a member's own percentage on My dashboard, from a server function that returns only the caller's rows (Members cannot read the records).
+- RAID-006's readiness prompt later replaces the hand-ticked "ready".

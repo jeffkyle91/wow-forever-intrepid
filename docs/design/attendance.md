@@ -103,6 +103,7 @@ Raid History has a third section, **Attendance**, after All raids, so no existin
 - A raid moved or renamed after it was recorded keeps the old date and name in its record until a leader saves a correction, which brings them up to date (and lists them in the entry). The list marks a raid Recorded from the records dated from the oldest raid shown, so a record whose raid moved later than its old date may show as Not recorded in the list; opening the raid reads the record by its id and shows it.
 - A raid cancelled after it was recorded leaves the list; its record stays and is left out of figures.
 - The one-time launch reset (`docs/design/launch-reset.md`) erases loot only; attendance recorded before launch stays and would count in a three-month figure.
+- A raid's record (`attendance/{raidId}`) and its history (every `attendanceLog/attendance_{raidId}_*`) are erased together or not at all. A first record needs entry `_1`, and entries are create-only, so a record erased without its history can never be recorded again. A reset that ever touches attendance needs a test that recording works again afterward.
 
 ## Still to build
 

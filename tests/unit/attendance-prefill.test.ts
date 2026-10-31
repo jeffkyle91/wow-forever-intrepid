@@ -31,6 +31,9 @@ const characters: PrefillCharacter[] = [
   character('char-m', 'Vesper', { accountUid: 'uid-m', role: 'Melee', placements: [team(40, 'brown')] }),
   character('char-o', 'Neven', { accountUid: 'uid-o', role: 'Ranged', placements: [team(20, 'pink')] }),
   character('char-p', 'Selene', { accountUid: 'uid-p', role: 'Support' }),
+  // Not counted: an account neither invited nor signed up, and an unlinked character nobody placed. Neither is listed.
+  character('char-x', 'Wren', { accountUid: 'uid-x', role: 'Melee' }),
+  character('char-y', 'Hollis', { role: 'Ranged' }),
 ]
 const accounts: PrefillAccount[] = [
   invited('uid-a', 'Jorren Ashvale', 'char-a', { characterId: 'char-a', status: 'accept' }),
@@ -44,6 +47,7 @@ const accounts: PrefillAccount[] = [
   invited('uid-l', 'Aldric Stone', 'char-l', { characterId: 'char-l2', status: 'accept' }),
   invited('uid-m', 'Vesper Lark', 'char-m', { characterId: 'char-m', status: 'absent' }),
   account('uid-p', null, { signup: { characterId: 'char-p', status: 'late' } }),
+  account('uid-x', 'Wren Ashby'),
 ]
 const roster = [
   { id: 'char-k', name: 'Briar', className: 'Paladin', specialization: 'Holy', role: 'Healer' as const },

@@ -4,8 +4,8 @@
 // entry is never changed. The rules cannot look inside `people`; the app's validator does (tests/unit/attendance.test.ts).
 import assert from 'node:assert/strict'
 import { beforeEach, describe, test } from 'node:test'
-import { deleteDoc, deleteField, getDoc, getDocs, query, setDoc, Timestamp, updateDoc, where, type DocumentData } from 'firebase/firestore'
-import { attendancePeopleProblems, type AttendancePeople } from '../../src/shared/raids/attendance.ts'
+import { deleteDoc, deleteField, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch, type DocumentData } from 'firebase/firestore'
+import { attendanceChange, attendancePeopleProblems, readAttendanceRecord, type AttendancePeople } from '../../src/shared/raids/attendance.ts'
 import { LABEL, PERSONAS, RAID_STAFF, UID, displayNameOf, type Persona } from './support/fixtures.ts'
 import { asAdmin, dbFor, expectAllowed, expectDenied, guildCollection, guildDoc, outcomeOf, setUpGuildEmulator, stored } from './support/harness.ts'
 import { STARTED, STARTED_DATE, STARTED_NAME, attendancePeople, attendanceRow, saveAttendance, seedRaid, startedRaidDoc, storeAttendance, type SaveOptions } from './support/attendance.ts'
@@ -72,8 +72,16 @@ describe('writing attendance, by role', () => {
   test('a record is not deleted even with an entry in the same batch', async () => {
     await storeAttendance()
     const db = dbFor('guildLeader')
-    await expectDenied(deleteDoc(guildDoc(db, `attendance/${STARTED}`)))
+    const people = attendancePeople(3)
+    const batch = writeBatch(db)
+    batch.delete(guildDoc(db, `attendance/${STARTED}`))
+    batch.set(guildDoc(db, `attendanceLog/attendance_${STARTED}_2`), {
+      at: serverTimestamp(), by: UID.guildLeader, byName: displayNameOf(UID.guildLeader), raidId: STARTED, rev: 2, action: 'edit', item: STARTED_NAME,
+      changed: ['raidDate', 'raidName', 'people'], before: { raidDate: STARTED_DATE, raidName: STARTED_NAME, people }, after: {},
+    })
+    await expectDenied(batch.commit())
     assert.ok(await record())
+    assert.equal(await entryOf(2), undefined)
   })
 })
 
@@ -202,6 +210,65 @@ describe('the entry has to tell the truth', () => {
   test('a reason of 300 characters is accepted', async () => {
     await storeAttendance()
     await expectAllowed(save({ people: corrected(), reason: 'x'.repeat(300) }))
+  })
+
+  test('an entry whose after holds a field it does not list is refused', async () => {
+    await storeAttendance()
+    await expectDenied(save({ people: corrected(), entry: { after: { people: corrected(), raidName: 'Invented Forged Name' } } }))
+    assert.equal((await record())?.rev, 1)
+  })
+
+  test('a field listed twice is refused', async () => {
+    await storeAttendance()
+    await expectDenied(save({ people: corrected(), entry: { changed: ['people', 'people'] } }))
+    assert.equal((await record())?.rev, 1)
+  })
+
+  test("after a rename, a correction whose entry gives a false old or new raid name is refused", async () => {
+    await storeAttendance()
+    await seedRaid(STARTED, startedRaidDoc({ name: 'Invented Renamed Night' }))
+    // The people are unchanged, so the honest entry lists raidName alone, from the stored name to the raid's name now.
+    await expectDenied(save({ entry: { before: { raidName: 'Invented Wrong Old Name' } } }), 'a false old name')
+    await expectDenied(save({ entry: { after: { raidName: 'Invented Wrong New Name' } } }), 'a false new name')
+    assert.equal((await record())?.rev, 1)
+    await expectAllowed(save(), 'the honest correction')
+    assert.equal((await entryOf(2))?.after?.raidName, 'Invented Renamed Night')
+  })
+
+  test("a first record whose entry gives a raid date that is not the raid's is refused", async () => {
+    await expectDenied(save({ entry: { after: { raidDate: '2001-01-01', raidName: STARTED_NAME, people: attendancePeople(3) } } }))
+    assert.equal(await record(), undefined)
+  })
+
+  for (const [what, value] of [['a string', 'not a map'], ['a list', ['uid:uid-raider-0']]] as const) {
+    test(`people that is ${what}, with an entry that says so, is refused`, async () => {
+      await expectDenied(save({ record: { people: value }, entry: { after: { raidDate: STARTED_DATE, raidName: STARTED_NAME, people: value } } }))
+      assert.equal(await record(), undefined)
+    })
+  }
+
+  test("an entry under one raid's id that describes another raid's change is refused", async () => {
+    // Two recorded raids changed in one batch: the entry under the first raid's id honestly describes the second raid's change, so the first raid's
+    // change would have no entry of its own (its history, read by raidId, would not show it). Only the entry id check can refuse this.
+    const OTHER = 'raid-started-other'
+    await seedRaid(OTHER, startedRaidDoc())
+    await storeAttendance()
+    await storeAttendance(OTHER)
+    const uid = UID.raidLeader
+    const db = dbFor('raidLeader')
+    const stored3 = attendancePeople(3)
+    const otherNext = { raidDate: STARTED_DATE, raidName: STARTED_NAME, people: corrected(stored3) }
+    const otherChange = attendanceChange(readAttendanceRecord(OTHER, (await stored(`attendance/${OTHER}`))!), otherNext)!
+    const entryFor = (raidId: string) => ({ at: serverTimestamp(), by: uid, byName: displayNameOf(uid), raidId, ...otherChange })
+    const update = (people: AttendancePeople) => ({ raidDate: STARTED_DATE, raidName: STARTED_NAME, people, rev: 2, updatedBy: uid, updatedAt: serverTimestamp() })
+    const batch = writeBatch(db)
+    batch.update(guildDoc(db, `attendance/${STARTED}`), update({ ...stored3, 'uid:uid-raider-0': attendanceRow(0, { category: 'absent-last-minute', credit: 0 }) }))
+    batch.set(guildDoc(db, `attendanceLog/attendance_${STARTED}_2`), entryFor(OTHER))
+    batch.update(guildDoc(db, `attendance/${OTHER}`), update(otherNext.people))
+    batch.set(guildDoc(db, `attendanceLog/attendance_${OTHER}_2`), entryFor(OTHER))
+    await expectDenied(batch.commit())
+    assert.equal((await record())?.rev, 1)
+    assert.equal((await stored(`attendance/${OTHER}`))?.rev, 1)
   })
 
   test('a first record whose entry gives a value before is refused', async () => {

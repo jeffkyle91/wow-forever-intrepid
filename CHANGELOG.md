@@ -8,6 +8,7 @@ These entries reconcile changes present in verified production releases. They do
 
 - Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request. (MEMBER-012)
 - Guild Roster displays each character's first name and surname when available.
+- Guild and Raid Leaders can record each raid's attendance in Raid History, under **Attendance** (RAID-005). Once a raid starts, its list is filled in from the starting snapshot for you to check: In, Late (with how late), Bench (guild) or Bench (self) with a "ready" tick, Absent (scheduled or last-minute) or Not counted, and you can add anyone from the roster. Every correction is kept in the raid's history with who changed what, when and why. Members cannot see attendance yet.
 
 ## 2026-11-14 - 427f745
 

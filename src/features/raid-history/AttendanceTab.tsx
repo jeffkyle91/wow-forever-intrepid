@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState } from 'react'
+import { formatRaidTime, raidTimeOf, type RaidRecord } from '../../guildApi'
+import type { AttendanceRecord } from '../../shared/raids/attendance'
+import type { TabContext } from '../../shared/tabs/types'
+import { AttendanceEditor } from './AttendanceEditor'
+import { AttendanceRecordView } from './AttendanceRecordView'
+import { prefillAttendance } from './attendancePrefill'
+import { ATTENDANCE_PAGE_SIZE, earliestDate, raidDateLabel, recordableRaids, rowsFromRecord } from './attendanceRows'
+import { snapshotFailureMessage } from './history'
+import { useAttendanceIndex, usePrefillSnapshot, useRaidAttendance } from './useAttendance'
+import './RaidAttendance.css'
+
+const MINUTE = 60_000
+
+/**
+ * Raid History's Attendance section (RAID-005), for Guild and Raid Leaders only: RaidHistoryTab mounts it only for them, so a Member or a VIEW AS Member
+ * preview never runs its reads. It lists the raids that have started and are not cancelled, newest first, each marked Recorded or Not recorded (one
+ * listener for the records of the raids shown). Opening one shows its record, with Edit attendance and its history, or the editor prefilled from its
+ * starting snapshot.
+ */
+export function AttendanceTab({ ctx }: { ctx: TabContext }) {
+  const [now, setNow] = useState(Date.now)
+  const [shown, setShown] = useState(ATTENDANCE_PAGE_SIZE)
+  const [selectedId, setSelectedId] = useState('')
+  const detail = useRef<HTMLDivElement>(null)
+  // A raid joins the list when it starts, so the list looks again every minute.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), MINUTE)
+    return () => window.clearInterval(timer)
+  }, [])
+  const raids = recordableRaids(ctx.data.raids, now)
+  const visible = raids.slice(0, shown)
+  const index = useAttendanceIndex(earliestDate(visible))
+  const selected = raids.find((raid) => raid.id === selectedId) ?? null
+
+  if (ctx.data.dataError) return <p role="alert">Raids could not be loaded: {ctx.data.dataError}. Reload to retry.</p>
+  if (!ctx.data.raidPlanningLoaded) return <p role="status">Loading raids...</p>
+
+  const open = (raid: RaidRecord) => {
+    setSelectedId(raid.id)
+    // On a phone the record is under the list: bring it into view.
+    if (window.matchMedia('(max-width: 760px)').matches) window.setTimeout(() => detail.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0)
+  }
+
+  return <div className="raid-attendance">
+    <p className="raid-attendance-intro">Record who came to each raid once it has started. Only Guild and Raid Leaders can see attendance, and every save is kept in the raid's history.</p>
+    {index.error && <p className="raid-history-inline-error" role="alert">{index.error}</p>}
+    {!raids.length
+      ? <div className="empty-state raid-history-empty"><strong>No raid has started yet</strong><p>A raid appears here once it starts, unless it is cancelled.</p></div>
+      : <div className="raid-attendance-browser">
+        <section className="raid-attendance-list" aria-label="Raids that have started, newest first">
+          <ul className="raid-attendance-raids">
+            {visible.map((raid) => {
+              const recorded = index.records.has(raid.id)
+              return <li key={raid.id}>
+                <button type="button" className={raid.id === selected?.id ? 'raid-attendance-raid selected' : 'raid-attendance-raid'} aria-pressed={raid.id === selected?.id} onClick={() => open(raid)}>
+                  <strong>{raid.name}</strong>
+                  <small>{raidDateLabel(raid.date)} · {formatRaidTime(raidTimeOf(raid))}</small>
+                  {index.loaded && !index.error && <span className={`raid-attendance-mark ${recorded ? 'raid-attendance-mark-recorded' : 'raid-attendance-mark-open'}`}>{recorded ? 'Recorded' : 'Not recorded'}</span>}
+                </button>
+              </li>
+            })}
+          </ul>
+          <div className="raid-history-more">
+            <span>Showing {visible.length} of {raids.length} {raids.length === 1 ? 'raid' : 'raids'}</span>
+            {visible.length < raids.length && <button type="button" className="button button-secondary" onClick={() => setShown((current) => current + ATTENDANCE_PAGE_SIZE)}>Show more</button>}
+          </div>
+        </section>
+        <div className="raid-attendance-detail" ref={detail}>
+          {selected
+            ? <RaidAttendance key={selected.id} raid={selected} ctx={ctx} />
+            : <p className="raid-attendance-pick">Pick a raid to record its attendance or see its record.</p>}
+        </div>
+      </div>}
+  </div>
+}
+
+type View = { kind: 'record' } | { kind: 'first' } | { kind: 'edit'; base: AttendanceRecord; session: number }
+
+/**
+ * One raid. What is shown follows the record until the leader acts and then stays where they put it, so a save by someone else never takes an editor away
+ * from under them: the editor sees the newer record and refuses to save over it.
+ */
+function RaidAttendance({ raid, ctx }: { raid: RaidRecord; ctx: TabContext }) {
+  const { record, loaded, error, retry } = useRaidAttendance(raid.id)
+  const [view, setView] = useState<View | null>(null)
+  const [sessions, setSessions] = useState(0)
+  if (loaded && !error && view === null) setView(record ? { kind: 'record' } : { kind: 'first' })
+  const showRecord = () => setView({ kind: 'record' })
+
+  const heading = <div className="raid-attendance-heading">
+    <h2>{raid.name}</h2>
+    <p>{raidDateLabel(raid.date)} · {formatRaidTime(raidTimeOf(raid))}</p>
+  </div>
+  let body
+  if (error) body = <p className="raid-history-inline-error" role="alert">{error} <button type="button" className="button button-secondary" onClick={retry}>Retry</button></p>
+  else if (!loaded || view === null) body = <p role="status">Loading attendance...</p>
+  else if (view.kind === 'record') {
+    body = record
+      ? <AttendanceRecordView raid={raid} record={record} ctx={ctx} onEdit={() => { setSessions((count) => count + 1); setView({ kind: 'edit', base: record, session: sessions + 1 }) }} />
+      : <p role="status">Loading the record...</p>
+  } else if (view.kind === 'edit') {
+    body = <AttendanceEditor key={`edit-${view.session}`} raid={raid} ctx={ctx} base={view.base} current={record} initialRows={rowsFromRecord(view.base)} onSaved={showRecord} onCancel={showRecord} />
+  } else body = <FirstRecord raid={raid} ctx={ctx} current={record} onSaved={showRecord} />
+  return <section className="raid-attendance-panel" aria-label={`${raid.name} attendance`}>{heading}{body}</section>
+}
+
+/** The first record of a raid: the editor, prefilled from the starting snapshot when it is complete, else empty and saying why. */
+function FirstRecord({ raid, ctx, current, onSaved }: { raid: RaidRecord; ctx: TabContext; current: AttendanceRecord | null; onSaved: () => void }) {
+  const { prefill, version, reload } = usePrefillSnapshot(raid.id)
+  if (prefill.status === 'loading') return <p role="status">Reading the starting snapshot...</p>
+  const displayNames = new Map(ctx.data.members.map((member) => [member.id, member.displayName]))
+  const rows = prefill.status === 'complete' ? prefillAttendance(prefill, ctx.data.roster, displayNames) : []
+  const again = <button type="button" className="button button-secondary" onClick={reload}>Read the snapshot again</button>
+  const note = prefill.status === 'complete'
+    ? <p className="raid-attendance-note">Prefilled from the starting snapshot: everyone who was placed, benched, signed up or invited. These are suggestions; change anything before saving.</p>
+    : prefill.status === 'capturing'
+      ? <p className="raid-attendance-note">The starting snapshot is still being taken, so the list starts empty. Read it again in a few minutes, or add people from the roster. {again}</p>
+      : prefill.status === 'failed'
+        ? <p className="raid-attendance-note">The starting snapshot failed, so the list starts empty: add people from the roster. {snapshotFailureMessage(prefill.failureCode)}</p>
+        : prefill.status === 'none'
+          ? <p className="raid-attendance-note">This raid has no starting snapshot yet, so the list starts empty. Snapshots are taken by a daily run at 9:00 PM Eastern, so a raid that starts later gets one the next evening. Read it again then, or add people from the roster. {again}</p>
+          : <p className="raid-history-inline-error" role="alert">{prefill.message} {again}</p>
+  // A new read starts the list over, so the editor is made again for each one.
+  return <AttendanceEditor key={`first-${version}`} raid={raid} ctx={ctx} base={null} current={current} initialRows={rows} note={note} onSaved={onSaved} onCancel={current ? onSaved : undefined} />
+}

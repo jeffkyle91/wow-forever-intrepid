@@ -97,6 +97,8 @@ export type SnapshotCharacter = {
   specialization: string | null
   role: string | null
   accountUid: string | null
+  /** The main this character is an alt of, as the roster had it at the start (RAID-005 counts an alt toward its main); null for a main. */
+  mainId: string | null
   placements: SnapshotPlacement[]
 }
 
@@ -337,6 +339,8 @@ export function readSnapshotCharacter(id: string, value: unknown): SnapshotChara
     specialization: nullableString(value.specialization, `${id} specialization`),
     role: nullableString(value.role, `${id} role`),
     accountUid: nullableString(value.accountUid, `${id} account link`),
+    // Every capture writes it; read it tolerantly so a record that lacks it still shows in Audit Info.
+    mainId: typeof value.mainId === 'string' && value.mainId ? value.mainId : null,
     placements,
   }
 }

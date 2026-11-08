@@ -30,7 +30,7 @@ import { EMPTY_ZONE_ART, ZONE_IMAGE_LIMIT, fullPath, isImageName, newImageId, re
 import { awardCreateFields, awardEditFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
 import { normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
-import { isMarkedComplete } from './shared/raids/raidCategory'
+import { isMarkedComplete, raidStartIsFixed, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
 import { normalizeCharacterRequest, type CharacterProposal, type CharacterRequest } from './shared/characters/requests'
@@ -565,6 +565,8 @@ export async function updateRaidEvent(raid: RaidRecord, edit: RaidEdit, who: Rai
     const text = edit.description.trim()
     if (text !== (raid.description ?? '')) changes.description = text || REMOVE_FIELD
   }
+  // RAID-021: Edit Raid already shows a started raid's date and time as fixed; this also refuses a dialog opened before the start and saved after it.
+  if (['startsAt', 'date', 'time'].some((key) => key in changes) && raidStartIsFixed(raid, Date.now())) throw new Error(STARTED_RAID_FIXED_MESSAGE)
   await writeRaidChange(raid, changes, 'edit', who)
 }
 

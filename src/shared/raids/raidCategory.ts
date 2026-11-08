@@ -42,6 +42,18 @@ export function raidCategory(raid: RaidTiming, now: number): RaidCategory {
   return 'in-progress'
 }
 
+/** What Edit Raid and `updateRaidEvent` say when a started raid's date or time would change (RAID-021). */
+export const STARTED_RAID_FIXED_MESSAGE = "This raid has started, so its date and time can't change. To postpone it, cancel it and add a new raid."
+
+/**
+ * Whether a raid's date and time are fixed at `now` (RAID-021): from the moment its saved start passes, whatever its category. Moving a started raid later would reopen
+ * sign-ups and group changes after its starting roster was due, so the server's capture could fail or keep a roster for a time the raid no longer has. A raid with no saved
+ * start time has no start to protect (saving it once gives it one). The same edge as the server's sign-up cutoff: the start itself is fixed.
+ */
+export function raidStartIsFixed(raid: Pick<RaidTiming, 'startsAt'>, now: number): boolean {
+  return raid.startsAt !== undefined && now >= raid.startsAt.toMillis()
+}
+
 /** Whether a Guild or Raid Leader pressed Mark Complete (the stored half of Complete). */
 export const isMarkedComplete = (raid: Pick<RaidTiming, 'status'>) => raid.status === 'complete'
 

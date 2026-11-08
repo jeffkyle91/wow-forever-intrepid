@@ -6,6 +6,8 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- Once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, which keeps its starting roster intact. To postpone a raid that has started, cancel it and add a new one.
+
 ## 2026-11-02 - bb1a2d2
 
 Refresh open tabs to load the update.

@@ -1,7 +1,7 @@
 // A raid's category (shared/raids/raidCategory.ts, RAID-019): Scheduled, In Progress, Complete or Cancelled, at its boundaries.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { isMarkedComplete, markCompleteAction, RAID_CATEGORIES, raidCategory, raidCategoryLabel, STAYS_AFTER_START_MS } from '../../src/shared/raids/raidCategory.ts'
+import { isMarkedComplete, markCompleteAction, RAID_CATEGORIES, raidCategory, raidCategoryLabel, raidStartIsFixed, STARTED_RAID_FIXED_MESSAGE, STAYS_AFTER_START_MS } from '../../src/shared/raids/raidCategory.ts'
 import { STAYS_AFTER_START_MS as SCHEDULED_RAIDS_WINDOW } from '../../src/features/scheduled-raids/groupRaids.ts'
 
 const NOW = Date.parse('2026-12-10T12:00:00Z')
@@ -121,5 +121,34 @@ describe('the labels', () => {
   test('name every category once', () => {
     assert.deepEqual(RAID_CATEGORIES.map((category) => raidCategoryLabel[category]), ['Scheduled', 'In Progress', 'Complete', 'Cancelled'])
     assert.deepEqual(Object.keys(raidCategoryLabel).sort(), [...RAID_CATEGORIES].sort())
+  })
+})
+
+// RAID-021: a started raid's date and time are fixed, so a move cannot reopen sign-ups after its starting roster was due.
+describe('a raid\'s date and time', () => {
+  test('can change while the start is still to come', () => {
+    assert.equal(raidStartIsFixed(raid(30), NOW), false)
+    assert.equal(raidStartIsFixed(raid(0.0001), NOW), false, 'a moment before the start')
+  })
+
+  test('are fixed from the very moment it starts, the same edge as the server\'s sign-up cutoff', () => {
+    assert.equal(raidStartIsFixed(raid(0), NOW), true)
+    assert.equal(raidStartIsFixed(raid(-1), NOW), true)
+    assert.equal(raidStartIsFixed(raid(-30), NOW), true)
+  })
+
+  test('are fixed after the start whatever the category: marked complete, or cancelled', () => {
+    assert.equal(raidStartIsFixed(raid(-1, 'complete'), NOW), true)
+    assert.equal(raidStartIsFixed(raid(-1, 'cancelled'), NOW), true)
+    assert.equal(raidStartIsFixed(raid(1, 'cancelled'), NOW), false)
+  })
+
+  test('can change on a raid with no saved start time, which saving gives it', () => {
+    assert.equal(raidStartIsFixed(raid(null, undefined, '2026-12-01'), NOW), false)
+  })
+
+  test('come with a message that says how to postpone instead', () => {
+    assert.match(STARTED_RAID_FIXED_MESSAGE, /has started/)
+    assert.match(STARTED_RAID_FIXED_MESSAGE, /cancel it and add a new raid/)
   })
 })

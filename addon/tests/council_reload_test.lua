@@ -500,6 +500,61 @@ test("a raider who joins late gets the council and the open offers by whisper as
   eq(master.council.session().counts(2).total, 1)
 end)
 
+-- The kinds of message `from` sent `to`, in order, after delivery `after` ("CIIAA": the council, two offers, two awards).
+local function kinds(scene, from, to, after)
+  local text = ""
+  for i = (after or 0) + 1, #scene.world.delivered do
+    local delivery = scene.world.delivered[i]
+    if delivery.from == from and delivery.to == to then text = text .. string.sub(delivery.text, 1, 1) end
+  end
+  return text
+end
+
+test("a raider who joins late or comes back gets the awards already made after the offers, a take-back made while away included", function()
+  local scene = group()
+  local master, officer = scene.master, scene.officer
+  start(scene, 60, 101, 102)
+  master.council.command("start 60 date")
+  scene.world.advance(2)
+  master.council.award(1, RAIDER) -- while the answer time runs
+  scene.world.advance(1)
+  -- a raider who joins late: the council, the offers, then every item's award (item 2 has none)
+  local mark = #scene.world.delivered
+  local late = join(scene, LATE, { class = "PRIEST" })
+  late.game.send("PLAYER_ENTERING_WORLD")
+  scene.world.advance(4)
+  eq(kinds(scene, MASTER, LATE, mark), "CIIAA")
+  deep_eq(sent(scene, MASTER, LATE, "A", mark), { "WHISPER A~1~ml1~1~Mirelle Dunmore", "WHISPER A~1~ml1~2~" })
+  eq(late.council.votingModel().items[1].winner, RAIDER)
+  eq(late.council.votingModel().items[2].winner, nil)
+  -- the officer's /reload: the award is taken back while they are away, and their saved session still has it; the whisper takes it back
+  reload(scene, officer, { away = 3, during = function() master.council.unaward(1) end })
+  scene.world.advance(4)
+  eq(officer.council.votingModel().items[1].winner, nil)
+  -- the award again, then the loot master's own /reload: the offers go to the group again with the awards made (the item awarded only)
+  master.council.award(1, RAIDER)
+  scene.world.advance(1)
+  mark = #scene.world.delivered
+  reload(scene, master)
+  scene.world.advance(5)
+  deep_eq(sent(scene, MASTER, OFFICER, "A", mark), { "PARTY A~1~ml1~1~Mirelle Dunmore" })
+  eq(officer.council.votingModel().items[1].winner, RAIDER)
+end)
+
+test("an award whispered by anybody but the loot master changes nothing on a raider's client; from the loot master it does", function()
+  local scene = group()
+  local master, raider = scene.master, scene.raider
+  start(scene, 60, 101)
+  master.council.command("start 60 date")
+  scene.world.advance(2)
+  -- a whispered award from the officer (not the loot master) is not read
+  raider.game.send("CHAT_MSG_ADDON", "IMC1", "A~1~ml1~1~Bram Tollet", "WHISPER", OFFICER)
+  eq(raider.council.votingModel().items[1].winner, nil)
+  -- from the loot master by whisper it is
+  raider.game.send("CHAT_MSG_ADDON", "IMC1", "A~1~ml1~1~Orrin Vale", "WHISPER", MASTER)
+  eq(raider.council.votingModel().items[1].winner, "Orrin Vale")
+end)
+
 test("a saved session goes when the loot master is done with it, or after 12 hours: dropped at login with one line, never restored", function()
   local scene = group()
   local master, raider = scene.master, scene.raider

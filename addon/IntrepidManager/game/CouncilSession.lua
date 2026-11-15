@@ -43,8 +43,9 @@
 --     time left.
 --   - a raider's client that knows an offered item already (the loot master asks again) follows the loot master's seconds left and
 --     sends its answer again by itself, and a council member their vote, without a click; the loot master counts nothing twice.
---   - the loot master's addon whispers the council and the open offers to a raider whose addon it hears (a V announce, or a K hello
---     answering its own announce): a raider who joined late, or whose game reloaded or crashed. Once the session is over it whispers
+--   - the loot master's addon whispers the council, the open offers and the awards already made (since 0.0.32) to a raider whose addon
+--     it hears (a V announce, or a K hello answering its own announce): a raider who joined late, or whose game reloaded or crashed.
+--     The offers it sends the group again after its own /reload are followed by the awards made. Once the session is over it whispers
 --     its end (X) instead, so a raider who was away when the session ended closes the offers its /reload brought back.
 --   - the awards: game/Exchange's part of the saved session ties each item to its award in the awards log. What that part does not give
 --     (it is missing, does not read, or lacks an item) is found in the log again by the session's id and the item's number (every award
@@ -463,9 +464,11 @@ function CouncilSession.new(context)
     fire("onVotes", head.sid, head.n)
   end
 
-  -- The loot master awarded an item (or took the award back): the voting window says so, and voting on it is over.
-  local function handleAwardNews(head, sender)
+  -- The loot master awarded an item (or took the award back): the voting window says so, and voting on it is over. On the group chat;
+  -- since 0.0.32 also by whisper, from the session's loot master in the group, after the offers to a raider who joined late or came back.
+  local function handleAwardNews(head, sender, whispered)
     if ownSession(head.sid) then return end
+    if whispered and not unitFor(sender) then return end
     local board = boards[head.sid]
     if not board or not board.master or playerKey(board.master) ~= playerKey(sender) then return end
     board.awards[head.n] = head.name
@@ -557,9 +560,9 @@ function CouncilSession.new(context)
     if prefix ~= Wire.PREFIX or type(text) ~= "string" then return end
     local head = Wire.decode(text)
     if not head then return end
-    -- An award comes on the group chat, a hello by whisper, an answer or a vote by either (the whisper to the loot master, the group
-    -- chat's copy for the voting windows), an offer, the council or the end by either (the group chat; a whisper to a raider who joined
-    -- late or came back, since 0.0.31): anything else is not from our code.
+    -- A hello comes by whisper, an answer or a vote by either (the whisper to the loot master, the group chat's copy for the voting
+    -- windows), an offer, the council, the end or an award by either (the group chat; a whisper to a raider who joined late or came
+    -- back, since 0.0.31, and for an award since 0.0.32): anything else is not from our code.
     local fromGroup = chat == "PARTY" or chat == "RAID" or chat == "INSTANCE_CHAT"
     local whispered = chat == "WHISPER"
     if head.kind == "I" and (fromGroup or whispered) then
@@ -572,8 +575,8 @@ function CouncilSession.new(context)
       handleCouncil(head, sender, whispered)
     elseif head.kind == "W" and (chat == "WHISPER" or fromGroup) then
       handleVote(head, sender, fromGroup)
-    elseif head.kind == "A" and fromGroup then
-      handleAwardNews(head, sender)
+    elseif head.kind == "A" and (fromGroup or whispered) then
+      handleAwardNews(head, sender, whispered)
     elseif head.kind == "K" and chat == "WHISPER" then
       handleHello(head, sender)
     elseif head.kind == "V" and fromGroup then
@@ -1231,6 +1234,18 @@ function CouncilSession.new(context)
         end
         return Wire.item(current.id, entry.n, current.count(), math.floor(left), entry.item, entry.quality, entry.name)
       end, chat, target)
+    end
+  end
+
+  -- The awards already made in session `current` (running, with a council, not a practice), after its offers (the loot owner's decision
+  -- 4a of 2026-11-15): a voting window that opens late or comes back shows the winners, and voting on those items is over. To the group
+  -- chat (`target` nil) only the items awarded, since the members who stayed heard the rest; by whisper to `target` every item, an
+  -- award or none (none takes back an award their /reload brought back that was taken back while they were away).
+  local function pushAwards(current, chat, target)
+    local board = boards[current.id]
+    if not board or not board.voting or practiceIds[current.id] then return end
+    for _, entry in ipairs(current.items()) do
+      if entry.winner or target then ensureOutbox().push(Wire.award(current.id, entry.n, realName(entry.winner)), chat, target) end
     end
   end
 
@@ -1941,6 +1956,7 @@ function CouncilSession.new(context)
       if left < 1 then return end
       -- (a raider whose addon was away meanwhile, a /reload of their own, did not get them: their announce still brings the whisper)
       pushOffers(session, chat)
+      pushAwards(session, chat)
       trace("resend", session.count(), math.floor(left))
       say("the open offers went to the group again (" .. math.floor(left) .. " seconds left): raiders who answered before answer again by themselves.")
     end)
@@ -1980,6 +1996,7 @@ function CouncilSession.new(context)
     if sentTo[key] and now - sentTo[key] < RESEND_GAP then return end
     sentTo[key] = now
     pushOffers(session, "WHISPER", sender)
+    pushAwards(session, "WHISPER", sender)
     trace("late", session.count(), math.floor(left))
   end
 

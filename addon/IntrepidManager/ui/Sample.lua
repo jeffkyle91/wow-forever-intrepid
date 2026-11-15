@@ -175,7 +175,8 @@ function Sample.voting(mine)
 end
 
 -- An invented loot session for the loot master's window (ui/SessionPanel) in the main window (/im window main): running, three items,
--- the first one answered by five raiders of the group. Returns the model and the answers of each item, as the session gives them.
+-- the first one answered by five raiders of the group, filed under the night's raid. Returns the model and the answers of each item, as
+-- the session gives them.
 function Sample.master()
   local function item(n, name, quality, icon, counts, change)
     local data = { n = n, item = "item:" .. (900200 + n), name = name, quality = quality, icon = icon, counts = counts, asked = 6, voted = 0 }
@@ -184,6 +185,7 @@ function Sample.master()
   end
   local model = {
     state = "running", timer = 60, remaining = 42, responders = 5, hellos = 5, group = 6, answers = 9, expected = 18, councilSize = 3,
+    filed = { before = "Filed under: ", name = "Molten Test Core", after = ", Wed, Dec 9 (night copied 2 hours ago)" },
     items = {
       item(1, "Blade of the Fixture", 4, "Interface\\Icons\\INV_Sword_27", { b = 2, u = 1, o = 1, p = 1, total = 5 },
         { voted = 2, votingOpen = true, source = "Lord Fixture, Molten Test Core" }),
@@ -212,6 +214,19 @@ function Sample.master()
     },
   }
   return model, rows
+end
+
+-- The question of Start when the night loaded is old (ui/Confirm's choice), as game/Exchange asks it, and the session's line before the
+-- start (in the warning color: Start asks first).
+function Sample.filingQuestion()
+  return {
+    title = "File this session under", warnings = { "The night loaded was copied 3 days ago." },
+    lines = { "Every award of this session follows your choice." },
+    choices = {
+      { id = "night", before = "File under ", name = "Molten Test Core", after = ", Sun, Dec 6" },
+      { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },
+    },
+  }, { before = "Filed under: ", name = "Molten Test Core", after = ", Sun, Dec 6 (night copied 3 days ago)" }
 end
 
 -- An invented group for the version list (ui/VersionWindow) in the main window: the player, four of the same build, one older, one

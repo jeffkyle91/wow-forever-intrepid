@@ -32,12 +32,13 @@ return function(story)
     return window, game
   end
 
-  panel({ state = "running", timer = 60, remaining = 43, practice = true, answers = 1, expected = 3, responders = 1, group = 0, items = ITEMS },
-    { [1] = { { who = "(you)", code = "b", label = "Best in slot", note = "lol" } } })
-  story.snap("A practice, running: the loot master answered item 1 and the counter says 1/3 responses logged")
+  local PRACTICE = { before = "Practice: nothing is filed", after = "" }
+  panel({ state = "running", timer = 60, remaining = 43, practice = true, answers = 1, expected = 3, responders = 1, group = 0, items = ITEMS,
+    filed = PRACTICE }, { [1] = { { who = "(you)", code = "b", label = "Best in slot", note = "lol" } } })
+  story.snap("A practice, running: the loot master answered item 1 and the counter says 1/3 responses logged; nothing is filed")
 
-  local window = panel({ state = "closed", timer = 60, practice = true, answers = 1, expected = 3, responders = 1, group = 0, items = ITEMS },
-    { [2] = { { who = "(you)", label = "No response", note = "", missing = true } } })
+  local window = panel({ state = "closed", timer = 60, practice = true, answers = 1, expected = 3, responders = 1, group = 0, items = ITEMS,
+    filed = PRACTICE }, { [2] = { { who = "(you)", label = "No response", note = "", missing = true } } })
   window.parts.leftRows[2].frame:GetScript("OnClick")(window.parts.leftRows[2].frame)
   story.snap("After the session: an item nobody answered says No response instead of staying blank")
 
@@ -53,9 +54,17 @@ return function(story)
     item(1, "Fixture Bracers of Spirit", 4, { counts = { b = 1, u = 1, o = 0, p = 1, total = 3 }, asked = 5 }),
     item(2, "Crown of the Lorem Ones", 4, { counts = { b = 0, u = 2, o = 0, p = 0, total = 2 }, asked = 5 }),
   }
-  local groupModel = { state = "running", timer = 90, remaining = 61, answers = 5, expected = 10, responders = 3, hellos = 4, group = 5, items = groupItems }
+  local groupModel = { state = "running", timer = 90, remaining = 61, answers = 5, expected = 10, responders = 3, hellos = 4, group = 5, items = groupItems,
+    filed = { before = "Filed under: ", name = "Molten Test Core", after = ", Wed, Dec 9 (night copied 2 hours ago)" } }
   panel(groupModel, { [1] = raid })
-  story.snap("In a group: three answers and two raiders still Waiting; 5/10 responses logged, so the loot master can end it early")
+  story.snap("In a group: three answers and two raiders still Waiting; 5/10 responses logged, so the loot master can end it early. "
+    .. "Under the status, what the awards are filed under")
+
+  local dateModel = {}
+  for key, value in pairs(groupModel) do dateModel[key] = value end
+  dateModel.filed = { before = "Filed under: no raid, only the date (chosen at Start)", after = "" }
+  panel(dateModel, { [1] = raid })
+  story.snap("The loot master chose No raid at Start (a hand-out the day after, with last week's night loaded): the date only")
 
   window = panel(groupModel, { [1] = raid })
   window.parts.hideMissing:SetChecked(true)

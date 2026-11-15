@@ -155,6 +155,22 @@ function Kit.new(options)
     return Kit.cutText(text, math.max(4, math.floor(width / perChar)))
   end
 
+  -- Text made of three parts that fits a one line label of this width: `part` (text from the Raid Desk, a raid's name) is cut first,
+  -- so `before` and `after` stay whole (a date and an age after a long name still show), and every "|" in it is doubled so the game
+  -- shows it as it is. When even that does not fit, the whole is cut as kit.fit cuts it.
+  function kit.fitAround(before, part, after, width)
+    before, part, after = before or "", part or "", after or ""
+    local whole = before .. string.gsub(part, "|", "||") .. after
+    local fitted = kit.fit(whole, width)
+    if fitted == whole then return whole end
+    local room = #fitted - #before - #after -- bytes left for the part, "..." included
+    for size = room, 4, -1 do
+      local shown = string.gsub(Kit.cutText(part, size), "|", "||")
+      if #shown <= room then return before .. shown .. after end
+    end
+    return fitted
+  end
+
   -- A one line label. options: font ("text", "gold" or "title"), color, justify, width, wrap (default false: one line).
   function kit.label(parent, text, options_)
     local o = options_ or {}

@@ -2,8 +2,8 @@
 -- given; game/CouncilSession keeps the session.
 --
 -- On the left the items of the session, one line each (picture, name in the color of its quality, how many answered, and before the
--- start a button to take it out); a click picks the item whose answers the right side shows. Below them the timer, and the button
--- that starts the session. On the right the answers to the picked item, best claim first, each raider's name in the color of their
+-- start a button to take it out); a click picks the item whose answers the right side shows. Below them the status line, the line
+-- that says what the session's awards are filed under, the timer, and the button that starts the session. On the right the answers to the picked item, best claim first, each raider's name in the color of their
 -- class (the hello tells it), the answer, and the note. While the session runs the times and answers update every second; when it
 -- is over the button starts a new one.
 --
@@ -17,6 +17,9 @@
 --                 awarded to", given = true, source = "where it drops: Boss, Dungeon" (or nil), voted = 1 (council members in the
 --                 group who voted on it, once started), votingOpen = true (votes are still taken) }, ... },
 --     councilSize = 2 (the council members in the group, once started: the loot master always votes),
+--     filed = { before, name, after } (what the awards are filed under, game/Exchange's filedParts: "Filed under: " "Molten Core"
+--             ", Wed, Dec 9 (night copied 2 hours ago)"; name, the raid's, is cut first when the line is too long) or nil (no line),
+--     filedWarn = true (before the start: no night or an old one, so Start asks first; the line is in the warning color),
 --   }
 --
 -- The callbacks (each in pcall):
@@ -28,7 +31,7 @@
 --                         taken back)
 --   bags()                the button "Add from bags" was pressed
 --   remove(n)             take item n out of the queue
---   start(seconds)        Start was pressed with this timer
+--   start(seconds)        Start was pressed with this timer (the session may ask first what its awards are filed under)
 --   finish()              End was pressed
 --   reset()               New session was pressed (after the end)
 --   award(n, who)         the Award button of an answer: item n goes to this raider (nothing is traded yet)
@@ -46,7 +49,8 @@
 -- button while votes are taken; the row with the most votes is tinted gold (on a tie, each of them). The votes are advice: the loot
 -- master still presses Award.
 --
--- SessionPanel.statusText(model), SessionPanel.countsText(counts) and SessionPanel.detailText(counts, source) are the sentences, for the tests.
+-- SessionPanel.statusText(model), SessionPanel.countsText(counts), SessionPanel.detailText(counts, source) and
+-- SessionPanel.filedText(filed) are the sentences, for the tests.
 
 local _, ns = ...
 
@@ -88,6 +92,13 @@ function SessionPanel.statusText(model)
   end
   if items == 0 then return "Nothing queued yet." end
   return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds."
+end
+
+-- The line that says what the session's awards are filed under, whole: "Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours
+-- ago)" (the window cuts the raid's name first when it is too long). "" without one.
+function SessionPanel.filedText(filed)
+  if type(filed) ~= "table" then return "" end
+  return (filed.before or "") .. (filed.name or "") .. (filed.after or "")
 end
 
 -- The count at the right of an item in the list: its answers out of the raiders asked ("2/5"), "won" or "given".
@@ -165,7 +176,8 @@ function SessionPanel.new(kit, callbacks, options)
   local tableHeight = listHeight - (tableTop - listTop)
   local rowHeight = m.row
   local statusTop = listTop + listHeight + gap
-  local barTop = statusTop + header + gap * 2
+  local filedTop = statusTop + header
+  local barTop = filedTop + header + gap * 2
   local height = barTop + m.button + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
@@ -198,6 +210,8 @@ function SessionPanel.new(kit, callbacks, options)
   versionsButton:SetPoint("TOPRIGHT", -pad, -pad)
   local status = kit.label(body, "", { width = inner })
   status:SetPoint("TOPLEFT", pad, -statusTop)
+  local filedLine = kit.label(body, "", { width = inner, color = colors.muted })
+  filedLine:SetPoint("TOPLEFT", pad, -filedTop)
   local countsLine = kit.label(body, "", { width = rightWidth })
   countsLine:SetPoint("TOPLEFT", rightX, -countsTop)
   local headWho = kit.label(body, "RAIDER", { color = colors.muted, width = whoWidth })
@@ -469,6 +483,11 @@ function SessionPanel.new(kit, callbacks, options)
     status:SetText(kit.fit(words, inner))
     local shade = current.notice and colors.bad or (state == "running" and colors.good or colors.muted)
     status:SetTextColor(shade[1], shade[2], shade[3])
+    -- what the awards are filed under: whole, the raid's name cut first when it is too long
+    local filed = current.filed
+    filedLine:SetText(type(filed) == "table" and kit.fitAround(filed.before, filed.name, filed.after, inner) or "")
+    local filedShade = current.filedWarn and colors.warn or colors.muted
+    filedLine:SetTextColor(filedShade[1], filedShade[2], filedShade[3])
     startButton:SetShown(building)
     startButton:SetEnabled(#current.items > 0)
     endButton:SetShown(state == "running")
@@ -531,7 +550,7 @@ function SessionPanel.new(kit, callbacks, options)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, countsLine = countsLine, hint = hint, hideMissing = hideMissing,
+    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, countsLine = countsLine, hint = hint, hideMissing = hideMissing,
     add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }

@@ -21,7 +21,7 @@ local function client(world, name, extra)
   if extra then extra(env, game) end
   local ns = {}
   load_core(ns, "Names", "Council", "Votes", "Version")
-  if world.exchange then load_core(ns, "Crc32", "Json", "Envelope", "Ids", "Check", "Night", "Awards") end
+  if world.exchange then load_core(ns, "Crc32", "Json", "Envelope", "Ids", "Check", "Night", "Awards", "History") end
   game.load("IntrepidManager/net/CouncilWire.lua", ns)
   game.load("IntrepidManager/net/Outbox.lua", ns)
   game.load("IntrepidManager/game/Bags.lua", ns)
@@ -210,7 +210,9 @@ test("a practice ends by its timer, and the next session in a group is a real on
   master.joined.inGroup = true
   raider.joined.inGroup = true
   queue(scene, 102)
-  master.council.command("start 30")
+  master.council.command("start 30") -- no night is loaded: it asks first what the awards are filed under
+  eq(said(master, "started:"), false)
+  master.council.command("start 30 date")
   is_true(said(master, "started: 1 item, 30 seconds."))
   eq(master.council.masterModel().practice, nil)
   scene.world.advance(1)
@@ -440,7 +442,7 @@ test("respond and offers say what to do when the words are wrong or nothing is o
   raider.council.offers()
   is_true(said(raider, "nothing is on offer."))
   raider.council.command("whatever")
-  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] (outside a group: a practice just for you), results [n], end, new. Then /im award <n> <name> and /im trade <name>."))
+  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new. Then /im award <n> <name> and /im trade <name>."))
 end)
 
 test("the windows hear about the queue, the offers, the answers and the end through their hooks", function()
@@ -594,7 +596,7 @@ local function tradingPair(options)
   end })
   scene.trade = trade.world
   queue(scene, unpack(ids))
-  scene.master.council.command("start 60")
+  scene.master.council.command(options.exchange and "start 60 date" or "start 60") -- (no night is loaded: the date only)
   return scene
 end
 
@@ -891,7 +893,7 @@ test("the loot master's own items and the pseudo recipients are recorded under t
   local scene = pair({ exchange = true })
   local master = scene.master
   queue(scene, 101, 102)
-  master.council.command("start 60")
+  master.council.command("start 60 date")
   master.council.award(1, "Jorren Ashvale")
   master.council.award(2, "Guild Bank")
   local log = master.exchange.log()
@@ -1145,11 +1147,246 @@ test("while an item is in the trade window its award cannot be changed or taken 
   eq(log[#log].delivery.state, "received")
 end)
 
-test("a session started with a night copied more than 18 hours ago says so before anything is awarded", function()
+-- What a session's awards are filed under (the loot owner's decision 1a of 2026-11-15) ----------------------------------------------
+
+-- The loot master's server time (the exchange's clock in these tests), and a night copied `hours` ago with this raid (nil: none).
+local function serverNow(mine) return 1796867000 + math.floor(mine.game.clock) end
+local function loadNight(mine, hours, raid, id)
+  mine.db.night = { id = id or "n-test", at = serverNow(mine) - hours * 3600, phase = 2, raid = raid, roster = {}, priorities = {} }
+end
+local RAID = { id = "raid-20261209", date = "2026-12-09", name = "Molten Core" }
+
+-- Start asks through this hook, as the window does; the requests are kept to be answered.
+local function asking(mine)
+  local requests = {}
+  mine.council.hooks.onFilingChoice = function(request) requests[#requests + 1] = request end
+  return requests
+end
+
+local function filedLine(mine)
+  local model = mine.council.masterModel()
+  if not model.filed then return nil, model.filedWarn end
+  return model.filed.before .. (model.filed.name or "") .. model.filed.after, model.filedWarn
+end
+
+local function ids(choices)
+  local list = {}
+  for i, choice in ipairs(choices) do list[i] = choice.id end
+  return list
+end
+
+test("Start with no night loaded asks first and offers nothing; the date only starts it, and its awards carry no raid or phase", function()
   local scene = pair({ exchange = true })
-  scene.master.db.night = { at = 1796867000 - 3 * 86400, raid = { date = "2026-12-02" }, roster = {}, priorities = {} }
+  local master, raider = scene.master, scene.raider
+  local requests = asking(master)
+  queue(scene, 101, 102)
+  deep_eq({ filedLine(master) }, { "Filed under: no raid, only the date (no night is loaded)", true })
+  local sends = scene.world.sends
+  master.council.start("45")
+  eq(#requests, 1)
+  deep_eq(requests[1].question.warnings, { "No night is loaded." })
+  deep_eq(ids(requests[1].question.choices), { "import", "date" })
+  eq(master.council.session().state, "building")
+  eq(said(master, "started:"), false)
+  scene.world.advance(3)
+  eq(scene.world.sends, sends) -- nothing is offered before a choice
+  eq(said(raider, "offers"), false)
+  requests[1].choose("date")
+  is_true(said(master, "started: 2 items, 45 seconds."))
+  is_true(said(master, "Filed under: no raid, only the date (no night is loaded)."))
+  deep_eq({ filedLine(master) }, { "Filed under: no raid, only the date (no night is loaded)", false })
+  scene.world.advance(1)
+  is_true(said(raider, "Jorren Ashvale offers 2 items, 45 seconds to answer."))
+  master.council.award(1, "Mirelle Dunmore")
+  local record = master.exchange.log()[1]
+  eq(record.raid, nil)
+  eq(record.phase, nil)
+  eq(#requests, 1)
+end)
+
+test("an unanswered question (Cancel or Escape) starts nothing, and the next Start asks again", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 3 * 24, RAID)
+  local requests = asking(master)
   queue(scene, 101)
-  scene.master.council.command("start 60")
-  is_true(said(scene.master, "the night loaded (2026-12-02) was copied from the Raid Desk "))
-  is_true(said(scene.master, "ago: import tonight's night (Import night) before awarding, or these awards are filed under that night."))
+  local sends = scene.world.sends
+  master.council.start("60")
+  scene.world.advance(30)
+  eq(master.council.session().state, "building")
+  eq(scene.world.sends, sends)
+  eq(#master.exchange.log(), 0)
+  master.council.start("60")
+  eq(#requests, 2)
+  requests[2].choose("night")
+  eq(master.council.session().state, "running")
+end)
+
+test("an old night: File under starts it under that raid, the chat says so instead of asking for tonight's night, and every award follows", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 3 * 24, RAID)
+  local requests = asking(master)
+  queue(scene, 101, 102)
+  deep_eq({ filedLine(master) }, { "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)", true })
+  master.council.start("60")
+  deep_eq(requests[1].question.warnings, { "The night loaded was copied 3 days ago." })
+  deep_eq(requests[1].question.choices[1], { id = "night", before = "File under ", name = "Molten Core", after = ", Wed, Dec 9" })
+  deep_eq(ids(requests[1].question.choices), { "night", "import", "date" })
+  requests[1].choose("night")
+  is_true(said(master, "started: 2 items, 60 seconds."))
+  is_true(said(master, "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)."))
+  eq(said(master, "import tonight's night"), false)
+  deep_eq(master.council.session().filed, { how = "night", night = "n-test", copied = master.db.night.at, phase = 2, raid = "raid-20261209",
+    name = "Molten Core", date = "2026-12-09" })
+  deep_eq({ filedLine(master) }, { "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)", false })
+  master.council.award(1, "Mirelle Dunmore")
+  master.council.command("end")
+  -- a new night is loaded after the session; an award changed now still follows the session's choice
+  loadNight(master, 1, { id = "raid-20261216", date = "2026-12-16", name = "Onyxia's Lair" }, "n-next")
+  master.db.night.phase = 3
+  deep_eq({ filedLine(master) }, { "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)", false })
+  master.council.award(1, "Jorren Ashvale")
+  master.council.award(2, "Guild bank")
+  local log = master.exchange.log()
+  eq(#log, 3)
+  for _, record in ipairs(log) do
+    eq(record.raid, "raid-20261209")
+    eq(record.phase, 2)
+  end
+  eq(log[1].status, "removed")
+end)
+
+test("an old night: No raid starts it under the date only, chosen at Start, for every award of the session", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 20, RAID)
+  local requests = asking(master)
+  queue(scene, 101)
+  master.council.start("60")
+  eq(#requests, 1)
+  requests[1].choose("date")
+  is_true(said(master, "Filed under: no raid, only the date (chosen at Start)."))
+  deep_eq({ filedLine(master) }, { "Filed under: no raid, only the date (chosen at Start)", false })
+  master.council.award(1, "Mirelle Dunmore")
+  master.council.award(1, "Disenchant")
+  master.council.command("end")
+  master.council.award(1, "Jorren Ashvale")
+  local log = master.exchange.log()
+  eq(#log, 3)
+  for _, record in ipairs(log) do
+    eq(record.raid, nil)
+    eq(record.phase, nil)
+  end
+end)
+
+test("a night copied within 18 hours starts without asking, and the chat and the line say what it is filed under", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 2, RAID)
+  local requests = asking(master)
+  queue(scene, 101)
+  deep_eq({ filedLine(master) }, { "Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours ago)", false })
+  master.council.command("start 60")
+  eq(#requests, 0)
+  is_true(said(master, "started: 1 item, 60 seconds."))
+  is_true(said(master, "Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours ago)."))
+  master.council.award(1, "Mirelle Dunmore")
+  eq(master.exchange.log()[1].raid, "raid-20261209")
+  eq(master.exchange.log()[1].phase, 2)
+  -- the same night with no raid: the phase only
+  master.council.command("end")
+  master.council.command("new")
+  master.council.command("new")
+  loadNight(master, 2, nil)
+  queue(scene, 102)
+  eq(filedLine(master), "Filed under: no raid, phase 2 (night copied 2 hours ago)")
+  master.council.command("start 60")
+  eq(#requests, 0)
+  master.council.award(1, "Mirelle Dunmore")
+  eq(master.exchange.log()[2].raid, nil)
+  eq(master.exchange.log()[2].phase, 2)
+end)
+
+test("a practice never asks, even with an old night or none, and its line says nothing is filed", function()
+  local scene = alone({ exchange = true })
+  local master = scene.master
+  local requests = asking(master)
+  queue(scene, 101)
+  deep_eq({ filedLine(master) }, { "Practice: nothing is filed", false })
+  master.council.command("start 30")
+  eq(#requests, 0)
+  is_true(said(master, "practice (you are not in a group)"))
+  deep_eq({ filedLine(master) }, { "Practice: nothing is filed", false })
+  eq(said(master, "Filed under"), false)
+  loadNight(master, 3 * 24, RAID)
+  scene.world.advance(40)
+  master.council.command("new")
+  queue(scene, 102)
+  master.council.command("start 30")
+  eq(#requests, 0)
+  eq(master.council.session().filed, nil)
+end)
+
+test("typed, without a window: the chat says how to choose, and raid or date after the timer answers", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 3 * 24, RAID)
+  queue(scene, 101)
+  master.council.command("start 90")
+  is_true(said(master, "the night loaded was copied from the Raid Desk 3 days ago, so nothing has started. Type /im session start 90 raid to file the awards under its raid, /im session start 90 date to file them under the date only (no raid), or import a new night first (/im import)."))
+  eq(master.council.session().state, "building")
+  master.council.command("start 90 raid")
+  is_true(said(master, "started: 1 item, 90 seconds."))
+  deep_eq({ filedLine(master) }, { "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)", false })
+  -- an old night with no raid, or none: only the date (raid is not offered, and typed it asks again)
+  local other = pair({ exchange = true })
+  loadNight(other.master, 30, nil)
+  queue(other, 101)
+  other.master.council.command("start raid")
+  is_true(said(other.master, "the night loaded names no raid."))
+  is_true(said(other.master, "the night loaded was copied from the Raid Desk 1 day ago, so nothing has started. Type /im session start date to file them under the date only (no raid), or import a new night first (/im import)."))
+  other.master.council.command("start date")
+  is_true(said(other.master, "Filed under: no raid, only the date (chosen at Start)."))
+  local none = pair({ exchange = true })
+  queue(none, 101)
+  none.master.council.command("start")
+  is_true(said(none.master, "no night is loaded, so nothing has started. Type /im session start date"))
+end)
+
+test("a window that cannot ask leaves the question to the chat", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  master.council.hooks.onFilingChoice = function() error("no dialog") end
+  queue(scene, 101)
+  master.council.command("start")
+  is_true(said(master, "no night is loaded, so nothing has started."))
+  eq(master.council.session().state, "building")
+end)
+
+test("an answer to a question about another night: File under asks again about the night loaded now; No raid still starts", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 3 * 24, RAID, "n-first")
+  local requests = asking(master)
+  queue(scene, 101)
+  master.council.start("60")
+  loadNight(master, 2 * 24, { id = "raid-20261210", date = "2026-12-10", name = "Onyxia's Lair" }, "n-second")
+  requests[1].choose("night")
+  eq(#requests, 2)
+  eq(master.council.session().state, "building")
+  deep_eq(requests[2].question.choices[1], { id = "night", before = "File under ", name = "Onyxia's Lair", after = ", Thu, Dec 10" })
+  loadNight(master, 1, RAID, "n-third") -- a fresh night now: the old answer starts it under that one, with nothing to ask
+  requests[2].choose("night")
+  eq(#requests, 2)
+  eq(master.council.session().filed.night, "n-third")
+  local again = pair({ exchange = true })
+  loadNight(again.master, 3 * 24, RAID, "n-first")
+  local asked = asking(again.master)
+  queue(again, 101)
+  again.master.council.start("60")
+  loadNight(again.master, 3 * 24, RAID, "n-other")
+  asked[1].choose("date")
+  eq(again.master.council.session().state, "running")
+  deep_eq(again.master.council.session().filed, { how = "date", why = "chosen" })
 end)

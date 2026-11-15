@@ -13,15 +13,31 @@
 --   local exchange = ns.Game.Exchange.new({ db = IntrepidManagerDB, version = "0.0.17" })
 --   exchange.importNight(result)            -- the loot master pressed Import: result is what ns.Night.read made of the string
 --   exchange.nightText()                    -- "Night of 2026-12-09, copied 2 hours ago: 24 players, 24 priorities." or nil
+--   exchange.filing()                       -- what a session started now would be filed under (below), and whether Start asks
+--   exchange.fileUnder(choice)              -- the session's choice, kept on the session (session.filed): "night" or "date"
+--   exchange.filedParts(filed)              -- the line that says what a session is filed under, for the Loot session tab
+--   exchange.filingQuestion()               -- what Start asks when no night is loaded or the one loaded is old (a dialog's model)
 --   exchange.beginSession(key)              -- a loot session starts (key tells it from the others of this load)
---   exchange.awarded(key, entry, winner, votes) -- item `entry` ({ n, item, name }) goes to `winner` (a full name, or "Disenchant" or
---                                               "Guild bank"); votes is the session's votes on it (core/Votes snapshot), or nil
+--   exchange.awarded(key, entry, winner, votes, filed) -- item `entry` ({ n, item, name }) goes to `winner` (a full name, or
+--                                               "Disenchant" or "Guild bank"); votes is the session's votes on it (core/Votes
+--                                               snapshot), or nil; filed is the session's choice (session.filed)
 --   exchange.unawarded(key, entry)          -- the award is taken back
 --   exchange.given(key, entry, how)         -- the item reached the winner: how is "trade", "master-loot" or "manual"
 --   exchange.exportModel(everything)        -- the view-model of ui/ExportWindow
 --   exchange.log()                          -- the awards, oldest first (the loot history reads it)
 --
 -- The names of players are in these records: they are what the Raid Desk needs, and the saved file is not for sharing.
+--
+-- What a session is filed under (the loot owner's decision 1a of 2026-11-15). An award carries the raid and the phase of the night
+-- loaded in the loot master's addon, wherever and whenever the loot is handed out (in a city the day after the raid too), so an old
+-- night or none files awards wrongly without a word. The Loot session tab now says what a session is filed under, and Start asks
+-- first when no night is loaded or the one loaded was copied more than Night.OLD_AFTER ago: file under that night's raid, import a
+-- new night, or no raid (the date only). The choice belongs to the session and is a plain table, safe to save:
+--   { how = "night", night = <the night's id>, copied = <when the Raid Desk made it>, phase = 1, raid = "raid-1209",
+--     name = "Molten Core", date = "2026-12-09" }   the night loaded: its phase, and its raid when it has one (raid, name and date
+--                                                   are nil when it has none; name is nil when the raid has none)
+--   { how = "date", why = "none" or "chosen" }      neither raid nor phase: no night was loaded, or the loot master chose it at Start
+-- The night's roster and priorities apply either way (toId, priority); the awards string is unchanged.
 
 local _, ns = ...
 
@@ -58,6 +74,76 @@ function Exchange.currentPlace()
   if not ok or type(name) ~= "string" or name == "" then return nil end
   if instanceType == "party" or instanceType == "raid" then return name end
   return nil
+end
+
+-- "Wed, Dec 9" for "2026-12-09", or nil.
+function Exchange.dayText(day)
+  local t = ns.History.parseDate(day)
+  return t and ns.History.shortDayText(t) or nil
+end
+
+local function pipes(text) return (string.gsub(text, "|", "||")) end
+
+-- The line that says what a session is filed under (`filed` is a session's choice, see above; `now` the server time), in three
+-- parts: before .. name .. after, where `name` is the raid's name as the Raid Desk sent it (nil when there is none): a window cuts
+-- that part first when the line is too long. With practice set, the line of a practice. Nil when there is nothing to say.
+--   "Filed under: " "Molten Core" ", Wed, Dec 9 (night copied 2 hours ago)"
+--   "Filed under: the raid of Wed, Dec 9 (night copied 2 hours ago)"          (the raid has no name)
+--   "Filed under: no raid, phase 1 (night copied 2 hours ago)"                 (the night names no raid)
+--   "Filed under: no raid, only the date (no night is loaded)"  or  "(chosen at Start)"
+--   "Practice: nothing is filed"
+function Exchange.filedParts(filed, now, practice)
+  if practice then return { before = "Practice: nothing is filed", after = "" } end
+  if type(filed) ~= "table" then return nil end
+  if filed.how == "date" then
+    return { before = "Filed under: no raid, only the date (" .. (filed.why == "chosen" and "chosen at Start" or "no night is loaded") .. ")",
+      after = "" }
+  end
+  local age = ""
+  if type(filed.copied) == "number" and type(now) == "number" then
+    age = " (night copied " .. ns.Night.ago(math.max(0, now - filed.copied)) .. ")"
+  end
+  if not filed.raid then return { before = "Filed under: no raid, phase " .. tostring(filed.phase or "?") .. age, after = "" } end
+  local day = Exchange.dayText(filed.date) or tostring(filed.date or "?")
+  if type(filed.name) == "string" and string.match(filed.name, "[^ ]") then
+    return { before = "Filed under: ", name = filed.name, after = ", " .. day .. age }
+  end
+  return { before = "Filed under: the raid of " .. day .. age, after = "" }
+end
+
+-- The parts as one text, ready for the chat or a label (the raid's name with its pipes doubled, so the game shows it as it is).
+function Exchange.partsText(parts)
+  if not parts then return nil end
+  return parts.before .. (parts.name and pipes(parts.name) or "") .. parts.after
+end
+
+-- What Start asks when no night is loaded or the one loaded is old (`filing` is what exchange.filing() said, `now` the server time):
+-- the model of the small dialog (ui/Confirm's choice), { title, warnings, lines, choices = { { id, label } or { id, before, name,
+-- after }, ... } }. The choices: "night" (file under the night's raid, only when it has one), "import" (open the import window; the
+-- session does not start) and "date" (no raid, the date only). Cancel is the dialog's own.
+function Exchange.filingQuestion(filing, now)
+  local warning
+  if not filing.loaded then
+    warning = "No night is loaded."
+  else
+    warning = "The night loaded was copied " .. ns.Night.ago(math.max(0, (now or 0) - (filing.copied or 0))) .. "."
+  end
+  local choices = {}
+  local raid = filing.raid
+  if raid then
+    local day = Exchange.dayText(raid.date) or tostring(raid.date or "?")
+    if type(raid.name) == "string" and string.match(raid.name, "[^ ]") then
+      choices[#choices + 1] = { id = "night", before = "File under ", name = raid.name, after = ", " .. day }
+    else
+      choices[#choices + 1] = { id = "night", label = "File under the raid of " .. day }
+    end
+  end
+  choices[#choices + 1] = { id = "import", label = "Import a new night" }
+  choices[#choices + 1] = { id = "date", label = "No raid (date only)" }
+  return {
+    title = "File this session under", warnings = { warning },
+    lines = { "Every award of this session follows your choice." }, choices = choices,
+  }
 end
 
 -- An award as the spec has it: a copy without the fields the addon keeps for itself.
@@ -146,19 +232,47 @@ function Exchange.new(context)
     return Night.summary(stand, now(), nil).text
   end
 
-  -- A line for the start of a session when the night loaded was copied from the Raid Desk more than 18 hours ago: every award is
-  -- filed under that night's raid, phase and priorities, so last week's night would take tonight's awards. Nil when it is fresh, or
-  -- when no night is loaded (then the awards carry none of it).
-  function self.nightWarning()
+  ---------------------------------------------------------------------------------------------------------------
+  -- What a session is filed under (see the top of the file)
+  ---------------------------------------------------------------------------------------------------------------
+
+  -- What a session started now would be filed under: { loaded = false, ask = true } with no night, else { loaded = true, night,
+  -- copied, age (seconds since), phase, raid = { id, name, date } or nil, old (copied more than Night.OLD_AFTER ago), ask }. ask:
+  -- Start asks first.
+  function self.filing()
     local night = db.night
-    if not night or type(night.at) ~= "number" then return nil end
-    local age = now() - night.at
-    if age <= Night.OLD_AFTER then return nil end
-    local day = night.raid and night.raid.date
-    local days = math.floor(age / 86400)
-    local when = days >= 1 and (days .. (days == 1 and " day" or " days")) or (math.floor(age / 3600) .. " hours")
-    return "the night loaded" .. (day and (" (" .. day .. ")") or "") .. " was copied from the Raid Desk " .. when
-      .. " ago: import tonight's night (Import night) before awarding, or these awards are filed under that night."
+    if not night then return { loaded = false, ask = true } end
+    local age = type(night.at) == "number" and math.max(0, now() - night.at) or nil
+    local old = age == nil or age > Night.OLD_AFTER
+    local raid = night.raid
+    return {
+      loaded = true, night = night.id, copied = night.at, age = age, phase = night.phase, old = old, ask = old,
+      raid = type(raid) == "table" and { id = raid.id, name = raid.name, date = raid.date } or nil,
+    }
+  end
+
+  -- The session's choice (see the top of the file): "night" files its awards under the night loaded now (its raid and phase; with
+  -- no night loaded that is the date only), "date" under the date only.
+  function self.fileUnder(choice)
+    local night = db.night
+    if not night then return { how = "date", why = "none" } end
+    if choice == "date" then return { how = "date", why = "chosen" } end
+    local raid = type(night.raid) == "table" and night.raid or nil
+    return {
+      how = "night", night = night.id, copied = night.at, phase = night.phase,
+      raid = raid and raid.id or nil, name = raid and raid.name or nil, date = raid and raid.date or nil,
+    }
+  end
+
+  -- The line of the Loot session tab (Exchange.filedParts) for `filed`, a session's choice (before the start: fileUnder("night"),
+  -- what a session started now would be filed under unless the loot master chose otherwise).
+  function self.filedParts(filed, practice)
+    return Exchange.filedParts(filed, now(), practice)
+  end
+
+  -- The question of Start (Exchange.filingQuestion) for the night loaded now.
+  function self.filingQuestion()
+    return Exchange.filingQuestion(self.filing(), now())
   end
 
   if db.night then indexNight() end
@@ -201,17 +315,23 @@ function Exchange.new(context)
     return candidates[1]
   end
 
-  local function newRecord(key, entry, winner, votes)
+  local function newRecord(key, entry, winner, votes, filed)
     local info = sessionInfo(key)
     local number = info.next
     info.next = number + 1
     local at = now()
     local itemId = Council.itemId(entry.item)
     local record = { id = Ids.awardId(info.id, number), rev = Ids.nextRev(nil, at), session = info.id, at = at, date = dateOf(at) }
-    local night = db.night
-    if night then
-      record.phase = night.phase
-      record.raid = night.raid and night.raid.id or nil
+    if type(filed) == "table" then
+      -- the session's choice, for every award it makes or changes: the raid and phase of its night, or neither
+      if filed.how == "night" then
+        record.phase = filed.phase
+        record.raid = filed.raid
+      end
+    elseif db.night then
+      -- no choice handed over (a session that could not ask the exchange at its start): the night loaded now, as before 0.0.31
+      record.phase = db.night.phase
+      record.raid = db.night.raid and db.night.raid.id or nil
     end
     record.itemId = itemId
     record.item = cut(entry.name or ("Item " .. tostring(itemId)), 120)
@@ -257,10 +377,10 @@ function Exchange.new(context)
     record.rev = Ids.nextRev(record.rev, now())
   end
 
-  function self.awarded(key, entry, winner, votes)
+  function self.awarded(key, entry, winner, votes, filed)
     local previous = current[key .. "/" .. entry.n]
     if previous then removeRecord(previous) end
-    return newRecord(key, entry, winner, votes)
+    return newRecord(key, entry, winner, votes, filed)
   end
 
   function self.unawarded(key, entry)

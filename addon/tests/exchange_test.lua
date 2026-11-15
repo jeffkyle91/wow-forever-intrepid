@@ -1,7 +1,7 @@
 -- The exchange engine (IntrepidManager/game/Exchange.lua): the night the loot master imported, the awards the sessions make in the
 -- shape of docs/spec/exchange-v0.md, and the awards string of the export window. The night is the synthetic one of
 -- docs/spec/fixtures/synthetic/. Invented names only. See AGENTS.md.
-local ns = load_core({}, "Crc32", "Json", "Envelope", "Names", "Council", "Ids", "Check", "Night", "Awards")
+local ns = load_core({}, "Crc32", "Json", "Envelope", "Names", "Council", "Ids", "Check", "Night", "Awards", "History")
 load_addon_file("IntrepidManager/game/Exchange.lua", ns)
 local Awards, Envelope, Night = ns.Awards, ns.Envelope, ns.Night
 
@@ -412,15 +412,123 @@ test("an export of one night or raid of the loot history: those awards only, wha
   eq(exchange.exportModel(true).session, nil)
 end)
 
-test("a night copied more than 18 hours ago gets a warning line before awards are filed under it; a fresh one, or none, gets none", function()
-  local exchange, _, clock = imported()
-  eq(exchange.nightWarning(), nil) -- copied 13 minutes ago
-  clock.t = clock.t + 17 * 3600
-  eq(exchange.nightWarning(), nil)
-  clock.t = clock.t + 2 * 3600
-  is_true(string.find(exchange.nightWarning(), "the night loaded (2026-12-09) was copied from the Raid Desk 19 hours ago", 1, true) == 1)
-  clock.t = clock.t + 7 * 86400
-  is_true(string.find(exchange.nightWarning(), "7 days ago: import tonight's night (Import night) before awarding", 1, true) ~= nil)
+-- What a session is filed under (the loot owner's decision 1a of 2026-11-15) ----------------------------------------------------
+
+local Exchange = ns.Game.Exchange
+local function line(parts) return Exchange.partsText(parts) end
+
+test("filing: no night asks; a night copied within 18 hours does not; after 18 hours it asks, with the night's raid and phase", function()
   local empty = engine()
-  eq(empty.nightWarning(), nil)
+  deep_eq(empty.filing(), { loaded = false, ask = true })
+  local exchange, db, clock, result = imported()
+  deep_eq(exchange.filing(), {
+    loaded = true, night = result.model.id, copied = 1796866200, age = 800, phase = 1, old = false, ask = false,
+    raid = { id = "raid-20261209", name = "Synthetic Test Night", date = "2026-12-09" },
+  })
+  clock.t = 1796866200 + 18 * 3600
+  eq(exchange.filing().ask, false) -- exactly 18 hours
+  clock.t = clock.t + 1
+  eq(exchange.filing().ask, true)
+  eq(exchange.filing().old, true)
+  db.night.raid = nil -- a night copied with no raid
+  eq(exchange.filing().raid, nil)
+  eq(exchange.filing().phase, 1)
+end)
+
+test("the choice of a session: the night loaded (its raid and phase), the date only when chosen, and the date only with no night", function()
+  local empty = engine()
+  deep_eq(empty.fileUnder("night"), { how = "date", why = "none" })
+  deep_eq(empty.fileUnder("date"), { how = "date", why = "none" })
+  local exchange, db, _, result = imported()
+  deep_eq(exchange.fileUnder("night"), {
+    how = "night", night = result.model.id, copied = 1796866200, phase = 1, raid = "raid-20261209", name = "Synthetic Test Night",
+    date = "2026-12-09",
+  })
+  deep_eq(exchange.fileUnder("date"), { how = "date", why = "chosen" })
+  db.night.raid = nil
+  deep_eq(exchange.fileUnder("night"), { how = "night", night = result.model.id, copied = 1796866200, phase = 1 })
+end)
+
+test("the filed line says the raid's name and day and how long ago the night was copied, or why there is no raid", function()
+  local exchange, db, clock = imported()
+  local filed = exchange.fileUnder("night")
+  local parts = exchange.filedParts(filed)
+  deep_eq(parts, { before = "Filed under: ", name = "Synthetic Test Night", after = ", Wed, Dec 9 (night copied 13 minutes ago)" })
+  clock.t = clock.t + 3 * 3600
+  eq(line(exchange.filedParts(filed)), "Filed under: Synthetic Test Night, Wed, Dec 9 (night copied 3 hours ago)")
+  clock.t = clock.t + 2 * 86400
+  eq(line(exchange.filedParts(filed)), "Filed under: Synthetic Test Night, Wed, Dec 9 (night copied 2 days ago)")
+  eq(line(Exchange.filedParts({ how = "night", raid = "raid-1", date = "2026-12-09", copied = 100, phase = 1 }, 100)),
+    "Filed under: the raid of Wed, Dec 9 (night copied just now)")
+  eq(line(Exchange.filedParts({ how = "night", raid = "raid-1", name = "  ", date = "2026-12-10", copied = 100, phase = 1 }, 7300)),
+    "Filed under: the raid of Thu, Dec 10 (night copied 2 hours ago)")
+  eq(line(Exchange.filedParts({ how = "night", copied = 100, phase = 2 }, 160)), "Filed under: no raid, phase 2 (night copied 1 minute ago)")
+  eq(line(Exchange.filedParts({ how = "date", why = "none" }, 1)), "Filed under: no raid, only the date (no night is loaded)")
+  eq(line(Exchange.filedParts({ how = "date", why = "chosen" }, 1)), "Filed under: no raid, only the date (chosen at Start)")
+  eq(line(Exchange.filedParts(nil, 1, true)), "Practice: nothing is filed")
+  eq(line(exchange.filedParts(filed, true)), "Practice: nothing is filed")
+  eq(Exchange.filedParts(nil, 1), nil)
+  -- a raid's name is shown as the Raid Desk sent it: a pipe is doubled, so the game shows it and starts no escape code
+  db.night.raid.name = "Core|Two"
+  eq(line(exchange.filedParts(exchange.fileUnder("night"))), "Filed under: Core||Two, Wed, Dec 9 (night copied 2 days ago)")
+  eq(exchange.filedParts(exchange.fileUnder("night")).name, "Core|Two")
+end)
+
+test("the question of Start: the night's age or that there is none, then File under (only with a raid), Import a new night and No raid", function()
+  local empty = engine()
+  deep_eq(empty.filingQuestion(), {
+    title = "File this session under", warnings = { "No night is loaded." }, lines = { "Every award of this session follows your choice." },
+    choices = { { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" } },
+  })
+  local exchange, db, clock = imported()
+  clock.t = clock.t + 3 * 86400
+  local question = exchange.filingQuestion()
+  deep_eq(question.warnings, { "The night loaded was copied 3 days ago." })
+  deep_eq(question.choices, {
+    { id = "night", before = "File under ", name = "Synthetic Test Night", after = ", Wed, Dec 9" },
+    { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },
+  })
+  db.night.raid.name = nil
+  deep_eq(exchange.filingQuestion().choices[1], { id = "night", label = "File under the raid of Wed, Dec 9" })
+  db.night.raid = nil
+  deep_eq(exchange.filingQuestion().choices, { { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" } })
+end)
+
+test("every award of a session follows its choice, also one changed after a new night was loaded; the awards string is unchanged", function()
+  local exchange, db, _, result = imported()
+  local night = exchange.fileUnder("night")
+  local dateOnly = exchange.fileUnder("date")
+  local priority, player = someone(result)
+  local item = entry(1, priority.itemId, priority.item)
+  local a = exchange.awarded("k1", item, fullName(player), nil, night)
+  eq(a.phase, 1)
+  eq(a.raid, "raid-20261209")
+  eq(a.priority, priority.id) -- the night's priorities and roster apply either way
+  eq(a.toId, player.id)
+  local b = exchange.awarded("k2", item, fullName(player), nil, dateOnly)
+  eq(b.phase, nil)
+  eq(b.raid, nil)
+  eq(b.priority, priority.id)
+  eq(b.toId, player.id)
+  is_true(valid(b))
+  -- another night is loaded; the sessions change their awards: each keeps its own choice
+  local other = Night.read(NIGHT_TEXT)
+  other.model.id = "n-another"
+  other.model.phase = 2
+  other.raid = { id = "raid-20261216", date = "2026-12-16", name = "Another Night" }
+  eq(exchange.importNight(other).ok, true)
+  local a2 = exchange.awarded("k1", item, "Disenchant", nil, night)
+  eq(a.status, "removed")
+  eq(a2.phase, 1)
+  eq(a2.raid, "raid-20261209")
+  local b2 = exchange.awarded("k2", item, "Guild bank", nil, dateOnly)
+  eq(b2.phase, nil)
+  eq(b2.raid, nil)
+  -- with no choice handed over, the night loaded now, as before
+  local c = exchange.awarded("k3", item, "Disenchant")
+  eq(c.phase, 2)
+  eq(c.raid, "raid-20261216")
+  eq(db.night.id, "n-another")
+  local vm = exchange.exportModel(true)
+  eq(exchange.verify(vm.text), vm.count)
 end)

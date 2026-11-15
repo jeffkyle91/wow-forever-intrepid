@@ -603,3 +603,74 @@ test("while the pointer is over the answers each raider keeps their row: a new a
   eq(text(scene, rows[2].who), "Bryce Tallow")
   eq(text(scene, rows[3].who), "Orla Finch")
 end)
+
+-- The line that says what the session's awards are filed under (the loot owner's decision 1a of 2026-11-15)
+
+local LONG_RAID = "The Exceedingly Long Named Raid of the Fixture Kingdom Under the Mountain of Many Many Samples and Stand-ins Again"
+
+test("the filed line sits under the status line: what the awards are filed under, before the start in the warning color when Start will ask", function()
+  local filed = { before = "Filed under: ", name = "Molten Core", after = ", Wed, Dec 9 (night copied 3 days ago)" }
+  local scene = setup({ model = model("building", 2, { filed = filed, filedWarn = true }) })
+  scene.panel.update(scene.model)
+  scene.panel.show()
+  local SessionPanel = scene.ns.UI.SessionPanel
+  eq(SessionPanel.filedText(filed), "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)")
+  eq(SessionPanel.filedText(nil), "")
+  eq(text(scene, scene.parts.filed), "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)")
+  is_true(shown(scene, scene.parts.filed))
+  local warn, muted = scene.kit.colors.warn, scene.kit.colors.muted
+  deep_eq(state(scene, scene.parts.filed).textColor, { warn[1], warn[2], warn[3] })
+  local below = state(scene, scene.parts.filed).points[1].y
+  is_true(below < state(scene, scene.parts.status).points[1].y) -- under the status line
+  -- running: the session's choice, in the muted color
+  scene.model = model("running", 2, { filed = { before = "Filed under: no raid, only the date (chosen at Start)", after = "" } })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.filed), "Filed under: no raid, only the date (chosen at Start)")
+  deep_eq(state(scene, scene.parts.filed).textColor, { muted[1], muted[2], muted[3] })
+  scene.model = model("running", 2, { practice = true, filed = { before = "Practice: nothing is filed", after = "" } })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.filed), "Practice: nothing is filed")
+  -- no line (no exchange to ask)
+  scene.panel.update(model("running", 2))
+  eq(text(scene, scene.parts.filed), "")
+end)
+
+test("a raid's name too long for the line is cut, never the day or the age; a pipe in it is shown as it is", function()
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local filed = { before = "Filed under: ", name = LONG_RAID .. LONG_RAID, after = ", Wed, Dec 9 (night copied 23 hours ago)" }
+    local scene = setup({ density = density, model = model("closed", 3, { filed = filed, filedWarn = false }) })
+    scene.panel.update(scene.model)
+    scene.panel.show()
+    local shownText = text(scene, scene.parts.filed)
+    is_true(string.find(shownText, "^Filed under: The Exceedingly Long") ~= nil)
+    is_true(string.find(shownText, "..., Wed, Dec 9 (night copied 23 hours ago)", 1, true) ~= nil)
+    is_true(#shownText < #scene.ns.UI.SessionPanel.filedText(filed))
+    deep_eq(Intact.problems(scene.game, scene.panel.frame), {})
+  end
+  local scene = setup({ model = model("building", 1, { filed = { before = "Filed under: ", name = "Core|Two", after = ", Wed, Dec 9" } }) })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.filed), "Filed under: Core||Two, Wed, Dec 9")
+end)
+
+test("the window with the longest filed lines still holds together, in every state (compact and roomy)", function()
+  local lines = {
+    { before = "Filed under: no raid, only the date (no night is loaded)", after = "" },
+    { before = "Filed under: the raid of Wed, Dec 30 (night copied 23 hours ago)", after = "" },
+    { before = "Filed under: no raid, phase 12 (night copied 59 minutes ago)", after = "" },
+    { before = "Filed under: ", name = string.sub(LONG_RAID, 1, 120), after = ", Wed, Dec 30 (night copied 59 minutes ago)" },
+  }
+  for _, density in ipairs({ "compact", "roomy" }) do
+    for _, state_ in ipairs({ "none", "building", "running", "closed" }) do
+      for _, filed in ipairs(lines) do
+        local scene = setup({ density = density, model = model(state_, 3, { filed = filed, filedWarn = state_ == "building", responders = 20, hellos = 20, group = 25 }) })
+        scene.panel.update(scene.model)
+        scene.panel.show()
+        local problems = Intact.problems(scene.game, scene.panel.frame)
+        if #problems > 0 then print(density, state_, table.concat(problems, "\n")) end
+        deep_eq(problems, {})
+        local shownText = text(scene, scene.parts.filed)
+        eq(string.sub(shownText, -1), ")") -- the end of the line (the age, or why there is no raid) always shows
+      end
+    end
+  end
+end)

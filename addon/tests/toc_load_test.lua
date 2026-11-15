@@ -221,6 +221,10 @@ test("the council windows work through the slash commands on the whole addon: pi
   eq(game.visible(picker), false)
   is_true(string.find(game.output(), "queued 1. ", 1, true) ~= nil)
   game.fire(buttonWith(game, "Start session"), "OnClick", "LeftButton")
+  -- no night is loaded: the question first, then the date only
+  is_true(game.visible(game.named.IntrepidManagerChoice))
+  eq(string.find(game.output(), "started:", 1, true), nil)
+  game.fire(buttonWith(game, "No raid (date only)"), "OnClick", "LeftButton")
   is_true(string.find(game.output(), "started: 1 item, 60 seconds.", 1, true) ~= nil)
   local offers = game.named.IntrepidManagerOffers
   is_true(game.visible(offers)) -- the loot master is offered too
@@ -293,7 +297,7 @@ test("on the whole addon the loot master awards an item, trades with the winner 
   end })
   eq(string.find(game.output(), "could not start listening", 1, true), nil)
   game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen") .. " " .. FakeTrade.link(102, "Ring of Ash"))
-  game.say("session start 30")
+  game.say("session start 30 date") -- (no night is loaded: the date only)
   game.say("session") -- the loot master's window
   local panel = game.named.IntrepidManagerLootSession
   is_true(game.visible(panel))
@@ -342,7 +346,8 @@ test("on the whole addon the night from the Raid Desk is imported in its window,
     FakeTrade.install(g, { bags = { [0] = { [1] = { id = 900001, name = "Blade of the Fixture" } } } })
     g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
     g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, Show = function() end, Hide = function() end }
-    g.env.GetServerTime = function() return 1796867000 + math.floor(g.clock) end
+    local base = g.clock
+    g.env.GetServerTime = function() return 1796867000 + math.floor(g.clock - base) end -- the night was copied 13 minutes ago
   end })
   eq(string.find(game.output(), "could not start listening", 1, true), nil)
   -- the import window takes the pasted night
@@ -386,6 +391,72 @@ test("on the whole addon the night from the Raid Desk is imported in its window,
   eq(read.model.awards[1].priority, priority.id)
   eq(string.find(game.output(), "error: ", 1, true), nil)
   eq(string.find(game.output(), "window error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("on the whole addon Start with an old night asks above the main window: Cancel and Escape start nothing, Import a new night opens the import window, File under starts it", function()
+  local world = FakeChat.new()
+  world.join(UI.new(), "Mirelle Dunmore").class = "MAGE"
+  local game = load({ chat = world, prepare = function(g)
+    FakeTrade.install(g, { bags = { [0] = { [1] = { id = 101, name = "Crown of the Fallen" } } } })
+    g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, Show = function() end, Hide = function() end }
+    local base = g.clock
+    g.env.GetServerTime = function() return 1796867000 + math.floor(g.clock - base) end
+  end })
+  local db = game.env.IntrepidManagerDB
+  db.night = { id = "n-oldnight0001", at = 1796867000 - 3 * 86400, phase = 2, roster = {}, priorities = {},
+    raid = { id = "raid-20261206", date = "2026-12-06", name = "Molten Core" } }
+  game.say("")
+  game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen"))
+  local panel = game.named.IntrepidManagerLootSession
+  is_true(string.find(table.concat(shownTexts(game, panel), "|"), "Filed under: Molten Core, Sun, Dec 6 (night copied 3 days ago)", 1, true) ~= nil)
+  local sends = world.sends
+  local function start()
+    game.fire(buttonWith(game, "Start session"), "OnClick", "LeftButton")
+    return game.named.IntrepidManagerChoice
+  end
+  -- Cancel
+  local choice = start()
+  is_true(game.visible(choice))
+  eq(game.state(choice).strata, "FULLSCREEN_DIALOG") -- above the main window (HIGH)
+  eq(game.state(game.named.IntrepidManagerMain).strata, "HIGH")
+  local texts = table.concat(shownTexts(game, choice), "|")
+  for _, text in ipairs({ "File this session under", "The night loaded was copied 3 days ago.", "Every award of this session follows your choice." }) do
+    is_true(string.find(texts, text, 1, true) ~= nil)
+  end
+  for _, label in ipairs({ "File under Molten Core, Sun, Dec 6", "Import a new night", "No raid (date only)", "Cancel" }) do
+    is_true(buttonWith(game, label) ~= nil)
+  end
+  game.fire(buttonWith(game, "Cancel"), "OnClick", "LeftButton")
+  eq(game.visible(choice), false)
+  -- Escape (the game hides the frames of its list)
+  choice = start()
+  local listed = false
+  for _, name in ipairs(game.env.UISpecialFrames) do listed = listed or name == "IntrepidManagerChoice" end
+  is_true(listed)
+  choice:Hide()
+  -- Import a new night: the import window, and no session
+  start()
+  game.fire(buttonWith(game, "Import a new night"), "OnClick", "LeftButton")
+  eq(game.visible(choice), false)
+  is_true(game.visible(game.named.IntrepidManagerImport))
+  game.named.IntrepidManagerImport:Hide()
+  world.advance(5)
+  eq(world.sends, sends)
+  eq(string.find(game.output(), "started:", 1, true), nil)
+  is_true(buttonWith(game, "Start session") ~= nil)
+  -- File under: the session starts under that raid, and its award carries it
+  start()
+  game.fire(buttonWith(game, "File under Molten Core, Sun, Dec 6"), "OnClick", "LeftButton")
+  is_true(string.find(game.output(), "started: 1 item, 60 seconds.", 1, true) ~= nil)
+  is_true(string.find(game.output(), "Filed under: Molten Core, Sun, Dec 6 (night copied 3 days ago).", 1, true) ~= nil)
+  eq(string.find(game.output(), "import tonight's night", 1, true), nil)
+  is_true(string.find(table.concat(shownTexts(game, panel), "|"), "Filed under: Molten Core, Sun, Dec 6 (night copied 3 days ago)", 1, true) ~= nil)
+  game.say("award 1 Mirelle Dunmore")
+  eq(db.awards.log[1].raid, "raid-20261206")
+  eq(db.awards.log[1].phase, 2)
+  eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
 
@@ -613,7 +684,7 @@ test("Answer window and Voting window say plainly that nothing is on offer and n
   -- a session: the answer window pops up by itself (the loot master is offered too), a click on Answer window brings it back
   FakeTrade.install(game, { bags = { [0] = { [1] = { id = 101, name = "Crown of the Fallen" } } } })
   game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen"))
-  game.say("session start 30")
+  game.say("session start 30 date")
   local offers = game.named.IntrepidManagerOffers
   is_true(game.visible(offers))
   eq(game.state(offers).parent, game.env.UIParent) -- not docked
@@ -734,7 +805,11 @@ test("if the game refuses the main window, the windows open on their own as in 0
   is_true(game.visible(panel))
   FakeTrade.install(game, { bags = { [0] = { [1] = { id = 101, name = "Crown of the Fallen" } } } })
   game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen"))
-  game.say("session start 30")
+  game.say("session start 30") -- no night: the question opens on its own, above the loot session window
+  local choice = game.named.IntrepidManagerChoice
+  is_true(game.visible(choice))
+  game.fire(buttonWith(game, "No raid (date only)"), "OnClick", "LeftButton")
+  eq(game.visible(choice), false)
   is_true(game.visible(game.named.IntrepidManagerOffers))
 end)
 

@@ -54,6 +54,8 @@ test("dates and times are written the American way, without leading zeros", func
   eq(History.timeText({ hour = 12, min = 0 }), "12:00 PM")
   eq(History.timeText({ hour = 9, min = 42 }), "9:42 AM")
   eq(History.dayText({ year = 2027, month = 1, day = 15 }), "Fri, Jan 15, 2027") -- no wday: worked out
+  eq(History.shortDayText(clock(WED)), "Wed, Dec 9") -- the day without its year (the loot session's filed line)
+  eq(History.shortDayText({ year = 2026, month = 12, day = 6 }), "Sun, Dec 6")
 end)
 
 test("a date as YYYY-MM-DD is read, anything else is not", function()

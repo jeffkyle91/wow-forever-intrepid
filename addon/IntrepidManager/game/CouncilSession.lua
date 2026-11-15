@@ -8,7 +8,9 @@
 --                 /im session bags                  list the items in your bags that can be traded; /im session bag 1 3 queues them
 --                 /im session start [seconds]       offer the queue to the group; the default timer is 60 seconds. Outside a
 --                                                   group it is a practice session: only the loot master is asked, nothing is
---                                                   sent, and its awards never reach the awards log or the export
+--                                                   sent, and its awards never reach the awards log or the export. With no
+--                                                   night loaded, or one copied more than 18 hours ago, it asks first what the
+--                                                   awards are filed under (a dialog, or typed: raid or date after the seconds)
 --                 /im session results [item]        who answered what;  /im session end  ends it now
 --                 /im award <item> <name>           award an item to a raider (or the Award button next to their answer)
 --                 /im trade <name>                  trade a raider everything that is awarded to them (or the Trade button)
@@ -21,6 +23,12 @@
 -- the loot master always) before the offers. In such a session every answer goes to the group chat, so everyone sees the candidates;
 -- council members vote on the group chat too, one vote per item that moves, until the timer runs out or the item is awarded; and
 -- the loot master tells the group each award. Every client keeps the tally; the loot master's is the one that counts.
+--
+-- What a session is filed under (the loot owner's decision 1a of 2026-11-15; game/Exchange has the details): every award of a session
+-- carries the raid and phase of the night loaded in the loot master's addon, or neither. Start asks first when no night is loaded or
+-- the one loaded is old: hooks.onFilingChoice(request) shows the question (request.question, the dialog's model) and the answer is
+-- request.choose("night" or "date"); nothing is sent before it. The choice is kept on the session (session.filed) and handed to the
+-- exchange with every award, also one changed after the session ended. masterModel().filed is the line that says it.
 --
 -- The record in IntrepidManagerDB.council has shapes only: item ids, counts and timers, no player names.
 
@@ -971,7 +979,46 @@ function CouncilSession.new(context)
     fire("onQueueChanged")
   end
 
-  function self.start(argument)
+  -- The words of /im session start that answer the question of what the awards are filed under: "raid" (the night loaded) or "date".
+  local CHOICE_WORDS = { raid = "night", night = "night", date = "date" }
+  local function choiceOf(argument)
+    for word in string.gmatch(string.lower(argument or ""), "%a+") do
+      if CHOICE_WORDS[word] then return CHOICE_WORDS[word] end
+    end
+  end
+
+  -- What the exchange says a session started now would be filed under (Exchange's filing()), or nil when it cannot say: then the
+  -- session starts as before, without asking.
+  local function filingNow()
+    if not context.exchange or not context.exchange.filing then return nil end
+    local ok, filing = pcall(context.exchange.filing)
+    if ok and type(filing) == "table" then return filing end
+    local saved = store()
+    saved.exchangeErrors = (saved.exchangeErrors or 0) + 1
+    saved.lastExchangeError = string.sub(tostring(filing), 1, 120)
+  end
+
+  -- Ask what the session's awards are filed under: the dialog (hooks.onFilingChoice), or the chat when no window can ask. Nothing
+  -- starts and nothing is sent until the answer, which starts the session again from the top (the queue, the group or the night may
+  -- have changed meanwhile: a night other than the one asked about is asked about again).
+  local function askFiling(argument, filing)
+    local okQuestion, question = pcall(context.exchange.filingQuestion)
+    local request = {
+      filing = filing, question = okQuestion and question or nil,
+      choose = function(choice) self.start(argument, choice, filing.night or false) end,
+    }
+    trace("ask", nil, filing.loaded and "old" or "none")
+    if request.question and self.hooks.onFilingChoice and pcall(self.hooks.onFilingChoice, request) then return end
+    local seconds = string.match(argument or "", "%d+")
+    local typed = "/im session start" .. (seconds and (" " .. seconds) or "")
+    local why = filing.loaded and ("the night loaded was copied from the Raid Desk " .. ns.Night.ago(filing.age or 0)) or "no night is loaded"
+    say(why .. ", so nothing has started. Type " .. (filing.raid and (typed .. " raid to file the awards under its raid, ") or "")
+      .. typed .. " date to file them under the date only (no raid), or import a new night first (/im import).")
+  end
+
+  -- Start the session (the Start button and /im session start [seconds] [raid or date]). `choice` answers what its awards are filed
+  -- under ("night": the night loaded, "date": the date only); `asked` is the night the question was about (false: none).
+  function self.start(argument, choice, asked)
     if session and session.state == "running" then return say("a session is running already. Type /im session end to end it.") end
     if not session or session.count() == 0 or session.state ~= "building" then
       return say("queue items first: /im session add [item] or /im session bags.")
@@ -990,9 +1037,29 @@ function CouncilSession.new(context)
       if not registered then return say("the game would not register the message prefix, so nothing can be sent.") end
     end
     local seconds = tonumber(string.match(argument or "", "%d+"))
+    if seconds and (seconds < Council.MIN_TIMER or seconds > Council.MAX_TIMER) then
+      return say("The timer is " .. Council.MIN_TIMER .. " to " .. Council.MAX_TIMER .. " seconds.")
+    end
+    -- What the awards are filed under: asked first in a real session with no night loaded or an old one (never in a practice, whose
+    -- awards are not filed at all).
+    local filed
+    local filing = not practice and filingNow() or nil
+    if filing then
+      choice = choice or choiceOf(argument)
+      -- "night" answered a question about another night than the one loaded now (a new one was imported meanwhile): ask again
+      if choice == "night" and asked ~= nil and asked ~= (filing.night or false) then choice = nil end
+      if choice == "night" and filing.ask and not filing.raid then
+        say(filing.loaded and "the night loaded names no raid." or "no night is loaded.")
+        choice = nil
+      end
+      if filing.ask and not choice then return askFiling(argument, filing) end
+      local okFiled, made = pcall(context.exchange.fileUnder, choice or "night")
+      if okFiled and type(made) == "table" then filed = made end
+    end
     local started, why = session.start(seconds)
     if not started then return say(why) end
     local current = session
+    current.filed = filed
     if practice then practiceIds[current.id] = true end
     -- who is asked: the group as it is now (the loot master as SELF), or the loot master alone in a practice
     local roster = {}
@@ -1015,9 +1082,10 @@ function CouncilSession.new(context)
       say(councilLine(names, rank, alone))
     end
     exchange("beginSession", current.id)
-    if context.exchange and not practice and context.exchange.nightWarning then
-      local okNight, warning = pcall(context.exchange.nightWarning)
-      if okNight and warning then say(warning) end
+    -- the chat keeps what the session is filed under
+    if filed and ns.Game.Exchange then
+      local okParts, parts = pcall(context.exchange.filedParts, filed)
+      if okParts and parts then say(ns.Game.Exchange.partsText(parts) .. ".") end
     end
     answersPrinted = 0
     -- Our own offers are known here at once; the group's copy of them is ignored when it comes back.
@@ -1127,7 +1195,8 @@ function CouncilSession.new(context)
     if not ok then return say(why) end
     trace("award", n, nil)
     local board = boards[session.id]
-    exchange("awarded", session.id, entry, realName(name), board and board.votes.snapshot(n, eligibleOf(session.id, n)) or nil)
+    exchange("awarded", session.id, entry, realName(name), board and board.votes.snapshot(n, eligibleOf(session.id, n)) or nil,
+      session.filed)
     tellAward(n, realName(name))
     local pseudo = name == PSEUDO_LABEL["disenchant"] or name == PSEUDO_LABEL["guild bank"]
     say("item " .. n .. " (" .. itemText(entry.item, entry.name) .. ") is awarded to " .. name
@@ -1597,7 +1666,7 @@ function CouncilSession.new(context)
     else
       text = "no session"
     end
-    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] (outside a group: a practice just for you), results [n], end, new. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
+    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
   end
 
   -- What follows /im session.
@@ -1675,11 +1744,34 @@ function CouncilSession.new(context)
     return total
   end
 
+  -- The line that says what the session's awards are filed under (Exchange.filedParts: { before, name, after }), and whether it is a
+  -- warning (before the start: Start will ask). Before the start, what a session started now would be filed under; after it, the
+  -- session's own choice. Nil without an exchange (or for a session that could not ask it).
+  local function filedLine()
+    local practice
+    if session and session.state ~= "building" then
+      practice = practiceIds[session.id]
+      if not practice and not session.filed then return nil end
+    else
+      practice = groupChat() == nil
+    end
+    local Exchange = ns.Game.Exchange
+    if not Exchange or (not practice and not context.exchange) then return nil end
+    if practice then return Exchange.filedParts(nil, nil, true), false end
+    local ok, parts, warn = pcall(function()
+      if session and session.state ~= "building" then return context.exchange.filedParts(session.filed) end
+      local filing = context.exchange.filing()
+      return context.exchange.filedParts(context.exchange.fileUnder("night")), filing.ask
+    end)
+    if ok and parts then return parts, warn or false end
+  end
+
   function self.masterModel()
     local model = {
       state = session and session.state or "none", timer = session and session.timer or Council.DEFAULT_TIMER, items = {},
       hellos = countOf(acks), group = GetNumGroupMembers(),
     }
+    model.filed, model.filedWarn = filedLine()
     if session then
       for _, entry in ipairs(session.items()) do
         model.items[#model.items + 1] = {

@@ -3,7 +3,7 @@
 -- loot session panel, the loot history and the version list docked in the main window as the addon docks them; the models are
 -- invented (ui/Sample.lua). Invented names only.
 
-local FILES = { "core/Names", "core/Council", "core/History", "ui/Kit", "ui/Sample", "ui/SessionPanel", "ui/HistoryWindow",
+local FILES = { "core/Names", "core/Council", "core/History", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/SessionPanel", "ui/HistoryWindow",
   "ui/VersionWindow", "ui/MainWindow", "ui/MinimapButton" }
 
 return function(story)
@@ -14,13 +14,14 @@ return function(story)
 
   local NOW = 1796866200 -- 2026-12-10 01:30 UTC
 
-  local function open(options)
+  local function open(options, change)
     local game = story.reset({})
     local ns = {}
     for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
     local Sample = ns.UI.Sample
     local kit = ns.UI.Kit.new(options or {})
     local panelModel, panelRows = Sample.master()
+    if change then change(panelModel, Sample, panelRows) end
     local log = Sample.historyLog(NOW)
     local docked = {}
     local main = ns.UI.MainWindow.new(kit, {
@@ -45,7 +46,7 @@ return function(story)
     docked.group = ns.UI.VersionWindow.new(kit, { model = Sample.versions }, { dock = main.dock("group") })
     main.ready()
     main.open()
-    return main, game, ns
+    return main, game, ns, kit
   end
 
   local main, game = open()
@@ -66,6 +67,20 @@ return function(story)
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
   game.fire(main.parts.answer, "OnClick", "LeftButton")
   story.snap("Answer window pressed with nothing on offer: the line at the top says so")
+
+  -- Start with a night copied three days ago: the line under the status says what the awards would be filed under, in orange, and
+  -- Start asks first in a small dialog above the main window
+  local question
+  local _, _, choiceNs, choiceKit = open(nil, function(model, Sample, rows)
+    for n in pairs(rows) do rows[n] = nil end -- nobody has answered before the start
+    local line
+    question, line = Sample.filingQuestion()
+    model.state, model.remaining, model.answers, model.expected, model.councilSize = "building", nil, nil, nil, nil
+    model.filed, model.filedWarn = line, true
+    for _, item in ipairs(model.items) do item.counts, item.winner, item.voted, item.asked = { b = 0, u = 0, o = 0, p = 0, total = 0 }, nil, nil, nil end
+  end)
+  choiceNs.UI.Confirm.newChoice(choiceKit).ask(question, function() end)
+  story.snap("Start with a night copied 3 days ago: the line says what the awards would be filed under, and Start asks first")
 
   open({ density = "roomy" })
   story.snap("The same window roomy")

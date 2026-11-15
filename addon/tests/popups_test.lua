@@ -1,9 +1,11 @@
--- The confirmation (IntrepidManager/ui/Confirm.lua) and the player picker (IntrepidManager/ui/Picker.lua), on their own.
+-- The confirmation and the question of a few answers (IntrepidManager/ui/Confirm.lua) and the player picker
+-- (IntrepidManager/ui/Picker.lua), on their own.
 -- Invented names only.
 
 local UI = dofile("tests/support/strict_ui.lua")
 local StockTemplates = dofile("tests/support/stock_templates.lua")
 local Layout = dofile("tests/support/layout.lua")
+local Intact = dofile("tests/support/intact.lua")
 
 local function setup(options)
   local game = StockTemplates.install(UI.new())
@@ -141,6 +143,114 @@ test("the confirmation fits its dialog in both densities, with and without lines
       end
       eq(#layout.warnings, 0)
       eq(#game.audit(), 0)
+    end
+  end
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- The question of a few answers (Confirm.newChoice): what a loot session's awards are filed under
+---------------------------------------------------------------------------------------------------------------
+
+local function question(name)
+  return {
+    title = "File this session under", warnings = { "The night loaded was copied 3 days ago." },
+    lines = { "Every award of this session follows your choice." },
+    choices = {
+      { id = "night", before = "File under ", name = name or "Molten Core", after = ", Wed, Dec 9" },
+      { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },
+    },
+  }
+end
+
+test("the question starts closed, is a dialog above the rest (the main window included), and is closed by Escape", function()
+  local game, ns, kit = setup()
+  local choice = ns.UI.Confirm.newChoice(kit)
+  eq(choice.isShown(), false)
+  eq(game.state(choice.window.frame).strata, "FULLSCREEN_DIALOG")
+  deep_eq(game.env.UISpecialFrames, { "IntrepidManagerChoice" })
+  deep_eq(game.audit(), {})
+end)
+
+test("asking shows the title, the warning, the line, a button for each answer in order, then Cancel", function()
+  local game, ns, kit = setup()
+  local choice = ns.UI.Confirm.newChoice(kit)
+  choice.ask(question(), function() end)
+  is_true(choice.isShown())
+  local parts = choice.parts
+  eq(game.state(choice.window.title).text, "File this session under")
+  eq(text(game, parts.texts[1]), "The night loaded was copied 3 days ago.")
+  deep_eq(game.state(parts.texts[1]).textColor, { 1, 0.62, 0.24 })
+  eq(text(game, parts.texts[2]), "Every award of this session follows your choice.")
+  deep_eq(game.state(parts.texts[2]).textColor, { 0.639, 0.604, 0.557 })
+  eq(game.state(parts.texts[3]).shown, false)
+  eq(text(game, parts.buttons[1]), "File under Molten Core, Wed, Dec 9")
+  eq(text(game, parts.buttons[2]), "Import a new night")
+  eq(text(game, parts.buttons[3]), "No raid (date only)")
+  eq(game.state(parts.buttons[4]).shown, false)
+  eq(text(game, parts.cancelButton), "Cancel")
+  local layout = Layout.new(game)
+  local tops = {}
+  for i = 1, 3 do tops[i] = layout.rect(parts.buttons[i]).top end
+  is_true(tops[1] > tops[2] and tops[2] > tops[3]) -- one under the other, in order
+  is_true(layout.rect(parts.cancelButton).top < layout.rect(parts.buttons[3]).bottom) -- Cancel last
+  -- two answers: the third button goes, and the dialog is shorter
+  local tall = game.state(choice.window.frame).height
+  choice.ask({ title = "t", warnings = { "No night is loaded." }, choices = { { id = "import", label = "Import a new night" },
+    { id = "date", label = "No raid (date only)" } } }, function() end)
+  eq(game.state(parts.buttons[3]).shown, false)
+  eq(text(game, parts.buttons[1]), "Import a new night")
+  eq(game.state(parts.texts[2]).shown, false)
+  is_true(game.state(choice.window.frame).height < tall)
+end)
+
+test("an answer closes the dialog and calls back once with its id; Cancel and Escape answer nothing", function()
+  local game, ns, kit = setup()
+  local choice = ns.UI.Confirm.newChoice(kit)
+  local parts = choice.parts
+  local answers = {}
+  local function ask() choice.ask(question(), function(id) answers[#answers + 1] = id end) end
+  ask()
+  game.fire(parts.buttons[3], "OnClick")
+  deep_eq(answers, { "date" })
+  eq(choice.isShown(), false)
+  game.fire(parts.buttons[1], "OnClick")
+  deep_eq(answers, { "date" }) -- a second click answers nothing
+  ask()
+  game.fire(parts.buttons[1], "OnClick")
+  deep_eq(answers, { "date", "night" })
+  ask()
+  game.fire(parts.cancelButton, "OnClick")
+  eq(choice.isShown(), false)
+  game.fire(parts.buttons[2], "OnClick")
+  deep_eq(answers, { "date", "night" })
+  ask()
+  choice.window.frame:Hide() -- Escape
+  game.fire(parts.buttons[2], "OnClick")
+  deep_eq(answers, { "date", "night" })
+  ask()
+  game.fire(parts.buttons[2], "OnClick")
+  deep_eq(answers, { "date", "night", "import" })
+  choice.ask(question(), function() error("failed") end)
+  game.fire(parts.buttons[1], "OnClick") -- a failing callback is reported, not raised
+  eq(#game.printed, 1)
+  is_true(string.find(game.printed[1], "failed", 1, true) ~= nil)
+end)
+
+test("a long raid name is cut on its button, never the day; Enter does nothing; the dialog holds together in both densities", function()
+  for _, options in ipairs({ {}, { density = "roomy" } }) do
+    local game, ns, kit = setup(options)
+    local choice = ns.UI.Confirm.newChoice(kit)
+    local long = "The Exceedingly Long Named Raid of the Fixture Kingdom Under the Mountain of Many Samples"
+    choice.ask(question(long), function() end)
+    local label = text(game, choice.parts.buttons[1])
+    is_true(string.find(label, "^File under The Exceedingly") ~= nil)
+    is_true(string.find(label, "..., Wed, Dec 9", 1, true) ~= nil)
+    deep_eq(Intact.problems(game, choice.window.frame), {})
+    choice.ask(question(), function() end)
+    deep_eq(Intact.problems(game, choice.window.frame), {})
+    for _, frame in ipairs(game.frames) do
+      eq(game.state(frame).scripts.OnEnterPressed, nil)
+      eq(game.state(frame).scripts.OnKeyDown, nil)
     end
   end
 end)

@@ -66,10 +66,15 @@ function History.dayNumber(year, month, day)
   return era * 146097 + dayOfEra - 719468
 end
 
+-- "Wed, Dec 9" for a table with year, month and day (and wday, else it is worked out).
+function History.shortDayText(t)
+  local wday = t.wday or History.weekday(t.year, t.month, t.day)
+  return DAYS[wday] .. ", " .. MONTHS[t.month] .. " " .. string.format("%.0f", t.day)
+end
+
 -- "Wed, Dec 9, 2026" for a table with year, month and day (and wday, else it is worked out).
 function History.dayText(t)
-  local wday = t.wday or History.weekday(t.year, t.month, t.day)
-  return DAYS[wday] .. ", " .. MONTHS[t.month] .. " " .. string.format("%.0f", t.day) .. ", " .. string.format("%.0f", t.year)
+  return History.shortDayText(t) .. ", " .. string.format("%.0f", t.year)
 end
 
 -- "9:42 PM" for a table with hour and min.

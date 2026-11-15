@@ -68,9 +68,12 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 -- options: now (function), id (short text that tells sessions apart), timer (seconds, default 60).
+-- session.filed is what the session's awards are filed under: set by game/CouncilSession when the session starts, from
+-- game/Exchange's fileUnder (the night loaded, or the date only), and handed back with every award. It is a plain table of strings
+-- and numbers, and nil before the start, in a practice and without an exchange.
 function Council.newSession(options)
   local now = options.now
-  local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building" }
+  local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building", filed = nil }
   local items = {}
   local startedAt, deadline
 

@@ -202,7 +202,7 @@ end
 -- itself (and the voting window, in a session with a council), and /im (or /im show, the minimap button, the key) opens the main window.
 -- The main window has a tab for each part of the addon: the loot master's session panel, the loot history and the version list are
 -- docked in its tabs (they open the main window on their tab), while the import, export, drops, answer, voting, bag picker and confirm
--- windows stay windows of their own.
+-- windows stay windows of their own, and so does the question at the start of a session (what its awards are filed under).
 local councilWindows
 local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
 local runDrops, deskModel, openExport, setMinimapShown -- (below)
@@ -327,6 +327,8 @@ local function getCouncilWindows()
       windows.drops.update(dropsModel())
     end,
   })
+  -- The question at the start of a session with no night loaded or an old one: what its awards are filed under (ui/Confirm's choice).
+  windows.choice = ns.UI.Confirm.newChoice(kit)
   windows.offers = ns.UI.ResponseFrame.new(kit, {
     model = session.offerModel,
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
@@ -368,6 +370,18 @@ local function wireCouncilWindows()
   end
   hooks.onQueueChanged = repaintPanel
   hooks.onSessionStarted = repaintPanel
+  -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
+  -- window opens and nothing starts), or the date only. Cancel or Escape starts nothing.
+  hooks.onFilingChoice = function(request)
+    local windows = getCouncilWindows()
+    windows.choice.ask(request.question, function(id)
+      if id == "import" then
+        windows.import.open(importModel())
+      else
+        request.choose(id)
+      end
+    end)
+  end
   hooks.onResponse = repaintPanel
   hooks.onHello = repaintPanel
   -- An award or a delivery changes the awards string: the export window, when it is on screen, shows the new one.

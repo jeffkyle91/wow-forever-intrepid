@@ -44,10 +44,16 @@
 --   - a raider's client that knows an offered item already (the loot master asks again) follows the loot master's seconds left and
 --     sends its answer again by itself, and a council member their vote, without a click; the loot master counts nothing twice.
 --   - the loot master's addon whispers the council and the open offers to a raider whose addon it hears (a V announce, or a K hello
---     answering its own announce): a raider who joined late, or whose game reloaded or crashed.
+--     answering its own announce): a raider who joined late, or whose game reloaded or crashed. Once the session is over it whispers
+--     its end (X) instead, so a raider who was away when the session ended closes the offers its /reload brought back.
+--   - the awards: game/Exchange's part of the saved session ties each item to its award in the awards log. What that part does not give
+--     (it is missing, does not read, or lacks an item) is found in the log again by the session's id and the item's number (every award
+--     keeps both for the addon alone); an item whose award is still not found keeps its winner, but its award cannot be changed after
+--     the /reload, so an item never has two awards in the log.
 -- A saved session goes when the loot master is done with it (New session, or a new queue after a session with nothing to hand out; a
--- raider's when the session ends or its offers are over), or when it has not changed for 12 hours: then it is dropped at login and the
--- chat says so once. A saved session that does not read is dropped with a line in the chat, never an error. The saved layout:
+-- raider's when the session ends or its offers are over), or when it has not changed for 12 hours (a /reload is no change): then it is
+-- dropped at login and the chat says so once. A saved session that does not read is dropped with a line in the chat, never an error.
+-- Every text in it is counted in characters, as the night reader counts them (core/Council.isText). The saved layout:
 --   db.live = { schema = 1, players = { [the character's key, core/Names without a realm] = { master = ..., raider = ... } } }
 --     master = { id, state ("running" or "closed"), timer, startedAt and endsAt (server time), savedAt (server time of the last
 --       change), practice, filed (as session.filed), items (core/Council's store: the items with their answers, winner and given),
@@ -125,9 +131,11 @@ function CouncilSession.new(context)
   -- session needs of its board (see the top of the file); before, they were in memory only.
   local boards = {}
   -- Kept across a /reload (see the top of the file): the saved copy of the loot master's session, the restored session whose offers go
-  -- to the group again once it is there, and when each raider was last whispered the open offers (key -> GetTime).
-  local masterLive, resendWanted, resendPlanned, restoredOnce
-  local sentTo = {}
+  -- to the group again once it is there, when each raider was last whispered the open offers or the end (key -> GetTime), the last
+  -- session of ours that is over (its end goes to a raider who comes back), and the items of a restored session whose award was not
+  -- found again in the awards log ("sid/n" -> true: their award cannot be changed).
+  local masterLive, resendWanted, resendPlanned, restoredOnce, lastOver
+  local sentTo, endSentTo, lockedAwards = {}, {}, {}
   -- (defined below, used before)
   local keepOffers, touched, dropMaster, offerAgainTo, resendSoon, unitFor
 
@@ -453,8 +461,11 @@ function CouncilSession.new(context)
     fire("onVotes", head.sid, head.n)
   end
 
-  local function handleEnd(head, sender)
+  -- The end of a session comes on the group chat; since 0.0.31 also by whisper, from the session's loot master in the group, to a raider
+  -- whose addon it heard after the end (one who was away then, and whose /reload brought the offers back).
+  local function handleEnd(head, sender, whispered)
     if ownSession(head.sid) then return end
+    if whispered and (masterOf(head.sid) == nil or not unitFor(sender)) then return end
     if not fromMaster(head.sid, sender) then return end
     if boards[head.sid] then boards[head.sid].ended = true end
     local closed = offers.endSession(head.sid)
@@ -534,15 +545,15 @@ function CouncilSession.new(context)
     if prefix ~= Wire.PREFIX or type(text) ~= "string" then return end
     local head = Wire.decode(text)
     if not head then return end
-    -- An end or an award comes on the group chat, a hello by whisper, an answer or a vote by either (the whisper to the loot master, the
-    -- group chat's copy for the voting windows), an offer or the council by either (the group chat; a whisper to a raider who joined
+    -- An award comes on the group chat, a hello by whisper, an answer or a vote by either (the whisper to the loot master, the group
+    -- chat's copy for the voting windows), an offer, the council or the end by either (the group chat; a whisper to a raider who joined
     -- late or came back, since 0.0.31): anything else is not from our code.
     local fromGroup = chat == "PARTY" or chat == "RAID" or chat == "INSTANCE_CHAT"
     local whispered = chat == "WHISPER"
     if head.kind == "I" and (fromGroup or whispered) then
       handleOffer(head, sender, whispered)
-    elseif head.kind == "X" and fromGroup then
-      handleEnd(head, sender)
+    elseif head.kind == "X" and (fromGroup or whispered) then
+      handleEnd(head, sender, whispered)
     elseif head.kind == "R" and (chat == "WHISPER" or fromGroup) then
       handleAnswer(head, sender, fromGroup)
     elseif head.kind == "C" and (fromGroup or whispered) then
@@ -904,12 +915,13 @@ function CouncilSession.new(context)
     masterLive = saved
   end
 
-  -- Something changed in the loot master's session: when (the 12 hours count from the last change), its state, and "votes" or
-  -- "exchange" when those changed.
-  touched = function(what)
+  -- Something changed in the loot master's session: when (the 12 hours count from the last change; `at`, server time, when the change
+  -- belongs to an earlier moment than now), its state, and "votes" or "exchange" when those changed.
+  touched = function(what, at)
     local saved = masterLive
     if not (saved and session and saved.id == session.id) then return end
-    saved.savedAt = GetServerTime()
+    local now = GetServerTime()
+    saved.savedAt = at and math.max(saved.savedAt or 0, math.min(at, now)) or now
     saved.state = session.state
     if what == "votes" then
       local board = boards[session.id]
@@ -1144,7 +1156,10 @@ function CouncilSession.new(context)
   local function finishSession(how)
     if not session or session.state ~= "running" then return false end
     session.close()
-    touched()
+    if not practiceIds[session.id] then lastOver = session.id end
+    -- (a session whose time ran out while the loot master was away changed then, not when it came back)
+    local endsAt = how == "time is up" and masterLive and masterLive.id == session.id and masterLive.endsAt or nil
+    touched(nil, type(endsAt) == "number" and endsAt + Council.GRACE + 1 or nil)
     offers.endSession(session.id)
     if #offers.open() == 0 then fire("onOffersClosed") end
     local chat = groupChat()
@@ -1333,7 +1348,7 @@ function CouncilSession.new(context)
     for _, offer in ipairs(offers.list()) do
       if offer.sid == current.id then fire("onOffer", offer) end
     end
-    sentTo = {}
+    sentTo, endSentTo, lastOver = {}, {}, nil
     keepMaster(current) -- from now on the session is in the saved variables as it changes
     fire("onSessionStarted", current)
     C_Timer.After(current.timer + Council.GRACE + 0.5, function()
@@ -1397,12 +1412,22 @@ function CouncilSession.new(context)
     ensureOutbox().push(Wire.award(session.id, n, winner), chat)
   end
 
+  -- An item of a restored session whose award was not found again in the awards log (see the top of the file): its award stays as it
+  -- is, so the log never has two awards for it. Returns the line that says so, or nil.
+  local function lockedLine(entry)
+    if not (entry.winner and lockedAwards[session.id .. "/" .. entry.n]) then return nil end
+    return "item " .. entry.n .. " was awarded to " .. entry.winner .. " before the /reload, and that award could not be found again in"
+      .. " the awards log, so it cannot be changed here (one item never gets two awards). Trade it to " .. entry.winner
+      .. ", or have the award corrected in the Raid Desk."
+  end
+
   -- Award item n to `who`: the window's Award button passes the name of an answer, the chat command a typed name. Only what is awarded
   -- to a player is ever put into a trade with them.
   function self.award(n, who)
     if not session then return say("there is no session to award from.") end
     local entry = session.item(n)
     if not entry then return say("there is no item " .. tostring(n) .. ".") end
+    if lockedLine(entry) then return say(lockedLine(entry)) end
     local name = winnerName(n, who)
     if not name then
       return say(tostring(who) .. " is not in your group and has not answered: there is nobody to award item " .. n .. " to.")
@@ -1433,6 +1458,7 @@ function CouncilSession.new(context)
     if not entry then return say("there is no item " .. tostring(n) .. ".") end
     local was = entry.winner
     if not was then return say("item " .. n .. " is not awarded to anybody.") end
+    if lockedLine(entry) then return say(lockedLine(entry)) end
     if tradeEngine and tradeEngine.holds(entry.item) then
       return say("item " .. n .. " is in the trade with " .. was .. ": finish or close the trade before taking the award back.")
     end
@@ -1901,28 +1927,45 @@ function CouncilSession.new(context)
       resendWanted = nil
       local left = session.remaining() or 0
       if left < 1 then return end
+      -- (a raider whose addon was away meanwhile, a /reload of their own, did not get them: their announce still brings the whisper)
       pushOffers(session, chat)
-      -- who is in the group now has them: an announce of theirs in the next seconds gets no whisper of the same
-      local now = GetTime()
-      for _, member in ipairs(groupMembers()) do
-        local key = playerKey(member.name)
-        if key and key ~= "" then sentTo[key] = now end
-      end
       trace("resend", session.count(), math.floor(left))
       say("the open offers went to the group again (" .. math.floor(left) .. " seconds left): raiders who answered before answer again by themselves.")
     end)
   end
 
+  -- Our latest session when its offers are over (it ended, or its time ran out): the one whose end a raider who comes back is told.
+  -- Nil while its offers are open, for a practice, and once a new session started.
+  local function overSid()
+    if session and session.state == "running" then
+      if practiceIds[session.id] or (session.remaining() or 0) >= 1 then return nil end
+      return session.id
+    end
+    return lastOver
+  end
+
   -- A raider's addon is here (an announce, or a hello that answers ours): a raider who joined the group late, or whose game reloaded or
   -- crashed. While our session runs, they get its council and its open offers by whisper, with the seconds left (at most once in
   -- RESEND_GAP seconds). Their client takes them as offers from the loot master and, if it answered before, sends that answer again.
+  -- Once the session is over they get its end by whisper instead (as often): a client whose /reload brought back offers of the session
+  -- after it ended, while it was away, closes them; any other client has none of its offers and changes nothing.
   offerAgainTo = function(sender)
-    if not (session and session.state == "running") or practiceIds[session.id] or resendWanted or not registered then return end
-    local left = session.remaining()
-    if not left or left < 1 or isMe(sender) or not unitFor(sender) then return end
+    if not registered or isMe(sender) then return end
     local key = playerKey(sender)
+    if not key or key == "" then return end
     local now = GetTime()
-    if not key or key == "" or (sentTo[key] and now - sentTo[key] < RESEND_GAP) then return end
+    local over = overSid()
+    if over then
+      if (endSentTo[key] and now - endSentTo[key] < RESEND_GAP) or not unitFor(sender) then return end
+      endSentTo[key] = now
+      ensureOutbox().push(Wire.finish(over), "WHISPER", sender)
+      trace("late-end", nil, nil)
+      return
+    end
+    if not (session and session.state == "running") or practiceIds[session.id] or resendWanted then return end
+    local left = session.remaining()
+    if not left or left < 1 or not unitFor(sender) then return end
+    if sentTo[key] and now - sentTo[key] < RESEND_GAP then return end
     sentTo[key] = now
     pushOffers(session, "WHISPER", sender)
     trace("late", session.count(), math.floor(left))
@@ -1936,8 +1979,12 @@ function CouncilSession.new(context)
     return type(value) == "number" and value == value and value > -math.huge and value < math.huge
   end
 
+  -- Every text of the saved session is counted in characters, as the night reader counts them (core/Council.isText): a name, a note
+  -- or a raid's name the addon took is never too long for its own file.
+  local isText = Council.isText
+
   local function isName(value)
-    return type(value) == "string" and #value <= 121 and (playerKey(value) or "") ~= ""
+    return isText(value, 121) and (playerKey(value) or "") ~= ""
   end
 
   local function isSid(value)
@@ -1980,7 +2027,8 @@ function CouncilSession.new(context)
     if filed.how ~= "night" then return nil end
     local copy = { how = "night" }
     for _, field in ipairs({ "night", "raid", "name", "date" }) do
-      if filed[field] ~= nil and not (type(filed[field]) == "string" and #filed[field] <= 200) then return nil end
+      -- (the night's and the raid's ids, the raid's name, up to 120 characters as the night reader takes it, and its date)
+      if filed[field] ~= nil and not isText(filed[field], 200) then return nil end
       copy[field] = filed[field]
     end
     for _, field in ipairs({ "copied", "phase" }) do
@@ -2025,7 +2073,7 @@ function CouncilSession.new(context)
     local hellos = {}
     if type(saved.hellos) ~= "table" then return nil, "unreadable" end
     for key, hello in pairs(saved.hellos) do
-      if type(key) ~= "string" or type(hello) ~= "table" or type(hello.version) ~= "string" or #hello.version > 20
+      if type(key) ~= "string" or type(hello) ~= "table" or not isText(hello.version, 20)
         or (hello.class ~= nil and type(hello.class) ~= "string") or not isName(hello.who) then
         return nil, "unreadable"
       end
@@ -2035,7 +2083,7 @@ function CouncilSession.new(context)
     return {
       id = saved.id, state = saved.state, timer = timer, startedAt = saved.startedAt, endsAt = saved.endsAt,
       practice = saved.practice, filed = filed.value, items = items, council = council, votes = votes, roster = roster, hellos = hellos,
-      exchange = saved.exchange,
+      exchange = saved.exchange, savedAt = saved.savedAt,
     }
   end
 
@@ -2058,12 +2106,26 @@ function CouncilSession.new(context)
     board.voting, board.master, board.opened = true, myName(), true
     board.votes.setCouncil(parts.council)
     for _, vote in ipairs(parts.votes) do board.votes.vote(vote.n, vote.voter, vote.target) end
-    if parts.exchange and context.exchange and context.exchange.restoreSession and not parts.practice then
-      local ok, done, why = pcall(context.exchange.restoreSession, current.id, parts.exchange)
-      if not (ok and done) then
-        local saved = store()
-        saved.exchangeErrors = (saved.exchangeErrors or 0) + 1
-        saved.lastExchangeError = string.sub(tostring(ok and why or done), 1, 120)
+    lockedAwards = {}
+    if context.exchange and not parts.practice then
+      if parts.exchange and context.exchange.restoreSession then
+        local ok, done, why = pcall(context.exchange.restoreSession, current.id, parts.exchange)
+        if not (ok and done) then
+          local saved = store()
+          saved.exchangeErrors = (saved.exchangeErrors or 0) + 1
+          saved.lastExchangeError = string.sub(tostring(ok and why or done), 1, 120)
+        end
+      end
+      -- What the exchange's part did not give (it is missing, does not read, or lacks an item) is found again in the awards log, by the
+      -- session's id and the item numbers (among the awards made since its start). An awarded item whose award is still not known
+      -- keeps it as it is: Award and take-back refuse it with a line, so it never gets a second award (see the top of the file).
+      local found
+      if context.exchange.rebuildSession then
+        local ok, result = pcall(context.exchange.rebuildSession, current.id, parts.startedAt - 2)
+        if ok and type(result) == "table" then found = result end
+      end
+      for _, entry in ipairs(current.items()) do
+        if entry.winner and not (found and found[entry.n]) then lockedAwards[current.id .. "/" .. entry.n] = true end
       end
     end
     local left = current.remaining()
@@ -2087,8 +2149,11 @@ function CouncilSession.new(context)
         if IsInGroup() then resendSoon() end
       end
     end
+    if current.state == "closed" and not parts.practice then lastOver = current.id end
     keepMaster(current)
+    -- (a restore is no change: the start, the end and the time of the last change stay the session's own, so the 12 hours go on)
     masterLive.startedAt, masterLive.endsAt = parts.startedAt, parts.endsAt
+    masterLive.savedAt = math.min(parts.savedAt, now)
     return current
   end
 
@@ -2117,11 +2182,11 @@ function CouncilSession.new(context)
       for _, o in ipairs(good and data.offers or {}) do
         if type(o) ~= "table" or not isNumber(o.n) or o.n < 1 or o.n > Council.MAX_ITEMS or o.n % 1 ~= 0 or not isNumber(o.count)
           or o.count < o.n or o.count > Council.MAX_ITEMS or not Council.isItem(o.item) or not isNumber(o.endsAt)
-          or (o.name ~= nil and not (type(o.name) == "string" and #o.name <= 255))
+          or (o.name ~= nil and not isText(o.name, 255))
           or (o.quality ~= nil and not (isNumber(o.quality) and o.quality >= 0 and o.quality <= 5))
           or (o.myCode ~= nil and not Council.response(o.myCode))
-          or (o.myNote ~= nil and not (type(o.myNote) == "string" and #o.myNote <= 255))
-          or (o.draftNote ~= nil and not (type(o.draftNote) == "string" and #o.draftNote <= 255)) then
+          or (o.myNote ~= nil and not isText(o.myNote, 255))
+          or (o.draftNote ~= nil and not isText(o.draftNote, 255)) then
           good = false
           break
         end
@@ -2151,7 +2216,7 @@ function CouncilSession.new(context)
             if isNumber(n) and n >= 1 and n <= Council.MAX_ITEMS and type(rows) == "table" then
               for key, row in pairs(rows) do
                 if type(key) == "string" and type(row) == "table" and isName(row.who) and playerKey(row.who) == key
-                  and Council.response(row.code) and type(row.note) == "string" and #row.note <= 255 and isNumber(row.at) then
+                  and Council.response(row.code) and isText(row.note, 255) and isNumber(row.at) then
                   board.answers[n] = board.answers[n] or {}
                   board.answers[n][key] = { who = row.who, key = key, code = row.code, label = Council.label(row.code), note = row.note, at = row.at }
                 end

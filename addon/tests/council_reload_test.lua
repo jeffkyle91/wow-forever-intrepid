@@ -181,6 +181,22 @@ local function liveRecords(log)
   return list
 end
 
+-- A /reload in two steps, for two players away at once: the game writes the saved variables and that game stops now; the function
+-- returned loads the addon again on what the game wrote and logs in (as reload does).
+local function leave(scene, mine)
+  local saved = Saved.roundTrip(mine.db)
+  local gone = UI.new({ clock = mine.game.clock })
+  scene.world.rejoin(mine.joined, gone)
+  return function()
+    mine.db = saved
+    local game = UI.new({ clock = gone.clock })
+    scene.world.rejoin(mine.joined, game)
+    boot(scene, mine, game)
+    mine.council.restore()
+    game.send("PLAYER_ENTERING_WORLD")
+  end
+end
+
 test("after the loot master's /reload the whole session comes back: items, answers and notes, votes, council, awards, hand-out list, filed under", function()
   local scene = group()
   local master, officer, raider = scene.master, scene.officer, scene.raider
@@ -639,4 +655,221 @@ test("an older build reads the group's offers as before and never sees the whisp
     is_true(master.ns.Net.CouncilWire.decode(delivery.text) ~= nil)
   end
   eq(raider.db.council.errorCount, nil)
+end)
+
+test("a /reload is no change: the 12 hours count from the session's last change, however often it came back meanwhile", function()
+  local scene = group()
+  local master = scene.master
+  start(scene, 30, 101, 102)
+  master.council.command("start 30 date")
+  scene.world.advance(1)
+  master.council.award(1, RAIDER)
+  master.council.award(2, RAIDER)
+  master.council.command("end")
+  scene.world.advance(1)
+  local function savedAt() return master.db.live.players["jorren ashvale"].master.savedAt end
+  local changed = savedAt()
+  -- back after 11 hours: the time of the last change stays
+  reload(scene, master, { away = 11 * HOURS })
+  is_true(said(master, "your loot session of 1:30 AM is back: 2 items, 2 awarded, 2 to hand out."))
+  eq(savedAt(), changed)
+  -- a change after the /reload counts from then: back again 11 hours later
+  master.council.unaward(2)
+  local later = savedAt()
+  is_true(later >= changed + 11 * HOURS)
+  reload(scene, master, { away = 11 * HOURS })
+  is_true(said(master, "is back: 2 items, 1 awarded, 1 to hand out."))
+  eq(savedAt(), later)
+  -- 11 more hours without a change: 22 since the last one, so it is dropped, though it came back in between
+  reload(scene, master, { away = 11 * HOURS })
+  is_true(said(master, "a loot session older than 12 hours was dropped (its awards stay in the History)."))
+  eq(master.council.session(), nil)
+  eq(master.db.live, nil)
+  -- a session whose time ran out while the loot master was away changed then, not at the /reload that found it over
+  start(scene, 30, 103)
+  master.council.command("start 30 date")
+  scene.world.advance(1)
+  master.council.award(1, RAIDER)
+  reload(scene, master, { away = 11 * HOURS })
+  is_true(said(master, "is back: 1 item, 1 awarded, 1 to hand out, 0 seconds left to answer."))
+  scene.world.advance(5)
+  is_true(said(master, "over (time is up)"))
+  reload(scene, master, { away = HOURS + 60 })
+  is_true(said(master, "a loot session older than 12 hours was dropped (its awards stay in the History)."))
+  eq(master.council.session(), nil)
+  eq(master.db.council.errorCount, nil)
+end)
+
+test("a raider whose addon reloads while the loot master's does gets the open offers by whisper after the group's copy went, and nothing counts twice", function()
+  local scene = group()
+  local master, officer, raider = scene.master, scene.officer, scene.raider
+  start(scene, 120, 101, 102)
+  master.council.command("start 120 date")
+  scene.world.advance(1)
+  officer.council.respond("1 bis")
+  scene.world.advance(1)
+  -- the loot master's game reloads; the raider answers and the officer votes meanwhile (both lost), then the raider's game reloads
+  local masterBack = leave(scene, master)
+  raider.council.respond("1 up my first ring")
+  scene.world.advance(1)
+  officer.council.vote(1, RAIDER)
+  local raiderBack = leave(scene, raider)
+  scene.world.advance(1)
+  masterBack()
+  scene.world.advance(4)
+  is_true(said(master, "the open offers went to the group again"))
+  eq(master.council.session().counts(1).total, 1) -- (the officer's answer: the raider was away)
+  -- the raider is back a few seconds after the group's copy went: its announce brings the offers by whisper, and its answer comes
+  local mark = #scene.world.delivered
+  raiderBack()
+  scene.world.advance(5)
+  eq(#sent(scene, MASTER, RAIDER, "I", mark), 2)
+  deep_eq(sent(scene, RAIDER, MASTER, "R", mark), { "WHISPER R~1~ml1~1~u~~~my first ring" })
+  eq(master.council.session().counts(1).total, 2)
+  is_true(said(master, "Mirelle Dunmore answered Upgrade on item 1: my first ring"))
+  eq(master.council.masterModel().items[1].voted, 1)
+  -- a member who had the group's copy and answers our announce (another build) gets the whisper too: its answer and its vote come
+  -- again, and count once
+  mark = #scene.world.delivered
+  master.game.send("CHAT_MSG_ADDON", "IMC1", "K~1~0~0.0.30", "WHISPER", OFFICER)
+  scene.world.advance(2)
+  eq(#sent(scene, MASTER, OFFICER, "I", mark), 2)
+  deep_eq(sent(scene, OFFICER, MASTER, "R", mark), { "WHISPER R~1~ml1~1~b~~~" })
+  deep_eq(sent(scene, OFFICER, MASTER, "W", mark), { "WHISPER W~1~ml1~1~Mirelle Dunmore" })
+  eq(master.council.session().counts(1).total, 2)
+  eq(master.council.masterModel().items[1].voted, 1)
+  deep_eq(rows(master, 1), { "Bram Tollet Best in slot 0", "Mirelle Dunmore Upgrade 1 (my first ring)", "(you) Waiting 0" })
+  eq(count(master, "Mirelle Dunmore answered"), 1)
+  eq(count(master, "Bram Tollet answered"), 0)
+  for _, mine in ipairs({ master, officer, raider }) do eq(mine.db.council.errorCount, nil) end
+end)
+
+test("a raider away when the loot master ended the session is told the end by whisper once its addon is back: the offers it brought back close", function()
+  local scene = group()
+  local master, raider = scene.master, scene.raider
+  start(scene, 120, 101, 102)
+  master.council.command("start 120 date")
+  scene.world.advance(2)
+  reload(scene, raider, { away = 5, during = function() master.council.command("end") end })
+  is_true(said(raider, "the items Jorren Ashvale offers are back: 2 items open"))
+  eq(raider.council.offerModel().rows[1].state, "open")
+  -- an end by whisper from anybody but the session's loot master changes nothing
+  raider.game.send("CHAT_MSG_ADDON", "IMC1", "X~1~ml1", "WHISPER", OFFICER)
+  eq(raider.council.offerModel().rows[1].state, "open")
+  -- the raider's addon announces itself: the loot master's addon whispers the end (no offers), and the offers close
+  local mark = #scene.world.delivered
+  scene.world.advance(5)
+  deep_eq(sent(scene, MASTER, RAIDER, "X", mark), { "WHISPER X~1~ml1" })
+  deep_eq(sent(scene, MASTER, RAIDER, "I", mark), {})
+  is_true(said(raider, "the loot master ended the session."))
+  for _, row in ipairs(raider.council.offerModel().rows) do eq(row.state, "closed") end
+  eq(raider.db.live, nil)
+  -- an answer now is refused by the raider's own client, not silently by the loot master's
+  raider.council.respond("1 bis please")
+  is_true(said(raider, "item 1 is not on offer (any more)."))
+  -- the end goes once in the per-raider gap, and to a member of the group only
+  mark = #scene.world.delivered
+  master.game.send("CHAT_MSG_ADDON", "IMC1", "V~1~0.0.31", "PARTY", RAIDER)
+  master.game.send("CHAT_MSG_ADDON", "IMC1", "V~1~0.0.31", "PARTY", "Tavian Holt")
+  scene.world.advance(1)
+  deep_eq(sent(scene, MASTER, RAIDER, "X", mark), {})
+  deep_eq(sent(scene, MASTER, "Tavian Holt", "X", mark), {})
+  eq(raider.db.council.errorCount, nil)
+end)
+
+test("texts are counted in characters, as the night reader counts them: a raid's or an item's name in accented letters never makes the saved session unreadable", function()
+  local scene = group()
+  local master, raider = scene.master, scene.raider
+  local Check = master.ns.Check
+  -- a raid's name of 113 characters (215 bytes), within the night reader's 120
+  local name = "Zo\195\171 \195\134rinwald " .. string.rep("\195\171", 100)
+  is_true(Check.isText(name, 120, true))
+  master.db.night = { id = "n-long", at = START - 2 * HOURS, phase = 2, roster = {}, priorities = {},
+    raid = { id = "raid-20261209", date = "2026-12-09", name = name } }
+  -- items named in 150 accented letters (300 bytes), and in 300 (cut to the 255 characters a session keeps)
+  local long, longer = string.rep("\195\170", 150), string.rep("\195\170", 300)
+  master.council.command("add |cffa335ee|Hitem:101::::::::70:::::|h[" .. long .. "]|h|r |cffa335ee|Hitem:102::::::::70:::::|h["
+    .. longer .. "]|h|r")
+  master.council.command("start 60")
+  scene.world.advance(1)
+  raider.council.respond("1 up")
+  scene.world.advance(1)
+  master.council.award(1, RAIDER)
+  reload(scene, master)
+  is_true(said(master, "your loot session of 1:30 AM is back: 2 items, 1 awarded, 1 to hand out, "))
+  eq(master.council.masterModel().filed.name, name)
+  eq(master.council.session().item(1).name, long)
+  eq(master.council.session().item(2).name, string.rep("\195\170", 255))
+  -- the award's item is cut to the spec's 120 characters, never inside one
+  local record = master.exchange.log()[1]
+  eq(record.item, string.rep("\195\170", 120))
+  eq(record.raid, "raid-20261209")
+  eq(master.db.council.errorCount, nil)
+end)
+
+test("when the exchange's part of the saved session is missing or does not read, the awards are found again in the log: an item never has two awards", function()
+  local scene = group()
+  local master = scene.master
+  start(scene, 60, 101, 102)
+  master.council.command("start 60 date")
+  scene.world.advance(1)
+  master.council.award(1, RAIDER)
+  master.council.award(2, RAIDER)
+  master.council.unaward(2)
+  -- the exchange's part does not read
+  reload(scene, master, { edit = function(db)
+    db.live.players["jorren ashvale"].master.exchange = { id = "bad" }
+    return db
+  end })
+  is_true(said(master, "is back: 2 items, 1 awarded, 1 to hand out, "))
+  local log = master.exchange.log()
+  master.council.award(1, OFFICER)
+  eq(log[1].status, "removed")
+  eq(log[3].id, log[1].session .. "-3")
+  master.council.award(2, OFFICER)
+  eq(log[4].id, log[1].session .. "-4")
+  eq(#liveRecords(log), 2)
+  eq(master.db.live.players["jorren ashvale"].master.exchange.id, log[1].session) -- (kept again with the session)
+  -- the exchange's part is missing altogether
+  reload(scene, master, { edit = function(db)
+    db.live.players["jorren ashvale"].master.exchange = nil
+    return db
+  end })
+  log = master.exchange.log()
+  master.council.unaward(1)
+  eq(log[3].status, "removed")
+  master.council.award(1, RAIDER)
+  eq(log[5].id, log[1].session .. "-5")
+  eq(#log, 5)
+  eq(#liveRecords(log), 2)
+  -- the exchange's part reads but lacks an item: that item's award is found in the log too
+  reload(scene, master, { edit = function(db)
+    db.live.players["jorren ashvale"].master.exchange.current = {}
+    return db
+  end })
+  log = master.exchange.log()
+  master.council.award(2, RAIDER)
+  eq(log[4].status, "removed")
+  eq(log[6].id, log[1].session .. "-6")
+  eq(#liveRecords(log), 2)
+  -- awards the log does not tie to the session (no session id or item number): the items keep them, and Award and take-back say so
+  reload(scene, master, { edit = function(db)
+    db.live.players["jorren ashvale"].master.exchange = nil
+    for _, record in ipairs(db.awards.log) do record.sid, record.n = nil, nil end
+    return db
+  end })
+  log = master.exchange.log()
+  master.council.award(1, OFFICER)
+  is_true(said(master, "item 1 was awarded to Mirelle Dunmore before the /reload, and that award could not be found again in the awards log"))
+  master.council.unaward(2)
+  is_true(said(master, "item 2 was awarded to Mirelle Dunmore before the /reload"))
+  eq(master.council.masterModel().items[1].winner, RAIDER)
+  eq(master.council.masterModel().items[2].winner, RAIDER)
+  eq(#log, 6)
+  eq(#liveRecords(log), 2)
+  -- the export never carries the session's id in the addon or the item numbers
+  local model = master.exchange.exportModel(true)
+  local exported = master.exchange.verify(model.text)
+  eq(exported, 6)
+  eq(master.db.council.errorCount, nil)
 end)

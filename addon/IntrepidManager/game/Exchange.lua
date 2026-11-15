@@ -8,7 +8,10 @@
 -- session's start time and four random characters chosen when the addon loads, so a crash never reuses one (section 6.1).
 -- Each award also keeps `place`, the dungeon or raid the loot master was in, for the loot history (core/History.lua), and `votes`,
 -- who on the council voted for whom ({ { to, by = { names } }, ... }, the most votes first) when the session had votes. Neither is in
--- the spec, so the export leaves them out: who voted for whom stays in the game until the Raid Desk has a place for it. The log keeps the last Exchange.MAX_LOG awards: the history's "everything".
+-- the spec, so the export leaves them out: who voted for whom stays in the game until the Raid Desk has a place for it. Each also keeps
+-- `sid` and `n`, the loot session's id in the addon (game/CouncilSession) and the item's number in it, so a session that comes back
+-- after a /reload finds its awards again (rebuildSession); the export leaves them out too. The log keeps the last Exchange.MAX_LOG
+-- awards: the history's "everything". Texts are cut in characters (Unicode code points), as the spec counts them.
 --
 --   local exchange = ns.Game.Exchange.new({ db = IntrepidManagerDB, version = "0.0.17" })
 --   exchange.importNight(result)            -- the loot master pressed Import: result is what ns.Night.read made of the string
@@ -27,6 +30,8 @@
 --   exchange.log()                          -- the awards, oldest first (the loot history reads it)
 --   exchange.sessionState(key)              -- the session's id, numbering and current awards as plain data, for the saved session
 --   exchange.restoreSession(key, state)     -- the same again after a /reload (game/CouncilSession keeps it with the session)
+--   exchange.rebuildSession(key, since)     -- what restoreSession did not give, from the awards log (the saved state is missing,
+--                                               does not read, or lacks an item)
 --
 -- The names of players are in these records: they are what the Raid Desk needs, and the saved file is not for sharing.
 --
@@ -52,7 +57,7 @@ ns.Game.Exchange = Exchange
 local MAX_LOG = 10000
 Exchange.MAX_LOG = MAX_LOG
 -- The fields an award keeps for the addon alone: the export leaves them out (the spec has no such field).
-local LOCAL_FIELDS = { place = true, votes = true }
+local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true }
 Exchange.PSEUDO_LABEL = { disenchant = "Disenchant", ["guild-bank"] = "Guild bank" }
 
 -- "disenchant" or "guild-bank" for the labels of the pseudo recipients (any case, "guild bank" or "guild-bank"), else nil.
@@ -63,10 +68,9 @@ function Exchange.pseudoOf(name)
   return nil
 end
 
+-- `text` cut to at most `limit` characters (the spec counts code points, not bytes), never inside one.
 local function cut(text, limit)
-  text = tostring(text or "")
-  if #text <= limit then return text end
-  return string.sub(text, 1, limit)
+  return ns.Council.cutText(tostring(text or ""), limit)
 end
 
 -- The dungeon or raid the player is in, by the game's name, or nil outside one (GetInstanceInfo; any failure is nil).
@@ -156,6 +160,7 @@ local function forExport(award)
   end
   return copy
 end
+Exchange.forExport = forExport
 
 -- options: db (the saved variables), version (the addon's), now (server time, default GetServerTime), dateOf(at) (the loot master's
 -- local date as YYYY-MM-DD), random (math.random), sessionOpen() (a loot session runs), place() (the dungeon or raid the player is
@@ -356,6 +361,8 @@ function Exchange.new(context)
       record.zoneId = priority.zoneId
     end
     record.delivery = { state = "assigned" }
+    if type(key) == "string" then record.sid = key end
+    if type(entry.n) == "number" then record.n = entry.n end
     local where = place()
     if type(where) == "string" and where ~= "" then record.place = cut(where, 120) end
     if type(votes) == "table" and #votes > 0 then
@@ -444,6 +451,39 @@ function Exchange.new(context)
       end
     end
     return true
+  end
+
+  -- Session `key` after a /reload, for what restoreSession did not give (the saved state is missing, does not read, or lacks an
+  -- item): found again in the awards log, by the session's id in the addon and the item numbers every award keeps (sid and n), among
+  -- the awards made at `since` (server time) or later. An item's latest award is its award now unless it was removed; the session's id
+  -- and numbering, when restoreSession did not give them, go on from its awards (with none found, the next award starts an id of its
+  -- own). Returns the item numbers whose award now is known (n -> true).
+  function self.rebuildSession(key, since)
+    local latest, byItem = nil, {}
+    for _, record in ipairs(log()) do
+      if record.sid == key and type(record.n) == "number" and type(record.at) == "number" and record.at >= since
+        and Ids.isId(record.session) and type(record.id) == "string" then
+        latest = record
+        byItem[record.n] = record
+      end
+    end
+    if latest and not sessions[key] then
+      local next, prefix = 1, latest.session .. "-"
+      for _, record in ipairs(log()) do
+        if record.session == latest.session and type(record.id) == "string" and string.sub(record.id, 1, #prefix) == prefix then
+          local number = tonumber(string.sub(record.id, #prefix + 1))
+          if number and number >= next then next = number + 1 end
+        end
+      end
+      sessions[key] = { id = latest.session, next = next }
+    end
+    local found = {}
+    for n = 1, Council.MAX_ITEMS do
+      local slot = key .. "/" .. n
+      if not current[slot] and byItem[n] and byItem[n].status ~= "removed" then current[slot] = byItem[n] end
+      if current[slot] then found[n] = true end
+    end
+    return found
   end
 
   ---------------------------------------------------------------------------------------------------------------

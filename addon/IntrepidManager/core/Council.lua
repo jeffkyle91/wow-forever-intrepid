@@ -63,6 +63,40 @@ function Council.itemId(item)
   return tonumber(string.match(item or "", "^item:(%d+)"))
 end
 
+-- Texts kept in the saved variables are counted in characters (Unicode code points), never in bytes: the rule of the night reader
+-- (core/Check.isText), so a name or a note the addon took can never be too long for its own file. (Here again because this file runs
+-- without core/Check in its tests.)
+local function characters(text)
+  local count = 0
+  for i = 1, #text do
+    local b = string.byte(text, i)
+    if b < 128 or b >= 192 then count = count + 1 end
+  end
+  return count
+end
+
+-- Text of at most `limit` characters with no NUL.
+function Council.isText(value, limit)
+  if type(value) ~= "string" or string.find(value, "\0", 1, true) then return false end
+  return #value <= limit or characters(value) <= limit -- (bytes never count fewer than characters)
+end
+
+-- `text` cut to at most `limit` characters, never inside one.
+function Council.cutText(text, limit)
+  if #text <= limit then return text end
+  local count = 0
+  for i = 1, #text do
+    local b = string.byte(text, i)
+    if b < 128 or b >= 192 then
+      count = count + 1
+      if count > limit then return string.sub(text, 1, i - 1) end
+    end
+  end
+  return text
+end
+
+Council.MAX_ITEM_NAME = 255 -- characters of an item's name the loot master's session keeps (a game's names are far shorter)
+
 ---------------------------------------------------------------------------------------------------------------
 -- The loot master's session
 ---------------------------------------------------------------------------------------------------------------
@@ -97,7 +131,8 @@ function Council.newSession(options)
     if not Council.isItem(item) then return nil, "That is not an item." end
     if #items >= Council.MAX_ITEMS then return nil, "At most " .. Council.MAX_ITEMS .. " items in one session." end
     meta = meta or {}
-    items[#items + 1] = { n = #items + 1, item = item, name = meta.name, quality = meta.quality, responses = {}, order = {} }
+    local name = type(meta.name) == "string" and Council.cutText((string.gsub(meta.name, "%z", "")), Council.MAX_ITEM_NAME) or nil
+    items[#items + 1] = { n = #items + 1, item = item, name = name, quality = meta.quality, responses = {}, order = {} }
     return #items
   end
 
@@ -278,9 +313,7 @@ function Council.newSession(options)
   return self
 end
 
-local function isText(value, limit)
-  return type(value) == "string" and #value <= limit
-end
+local isText = Council.isText
 
 local function isNumber(value)
   return type(value) == "number" and value == value and value > -math.huge and value < math.huge
@@ -297,7 +330,7 @@ function Council.cleanItems(saved)
   for i = 1, count do
     local entry = saved[i]
     if type(entry) ~= "table" or not Council.isItem(entry.item) then return nil, "item " .. i end
-    if entry.name ~= nil and not isText(entry.name, 255) then return nil, "the name of item " .. i end
+    if entry.name ~= nil and not isText(entry.name, Council.MAX_ITEM_NAME) then return nil, "the name of item " .. i end
     local quality = entry.quality
     if quality ~= nil and not (isNumber(quality) and quality >= 0 and quality <= 5 and quality % 1 == 0) then
       return nil, "the quality of item " .. i

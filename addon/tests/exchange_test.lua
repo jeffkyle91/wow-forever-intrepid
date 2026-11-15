@@ -43,8 +43,10 @@ end
 
 local function fullName(player) return player.name .. " " .. player.surname end
 
+-- (as the export has it: without the fields the addon keeps for itself)
 local function valid(record)
-  local read = Envelope.read(Awards.encode({ schema = 1, id = "a-test", at = 1796868000, by = "Test/1", awards = { record } }), "awards")
+  local plain = ns.Game.Exchange.forExport(record)
+  local read = Envelope.read(Awards.encode({ schema = 1, id = "a-test", at = 1796868000, by = "Test/1", awards = { plain } }), "awards")
   if not read.ok then return false, read.message end
   local checked = Awards.check(read.model)
   return checked.ok and #checked.rowErrors == 0, checked.rowErrors and table.concat(checked.rowErrors, ",") or checked.message
@@ -563,4 +565,48 @@ test("a session after a /reload: its id, numbering and current awards come back 
   is_true(first.rev > rev)
   eq(db.awards.log[3].id, id .. "-3")
   eq(db.awards.log[3].session, id)
+end)
+
+test("every award keeps its loot session's id in the addon and its item number for the addon alone: a session whose saved state is lost finds its awards again, and the export leaves them out", function()
+  local exchange, db, clock = engine()
+  exchange.beginSession("c1")
+  local one = exchange.awarded("c1", entry(1, 900001, "Blade of the Fixture"), "Ann Vale")
+  clock.t = clock.t + 5
+  local two = exchange.awarded("c1", entry(2, 900002, "Shield of the Fixture"), "Bo Reed")
+  exchange.unawarded("c1", entry(2, 900002, "Shield of the Fixture"))
+  eq(one.sid, "c1")
+  eq(one.n, 1)
+  eq(two.n, 2)
+  eq(ns.Game.Exchange.forExport(one).sid, nil)
+  eq(ns.Game.Exchange.forExport(one).n, nil)
+  -- another load of the addon, the saved state lost: the awards made since the session's start are found again
+  local again = engine({ db = db, seed = 3, start = clock.t + 60 })
+  deep_eq(again.rebuildSession("c1", one.at - 2), { [1] = true })
+  local three = again.awarded("c1", entry(1, 900001, "Blade of the Fixture"), "Bo Reed")
+  eq(one.status, "removed")
+  eq(three.session, one.session)
+  eq(three.id, one.session .. "-3")
+  eq(#db.awards.log, 3)
+  -- awards made before `since`, or of another session, are not found
+  local other = engine({ db = db, seed = 5, start = clock.t + 120 })
+  deep_eq(other.rebuildSession("c1", three.at + 1), {})
+  deep_eq(other.rebuildSession("c2", 0), {})
+  -- the export reads back: neither is in it
+  local model = again.exportModel(true)
+  eq(model.count, 3)
+  local count, errors = again.verify(model.text)
+  eq(count, 3)
+  eq(#errors, 0)
+end)
+
+test("an award's texts are cut in characters, as the spec counts them, never inside one", function()
+  local exchange = engine()
+  exchange.beginSession("c1")
+  local item = "x" .. string.rep("\226\130\172", 130) -- 131 characters, 391 bytes
+  local record = exchange.awarded("c1", entry(1, 900001, item), "Zo\195\171 " .. string.rep("\195\171", 130))
+  eq(record.item, "x" .. string.rep("\226\130\172", 119))
+  eq(ns.Check.codePoints(record.to), 121)
+  eq(record.to, "Zo\195\171 " .. string.rep("\195\171", 117))
+  local ok, why = valid(record)
+  is_true(ok, why)
 end)

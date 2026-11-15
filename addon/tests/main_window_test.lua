@@ -108,12 +108,12 @@ test("the tabs and their sentences: five tabs in order, and the Raid Desk's and 
   eq(W.dropsLine({ zones = 1, recent = 1 }), "The drop log holds 1 zone, 1 of it seen in the last 7 days.")
   eq(W.dropsLine({ zones = 3, recent = 0 }), "The drop log holds 3 zones, 0 of them seen in the last 7 days.")
   local heading, rank, why = W.councilLines({ rank = "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore" } })
-  eq(heading, "ON THE COUNCIL IN YOUR GROUP (2)")
-  eq(rank, "The guild rank Officer Alt and every rank above it, and the loot master.")
+  eq(heading, "AT THAT RANK IN YOUR GROUP (2)")
+  eq(rank, "The guild rank Officer Alt and every rank above it.")
   eq(why, nil)
   heading, rank, why = W.councilLines({ rank = "Officer", names = { "Jorren Ashvale" }, why = "you are not in a guild" })
-  eq(heading, "ON THE COUNCIL IN YOUR GROUP (1)")
-  eq(rank, "The guild rank Officer and every rank above it, and the loot master.")
+  eq(heading, "AT THAT RANK IN YOUR GROUP (1)")
+  eq(rank, "The guild rank Officer and every rank above it.")
   eq(why, "Only the loot master votes: you are not in a guild.")
 end)
 
@@ -366,8 +366,8 @@ test("Group: the version list docked on the left, the council beside it (the ran
   scene.main.open("group")
   local council = scene.parts.council
   eq(text(scene, council.head), "COUNCIL")
-  eq(text(scene, council.rank), "The guild rank Officer Alt and every rank above it, and the loot master.")
-  eq(text(scene, council.namesHead), "ON THE COUNCIL IN YOUR GROUP (3)")
+  eq(text(scene, council.rank), "The guild rank Officer Alt and every rank above it.")
+  eq(text(scene, council.namesHead), "AT THAT RANK IN YOUR GROUP (3)")
   local names = {}
   for i, row in ipairs(council.rows) do
     if visible(scene, row.frame) then names[i] = text(scene, row.name) end
@@ -384,7 +384,7 @@ test("Group: the version list docked on the left, the council beside it (the ran
   local alone = setup({ models = { council = { rank = "Officer Alt", names = { "Jorren Ashvale" }, why = "you are not in a guild" } } })
   alone.main.open("group")
   eq(text(alone, alone.parts.council.why), "Only the loot master votes: you are not in a guild.")
-  eq(text(alone, alone.parts.council.namesHead), "ON THE COUNCIL IN YOUR GROUP (1)")
+  eq(text(alone, alone.parts.council.namesHead), "AT THAT RANK IN YOUR GROUP (1)")
 end)
 
 test("Settings: the council rank with Save, the minimap box, the key, the version and the typed commands", function()
@@ -397,7 +397,7 @@ test("Settings: the council rank with Save, the minimap box, the key, the versio
   eq(text(scene, settings.minimap.label), "Show the minimap button")
   eq(text(scene, settings.key), "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section).")
   eq(text(scene, settings.version), "Intrepid Manager 0.0.29.")
-  is_true(string.find(text(scene, settings.help), "/im help lists the typed commands.", 1, true) == 1)
+  eq(text(scene, settings.help), "/im help lists every typed command, the test tools included (they have no tab).") -- whole, not cut
   -- Save: the words of the box, trimmed
   scene.game.state(settings.rankBox).text = "  Officer  "
   press(scene, settings.save)

@@ -531,3 +531,15 @@ test("a council member who is offline is not counted in N out of M", function()
   eq(scene.master.council.masterModel().councilSize, 1)
   eq(scene.raider.council.votingModel().councilSize, 1)
 end)
+
+test("the Group tab's council lists who has the rank: a raider below it is not listed, though /im council counts them as loot master", function()
+  local scene = trio()
+  local model = scene.raider.council.councilModel()
+  eq(model.rank, "Officer Alt")
+  deep_eq(model.names, { OFFICER })
+  eq(model.why, nil)
+  is_true(string.find(model.line, RAIDER, 1, true) ~= nil) -- what /im council says: this player as the loot master
+  -- the officer's alt is listed by their rank alone, and the loot master (a Member) is not listed by rank either
+  deep_eq(scene.officer.council.councilModel().names, { OFFICER })
+  deep_eq(scene.master.council.councilModel().names, { OFFICER })
+end)

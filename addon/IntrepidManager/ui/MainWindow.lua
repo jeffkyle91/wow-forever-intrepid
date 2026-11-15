@@ -55,7 +55,7 @@ MainWindow.TABS = {
 }
 
 local KEY_LINE = "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section)."
-local HELP_LINE = "/im help lists the typed commands. The test tools (/im selftest, facts, inspect, msgtest, window, dj) are typed only."
+local HELP_LINE = "/im help lists every typed command, the test tools included (they have no tab)."
 
 local function count(n, one, many)
   return string.format("%.0f", n or 0) .. " " .. ((n == 1) and one or many)
@@ -96,8 +96,8 @@ function MainWindow.councilLines(model)
   model = model or {}
   local names = model.names or {}
   local rank = model.rank or "?"
-  local heading = "ON THE COUNCIL IN YOUR GROUP (" .. #names .. ")"
-  local rankLine = "The guild rank " .. rank .. " and every rank above it, and the loot master."
+  local heading = "AT THAT RANK IN YOUR GROUP (" .. #names .. ")"
+  local rankLine = "The guild rank " .. rank .. " and every rank above it."
   local why = model.why and ("Only the loot master votes: " .. model.why .. ".") or nil
   return heading, rankLine, why
 end
@@ -132,7 +132,9 @@ function MainWindow.new(kit, callbacks, options)
   local minHeight = 300
 
   local window = kit.window({ name = options.name or NAME, title = "Intrepid Manager", width = minWidth + 10,
-    height = minHeight + topHeight + barHeight + 28, strata = "HIGH" })
+    height = minHeight + topHeight + barHeight + 28, strata = "HIGH",
+    -- where the loot session window opened before 0.0.29: clear of the answer window, which opens at the top right
+    anchor = { point = "TOPLEFT", x = 40, y = -90 } })
   local frame, body = window.frame, window.body
 
   local topLine = kit.label(body, "", { color = colors.muted, width = minWidth - pad * 2 })
@@ -280,7 +282,7 @@ function MainWindow.new(kit, callbacks, options)
     local list = kit.scrollList(page, width, visible * rowHeight)
     list.frame:SetPoint("TOPLEFT", x, -listTop)
     local why = line(page, "", x, footTop, width, "warn")
-    local hint = line(page, "Change the rank in Settings. The loot master (here: you) always votes.", x, footTop + header + gap, width,
+    local hint = line(page, "Set the rank in Settings. The loot master always votes, at any rank.", x, footTop + header + gap, width,
       "muted")
     local rows = {}
     local nameWidth = width - m.bar - 2 - gap * 2

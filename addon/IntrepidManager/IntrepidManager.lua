@@ -206,6 +206,23 @@ end
 local councilWindows
 local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
 local runDrops, deskModel, openExport, setMinimapShown -- (below)
+-- The main window is new in 0.0.29 and not seen in the game yet. If the game refuses something in it, it is replaced by this stand-in:
+-- the loot session, history and version windows then open as windows of their own, as in 0.0.28, /im opens the loot session window
+-- and says why, and the raider's answer and voting windows are made all the same.
+local function mainStandIn(windows, session, err)
+  local stand = {}
+  function stand.dock() return nil end
+  function stand.ready() end
+  function stand.repaint() end
+  function stand.open()
+    out("the main window could not be made (" .. tostring(err) .. "): /im help lists the typed commands.")
+    windows.panel.update(session.masterModel())
+    windows.panel.show()
+  end
+  stand.toggle = stand.open
+  return stand
+end
+
 local function getCouncilWindows()
   if councilWindows then return councilWindows end
   IntrepidManagerDB = IntrepidManagerDB or {}
@@ -218,7 +235,7 @@ local function getCouncilWindows()
     onError = function(err) out("window error: " .. tostring(err)) end,
   })
   local windows = {}
-  windows.main = ns.UI.MainWindow.new(kit, {
+  local mainMade, main = pcall(ns.UI.MainWindow.new, kit, {
     refresh = {
       session = function() windows.panel.update(session.masterModel()) end,
       history = function() windows.history.update(historyModel()) end,
@@ -252,6 +269,12 @@ local function getCouncilWindows()
       windows.voting.show()
     end,
   }, { settings = settings })
+  if mainMade and main then
+    windows.main = main
+  else
+    out("window error: " .. tostring(main))
+    windows.main = mainStandIn(windows, session, main)
+  end
   windows.picker = ns.UI.BagPicker.new(kit, {
     rows = function(all) return session.scanBags(all) end,
     add = function(rows) session.addRows(rows) end,
@@ -310,7 +333,9 @@ local function getCouncilWindows()
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
     note = function(sid, n, text) session.setNote(sid, n, text) end,
   })
-  windows.main.ready() -- every docked window is in: the main window takes the size of the largest
+  -- every docked window is in: the main window takes the size of the largest
+  local readied, why = pcall(windows.main.ready)
+  if not readied then out("window error: " .. tostring(why)) end
   councilWindows = windows
   return windows
 end
@@ -612,7 +637,18 @@ local function makeMinimapButton()
   if minimapButton then return end
   IntrepidManagerDB = IntrepidManagerDB or {}
   IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
-  minimapButton = ns.UI.MinimapButton.new({ settings = IntrepidManagerDB.settings, toggle = IntrepidManager_ToggleMain })
+  local made, button = pcall(ns.UI.MinimapButton.new, {
+    settings = IntrepidManagerDB.settings, toggle = IntrepidManager_ToggleMain,
+    onError = function(err) out("minimap button: " .. tostring(err)) end,
+  })
+  if made then
+    minimapButton = button
+  else
+    -- a button the game refused halfway is hidden, not left half made on the minimap
+    local half = _G.IntrepidManagerMinimapButton
+    if type(half) == "table" and half.Hide then pcall(half.Hide, half) end
+    error(button, 0)
+  end
 end
 
 local function handle(input)

@@ -633,17 +633,19 @@ function CouncilSession.new(context)
   end
 
   -- The council in the group now: the names (the loot master's first when in the group order), the rank it starts at, and why only
-  -- the loot master is on it (not in a guild, no rank of that name), or nil.
-  local function guildCouncil()
+  -- the loot master is on it (not in a guild, no rank of that name), or nil. With `rankedOnly` this player is on it only by their rank,
+  -- not as the loot master: what the Group tab shows everyone, loot master or not.
+  local function guildCouncil(rankedOnly)
     local rank = councilRank()
     local members = groupMembers()
     local guild, ranks, byKey = guildRanks(members)
     local threshold = guild and Votes.threshold(ranks, rank) or nil
     local list = {}
     for _, member in ipairs(members) do
-      list[#list + 1] = { name = member.me and myName() or member.name, rankIndex = byKey and byKey[playerKey(member.name)], me = member.me }
+      list[#list + 1] = { name = member.me and myName() or member.name, rankIndex = byKey and byKey[playerKey(member.name)],
+        me = member.me and not rankedOnly }
     end
-    if #list == 0 then list[1] = { name = myName(), me = true } end
+    if #list == 0 then list[1] = { name = myName(), rankIndex = byKey and byKey[playerKey(myName())], me = not rankedOnly } end
     local why
     if not guild then
       why = "you are not in a guild"
@@ -677,13 +679,14 @@ function CouncilSession.new(context)
     say(councilLine(guildCouncil()))
   end
 
-  -- What the main window's Group tab shows of the council (read only), the same facts as /im council: the rank it starts at, who in
-  -- the group is on it (the loot master always votes: here that is this player), and why only the loot master is on it, or nil.
+  -- What the main window's Group tab shows of the council (read only): the rank it starts at, who in the group has that rank or a
+  -- higher one (this player too only by rank: the loot master always votes, whoever it is), and why only the loot master votes, or nil.
+  -- `line` is what /im council says, which counts this player as the loot master.
   --   { rank = "Officer Alt", names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil, line = what /im council says }
   function self.councilModel()
     askRoster()
-    local names, rank, why = guildCouncil()
-    return { rank = rank, names = names, why = why, line = councilLine(names, rank, why) }
+    local names, rank, why = guildCouncil(true)
+    return { rank = rank, names = names, why = why, line = councilLine(guildCouncil()) }
   end
 
   -- The guild rank the council starts at now (the Settings tab shows it).

@@ -708,3 +708,52 @@ test("/im window main shows the main window on invented data; the other demos ar
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+test("the main window opens at the top left, where the loot session window opened before, clear of the answer window at the top right", function()
+  local game = loadWithMain()
+  game.say("")
+  local point = game.state(game.named.IntrepidManagerMain).points[1]
+  eq(point.point, "TOPLEFT")
+  eq(point.relativePoint, "TOPLEFT")
+  eq(point.x, 40)
+  eq(point.y, -90)
+end)
+
+test("if the game refuses the main window, the windows open on their own as in 0.0.28 and the answer window still pops up", function()
+  local game = loadWithMain()
+  game.ns.UI.MainWindow.new = function() error("BasicFrameTemplateWithInset is not there", 0) end
+  game.say("")
+  local panel = game.named.IntrepidManagerLootSession
+  is_true(game.visible(panel))
+  eq(game.state(panel).parent, game.env.UIParent) -- a window of its own, not docked
+  eq(game.named.IntrepidManagerMain, nil)
+  local text = game.output()
+  is_true(string.find(text, "window error: BasicFrameTemplateWithInset is not there", 1, true) ~= nil)
+  is_true(string.find(text, "the main window could not be made (BasicFrameTemplateWithInset is not there): /im help lists the typed commands.",
+    1, true) ~= nil)
+  game.say("history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  game.say("versions")
+  is_true(game.visible(game.named.IntrepidManagerVersions))
+  game.env.IntrepidManager_ToggleMain() -- the key binding and the minimap button open the loot session window then
+  is_true(game.visible(panel))
+  FakeTrade.install(game, { bags = { [0] = { [1] = { id = 101, name = "Crown of the Fallen" } } } })
+  game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen"))
+  game.say("session start 30")
+  is_true(game.visible(game.named.IntrepidManagerOffers))
+end)
+
+test("a minimap button the game refuses halfway is hidden, the chat says why, and the window still opens from /im", function()
+  local game = loadWithMain({ minimap = true })
+  game.ns.UI.MinimapButton.new = function()
+    game.env.CreateFrame("Button", "IntrepidManagerMinimapButton", game.named.Minimap)
+    error("SetHighlightTexture is not there", 0)
+  end
+  game.send("PLAYER_LOGIN")
+  local half = game.named.IntrepidManagerMinimapButton
+  is_true(half ~= nil)
+  eq(game.visible(half), false)
+  is_true(string.find(game.output(), "the minimap button could not be made: SetHighlightTexture is not there", 1, true) ~= nil)
+  game.say("")
+  is_true(game.visible(game.named.IntrepidManagerMain))
+end)

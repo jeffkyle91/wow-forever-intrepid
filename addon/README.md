@@ -4,7 +4,7 @@ This folder holds the guild's in-game addons for **WoW: Forever** (Lua 5.1, inte
 
 | Path | What |
 | --- | --- |
-| `IntrepidManager/` | **Intrepid Manager**, the loot addon, build 0.0.28 (TOC, entry point, `core/` pure logic, `game/` the loot window, the bags, the trade and the council session, `net/` messages between players, `ui/` windows) |
+| `IntrepidManager/` | **Intrepid Manager**, the loot addon, build 0.0.29 (TOC, entry point, `Bindings.xml` the key binding, `core/` pure logic, `game/` the loot window, the bags, the trade and the council session, `net/` messages between players, `ui/` windows) |
 | `IntrepidProbe/` | **IntrepidProbe** 0.6.3, a developer tool that records what the client offers. Not for players. See `IntrepidProbe/README.md`. |
 | `tests/` | Lua 5.1 tests, their stand-ins for the game, and the window storyboards |
 | `tools/` | Python tools: the exchange-string fixtures, invented test data, the API-name list and its check. See `tools/README.md`. |
@@ -13,15 +13,17 @@ This folder holds the guild's in-game addons for **WoW: Forever** (Lua 5.1, inte
 
 The app holds the roster, the priority lists and the permanent record; the addon runs the loot council in the game and carries the result back as a pasted string.
 
+**Open it:** type `/im` (or `/im show`), click the round button on the edge of the minimap, or set a key in Game Menu, Key Bindings, Intrepid Manager. One window opens with a tab for each part, along the bottom: **Loot session** (the loot master's session window), **History** (the loot history), **Raid Desk** (import a night, export the awards, the drop list), **Group** (who has which version of the addon, who is on the council) and **Settings** (the council rank, the minimap button). Everyone sees every tab; a tab meant for the loot master says so at the top. **Answer window** and **Voting window** (bottom right) bring those two windows back; during a session they open by themselves. `/im help` lists the typed commands; the test tools (`/im selftest`, `facts`, `inspect`, `msgtest`, `loot`, `window`, `dj`) are typed commands only.
+
 - **Built:** import the night from the Raid Desk ("Copy for addon"), a council session (items offered, raiders answer within a countdown, with a note per item; the loot master sees who has not answered and how many responses are logged; outside a group, a practice session for the loot master alone, whose awards are never logged), award then trade (several items per trade, only what was won), a version check, council voting (the guild rank Officer Alt and higher plus the loot master; everyone sees the votes in a voting window, the council votes, the loot master awards), the awards log and its export, a loot history of every award made on this account (searchable by player, item, dungeon or raid, and date), a loot test and a message test. When the player has the community addon DungeonJournal (an optional dependency, read only), the session window says where an item drops and `/im dj` checks what the journal holds. Inside dungeons and raids the **drop log** counts which creature dropped which items (never who looted them), and `/im drops` turns it into a drops string for the Raid Desk's drop list import (the import is not built yet; `docs/design/drop-list-import.md`).
-- **Not built yet:** priorities and marks in the council windows, resending after a reconnect, autopass, settings, a debug log.
-- **Checked in the game:** the self-test passes on the live client (2026-11-12, Windows, build 70888). Award then trade, the version window, the import and export windows with a real paste and a session on the live client have not run yet; they need two players.
+- **Not built yet:** priorities and marks in the council windows, resending after a reconnect, autopass, settings beyond the council rank and the minimap button, a debug log.
+- **Checked in the game:** the self-test passes on the live client (2026-11-12, Windows, build 70888). Award then trade, the version window, the import and export windows with a real paste and a session on the live client have not run yet; they need two players. The main window (0.0.29), its minimap button and its key binding have not run in the game yet.
 
 ### Install (testers)
 
 1. Copy the `IntrepidManager` folder into the live game's addons folder: the `_forever_` folder of the World of Warcraft install, then `Interface/AddOns/` (create it if it is missing).
 2. Restart the game. On the character screen open **AddOns** and make sure **Intrepid Manager** is ticked.
-3. In the game, `/im` lists the commands and `/im version` shows the build. A new build needs only `/reload`, unless it adds a file: then restart the game.
+3. In the game, `/im` opens the window, `/im help` lists the commands and `/im version` shows the build. A new build needs only `/reload`, unless it adds a file: then restart the game.
 
 The game writes `WTF/Account/<account>/SavedVariables/IntrepidManager.lua` at `/reload`, logout or exit. **It contains character and guild names. Never commit it or paste it into an issue.** Report the facts instead.
 

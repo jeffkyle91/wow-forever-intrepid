@@ -677,6 +677,18 @@ function CouncilSession.new(context)
     say(councilLine(guildCouncil()))
   end
 
+  -- What the main window's Group tab shows of the council (read only), the same facts as /im council: the rank it starts at, who in
+  -- the group is on it (the loot master always votes: here that is this player), and why only the loot master is on it, or nil.
+  --   { rank = "Officer Alt", names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil, line = what /im council says }
+  function self.councilModel()
+    askRoster()
+    local names, rank, why = guildCouncil()
+    return { rank = rank, names = names, why = why, line = councilLine(names, rank, why) }
+  end
+
+  -- The guild rank the council starts at now (the Settings tab shows it).
+  function self.councilRank() return councilRank() end
+
   -- What the version window shows (read only): the group, each member with what is known of their version.
   --   { mine = "0.0.15", checked = true, waiting = false, summary = { same = 5, older = 1, newer = 0, other = 0, waiting = 0,
   --     missing = 2, offline = 0, unchecked = 0 }, rows = { { who, class, me, status, version, kind }, ... } }

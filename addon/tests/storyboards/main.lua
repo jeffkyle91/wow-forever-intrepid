@@ -1,0 +1,85 @@
+-- The main window (/im, /im show, the minimap button, a key): one picture of each of its five tabs, the line a button writes when it
+-- has nothing to show, the same window roomy, and the minimap button. The windows are the addon's real code (IntrepidManager/ui/): the
+-- loot session panel, the loot history and the version list docked in the main window as the addon docks them; the models are
+-- invented (ui/Sample.lua). Invented names only.
+
+local FILES = { "core/Names", "core/Council", "core/History", "ui/Kit", "ui/Sample", "ui/SessionPanel", "ui/HistoryWindow",
+  "ui/VersionWindow", "ui/MainWindow", "ui/MinimapButton" }
+
+return function(story)
+  story.describe("Main window",
+    "One window with a tab for each part of the addon, along the bottom: Loot session, History, Raid Desk, Group and Settings. "
+    .. "The line at the top says who a tab is for. Answer window and Voting window, bottom right on every tab, open those two windows "
+    .. "again. The minimap button opens and closes it; it can be dragged around the minimap.")
+
+  local NOW = 1796866200 -- 2026-12-10 01:30 UTC
+
+  local function open(options)
+    local game = story.reset({})
+    local ns = {}
+    for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
+    local Sample = ns.UI.Sample
+    local kit = ns.UI.Kit.new(options or {})
+    local panelModel, panelRows = Sample.master()
+    local log = Sample.historyLog(NOW)
+    local docked = {}
+    local main = ns.UI.MainWindow.new(kit, {
+      refresh = {
+        session = function() docked.session.update(panelModel) end,
+        history = function()
+          docked.history.update({
+            history = ns.History.build(log, function(at) return os.date("!*t", at) end), year = 2026, limit = 10000,
+            today = ns.History.dayNumber(2026, 12, 10),
+          })
+        end,
+        group = function() docked.group.update(Sample.versions()) end,
+      },
+      deskModel = Sample.desk,
+      councilModel = function() return Sample.council() end,
+      settingsModel = function() return { rank = "Officer Alt", minimapShown = true, version = "0.0.29" } end,
+      answers = function() return "Nothing is on offer right now. Your answer window opens by itself when the loot master starts a session." end,
+    }, { settings = {} })
+    docked.session = ns.UI.SessionPanel.new(kit, { model = function() return panelModel end, rows = function(n) return panelRows[n] or {} end },
+      { dock = main.dock("session") })
+    docked.history = ns.UI.HistoryWindow.new(kit, {}, { dock = main.dock("history") })
+    docked.group = ns.UI.VersionWindow.new(kit, { model = Sample.versions }, { dock = main.dock("group") })
+    main.ready()
+    main.open()
+    return main, game, ns
+  end
+
+  local main, game = open()
+  story.snap("Loot session: the loot master's panel in its tab, a session running")
+
+  game.fire(main.parts.tabs[2].button, "OnClick", "LeftButton")
+  story.snap("History: every award made as loot master on this account")
+
+  game.fire(main.parts.tabs[3].button, "OnClick", "LeftButton")
+  story.snap("Raid Desk: import a night, export the awards, the drop list")
+
+  game.fire(main.parts.tabs[4].button, "OnClick", "LeftButton")
+  story.snap("Group: the addon versions in the group, and who is on the council")
+
+  game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
+  story.snap("Settings: the council rank, the minimap button, the key, the version")
+
+  game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
+  game.fire(main.parts.answer, "OnClick", "LeftButton")
+  story.snap("Answer window pressed with nothing on offer: the line at the top says so")
+
+  open({ density = "roomy" })
+  story.snap("The same window roomy")
+
+  -- The minimap button on a stand-in minimap (drawn square here; the game's is round), at the angle a drag left it.
+  game = story.reset({})
+  local ns = {}
+  for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
+  local minimap = game.env.CreateFrame("Frame", "Minimap", game.env.UIParent)
+  minimap:SetSize(140, 140)
+  minimap:SetPoint("TOPRIGHT", -40, -40)
+  local ground = minimap:CreateTexture(nil, "BACKGROUND")
+  ground:SetAllPoints()
+  ground:SetColorTexture(0.16, 0.22, 0.14, 1)
+  ns.UI.MinimapButton.new({ settings = { minimapAngle = 200 }, toggle = function() end })
+  story.snap("The minimap button on the edge of the minimap (left click opens or closes the window, drag moves it)", { padding = 48 })
+end

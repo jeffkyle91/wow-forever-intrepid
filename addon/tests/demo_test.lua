@@ -6,7 +6,7 @@ local StockTemplates = dofile("tests/support/stock_templates.lua")
 local FILES = {
   "core/Crc32", "core/Json", "core/Envelope", "core/Names", "core/Ids", "core/Check", "core/Night", "core/Awards", "core/SelfTestSamples",
   "core/History", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/Picker", "ui/SessionWindow", "ui/ImportWindow", "ui/ExportWindow", "ui/IconWindow",
-  "ui/HistoryWindow", "ui/SessionPanel", "ui/VotingWindow", "ui/Demo",
+  "ui/HistoryWindow", "ui/SessionPanel", "ui/VotingWindow", "ui/VersionWindow", "ui/MainWindow", "ui/Demo",
 }
 
 -- A game with the demo in it. Everything it says goes to scene.said; the saved variables are scene.db.
@@ -429,4 +429,52 @@ test("the demo's history has votes on some awards, and their tooltip lists them"
     end
   end
   is_true(withVotes > 4)
+end)
+
+test("/im window main shows the main window on invented data, its windows docked; its buttons only say what they would do", function()
+  local scene = setup()
+  scene.demo.open("main")
+  local frame = frameNamed(scene, "IntrepidManagerMainDemo")
+  is_true(visible(scene, frame))
+  eq(frameNamed(scene, "IntrepidManagerMain"), nil) -- the real main window keeps its own name and place
+  is_true(said(scene, "Showing the main window (compact, stock frame) on sample data."))
+  local main = scene.demo.windows().main
+  eq(main.current(), "session")
+  is_true(visible(scene, main.docked.session.frame))
+  local texts = {}
+  for _, row in ipairs(main.docked.session.parts.rightRows) do
+    if visible(scene, row.frame) then texts[#texts + 1] = text(scene, row.who) end
+  end
+  eq(texts[1], "Garrick Vole")
+  -- every tab, then the buttons that only talk
+  for i = 2, 5 do press(scene, main.parts.tabs[i].button) end
+  eq(main.current(), "settings")
+  scene.game.state(main.parts.settings.rankBox).text = "Officer"
+  press(scene, main.parts.settings.save)
+  is_true(said(scene, "Demo: the council would start at the rank Officer. Nothing was sent or saved."))
+  eq(text(scene, main.parts.settings.rankNow), "The council starts at the guild rank Officer.")
+  press(scene, main.parts.answer)
+  eq(text(scene, main.parts.topLine), "Demo: nothing is on offer. In a session your answer window opens by itself.")
+  press(scene, main.parts.voting)
+  is_true(visible(scene, frameNamed(scene, "IntrepidManagerVoting")))
+  press(scene, main.parts.tabs[3].button)
+  press(scene, main.parts.desk.night.button)
+  is_true(visible(scene, frameNamed(scene, "IntrepidManagerImport")))
+  press(scene, main.parts.desk.awards.button)
+  is_true(visible(scene, frameNamed(scene, "IntrepidManagerExport")))
+  press(scene, main.parts.desk.drops.button)
+  is_true(said(scene, "Demo: Drop list would open the drops window of /im drops."))
+  -- opened again, it starts on Loot session; another density makes a new one
+  scene.demo.open("main")
+  eq(main.current(), "session")
+  scene.demo.open("main roomy")
+  is_true(scene.demo.windows().main ~= main)
+  eq(visible(scene, main.frame), false)
+  deep_eq(scene.game.audit(), {})
+end)
+
+test("the help of /im window names the main window", function()
+  local scene = setup()
+  scene.demo.open("sideways")
+  is_true(string.find(scene.said[1], "/im window main shows the main window with its five tabs.", 1, true) ~= nil)
 end)

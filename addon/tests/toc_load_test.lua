@@ -61,7 +61,7 @@ test("the addon loads in the order of the TOC and sets up its saved variables", 
   for _, name in ipairs({ "Kit", "Sample", "Confirm", "Picker", "SessionWindow", "ImportWindow", "ExportWindow", "IconWindow", "Inspect", "Demo", "Facts" }) do
     is_true(game.ns.UI[name] ~= nil)
   end
-  game.say("")
+  game.say("help")
   is_true(string.find(game.output(), "/im window", 1, true) ~= nil)
   is_true(string.find(game.output(), "/im facts", 1, true) ~= nil)
 end)
@@ -114,6 +114,7 @@ end)
 test("the chat lines of the commands have no pipe characters except the color codes in front", function()
   local game = load()
   game.say("")
+  game.say("help")
   game.say("window")
   game.say("window import sample")
   game.say("window sideways")
@@ -134,7 +135,7 @@ test("the whole addon listens for the message test from the first moment, and /i
   game.advance(5)
   is_true(string.find(game.output(), "nobody answered", 1, true) ~= nil)
   is_true(string.find(game.output(), "/im msgtest [run, stop or clear]", 1, true) == nil) -- (that is the help line, not this output)
-  game.say("")
+  game.say("help")
   is_true(string.find(game.output(), "/im msgtest [run, stop or clear]", 1, true) ~= nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
 end)
@@ -162,7 +163,7 @@ test("/im loot lists the loot window and sweeps it from the slash command, on th
   eq(game.env.IntrepidManagerDB.loottest.sweeps[1].given, 1)
   game.say("loot dance")
   is_true(string.find(game.output(), "commands: /im loot (the slots)", 1, true) ~= nil)
-  game.say("")
+  game.say("help")
   is_true(string.find(game.output(), "/im loot [give, sweep or stop]", 1, true) ~= nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
 end)
@@ -401,7 +402,7 @@ test("/im award and /im trade answer on the whole addon: no session yet, and the
   is_true(string.find(game.output(), "use /im award <item number> <name>", 1, true) ~= nil)
   game.say("trade stop")
   is_true(string.find(game.output(), "Trade: nothing is running.", 1, true) ~= nil)
-  game.say("")
+  game.say("help")
   is_true(string.find(game.output(), "/im award <item> <name>, /im trade <name>", 1, true) ~= nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
 end)
@@ -455,4 +456,255 @@ test("/im drops on the whole addon: a boss killed and looted in a dungeon, then 
   deep_eq(game.audit(), {})
   -- the boss's item now says where it drops, from this client's own window
   eq(game.env.IntrepidManagerDB.drops.zones["9100:1"].sources["n" .. BOSS].items[900101].n, 1)
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The main window on the whole addon: /im, /im show, /im help and the commands that open a tab, the buttons, the minimap button and
+-- the key binding's function.
+-------------------------------------------------------------------------------------------------------------
+
+-- The whole addon with a group of two, the tooltip and item stand-ins the windows need, and (options.minimap) a minimap.
+local function loadWithMain(options)
+  options = options or {}
+  local world = FakeChat.new()
+  world.join(UI.new(), "Mirelle Dunmore").class = "MAGE"
+  local game = load({ chat = world, prepare = function(g)
+    g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+    if options.minimap then
+      local minimap = g.env.CreateFrame("Frame", "Minimap", g.env.UIParent)
+      minimap:SetSize(140, 140)
+      minimap:SetPoint("TOPRIGHT", -40, -40)
+    end
+    if options.prepare then options.prepare(g) end
+  end })
+  game.world = world
+  return game
+end
+
+local function mainTab(game)
+  local db = game.env.IntrepidManagerDB
+  return db.settings and db.settings.mainTab
+end
+
+-- The tab button whose label says `title`.
+local function tabButton(game, title)
+  for _, widget in ipairs(game.frames) do
+    local mine = game.state(widget)
+    if mine.kind == "Button" and game.visible(widget) then
+      for _, region in ipairs(mine.regions) do
+        if game.state(region).kind == "FontString" and game.state(region).text == title then return widget end
+      end
+    end
+  end
+end
+
+test("/im with no words opens the main window on Loot session the first time; /im show brings it back; it opens on the last tab", function()
+  local game = loadWithMain()
+  local before = #game.printed
+  game.say("")
+  local main = game.named.IntrepidManagerMain
+  is_true(game.visible(main))
+  eq(mainTab(game), "session")
+  is_true(game.visible(game.named.IntrepidManagerLootSession))
+  eq(#game.printed, before) -- the window, not the list of commands
+  game.say("show")
+  is_true(game.visible(main)) -- it never closes it
+  game.fire(tabButton(game, "History"), "OnClick", "LeftButton")
+  eq(mainTab(game), "history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  eq(game.visible(game.named.IntrepidManagerLootSession), false)
+  main:Hide() -- Escape
+  eq(game.visible(game.named.IntrepidManagerHistory), false)
+  game.say("SHOW")
+  is_true(game.visible(main))
+  eq(mainTab(game), "history")
+  local listed = false
+  for _, name in ipairs(game.env.UISpecialFrames) do listed = listed or name == "IntrepidManagerMain" end
+  is_true(listed)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("/im help prints the list of commands, with show and help in it", function()
+  local game = loadWithMain()
+  game.say("help")
+  local text = game.output()
+  is_true(string.find(text, "Commands: /im or /im show (the main window: Loot session, History, Raid Desk, Group and Settings), /im help (this list)", 1, true) ~= nil)
+  is_true(string.find(text, "/im selftest [label]", 1, true) ~= nil)
+  is_true(string.find(text, "/im history [words or stats]", 1, true) ~= nil)
+  eq(game.named.IntrepidManagerMain, nil) -- nothing was opened
+end)
+
+test("/im session, /im history <words> and /im versions open the main window on their tab; the panel's buttons switch tabs", function()
+  local game = loadWithMain()
+  game.say("session")
+  is_true(game.visible(game.named.IntrepidManagerMain))
+  eq(mainTab(game), "session")
+  is_true(game.visible(game.named.IntrepidManagerLootSession))
+  is_true(string.find(game.output(), "For the loot master", 1, true) == nil) -- (the line is in the window, not the chat)
+  game.say("history jorren")
+  eq(mainTab(game), "history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  local search
+  for _, widget in ipairs(game.frames) do
+    if game.state(widget).kind == "EditBox" and game.visible(widget) then search = search or widget end
+  end
+  eq(game.state(search).text, "jorren")
+  game.say("history stats")
+  is_true(string.find(game.output(), "History: 0 awards", 1, true) ~= nil)
+  eq(mainTab(game), "history")
+  game.say("versions")
+  eq(mainTab(game), "group")
+  is_true(game.visible(game.named.IntrepidManagerVersions))
+  is_true(buttonWith(game, "Check again") ~= nil)
+  -- the loot session panel's History and Versions buttons
+  game.say("session")
+  game.fire(buttonWith(game, "History"), "OnClick", "LeftButton")
+  eq(mainTab(game), "history")
+  game.fire(tabButton(game, "Loot session"), "OnClick", "LeftButton")
+  game.fire(buttonWith(game, "Versions"), "OnClick", "LeftButton")
+  eq(mainTab(game), "group")
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("/im import, /im export and /im drops still open their own windows, and so do the Raid Desk tab's buttons", function()
+  local game = loadWithMain()
+  for _, entry in ipairs({ { "import", "IntrepidManagerImport" }, { "export", "IntrepidManagerExport" }, { "drops", "IntrepidManagerDrops" } }) do
+    game.say(entry[1])
+    local window = game.named[entry[2]]
+    is_true(game.visible(window))
+    eq(game.state(window).parent, game.env.UIParent) -- a window of its own, not docked
+    window:Hide()
+  end
+  eq(game.visible(game.named.IntrepidManagerMain), false) -- (they do not open the main window)
+  game.say("")
+  game.fire(tabButton(game, "Raid Desk"), "OnClick", "LeftButton")
+  eq(mainTab(game), "desk")
+  local texts = table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|")
+  is_true(string.find(texts, "No night has been imported yet.", 1, true) ~= nil)
+  is_true(string.find(texts, "No awards to export yet.", 1, true) ~= nil)
+  is_true(string.find(texts, "The drop log is empty", 1, true) ~= nil)
+  game.fire(buttonWith(game, "Import a night"), "OnClick", "LeftButton")
+  is_true(game.visible(game.named.IntrepidManagerImport))
+  game.fire(buttonWith(game, "Export awards"), "OnClick", "LeftButton")
+  is_true(game.visible(game.named.IntrepidManagerExport))
+  is_true(string.find(game.output(), "No awards to export yet.", 1, true) ~= nil) -- as /im export says it
+  game.fire(buttonWith(game, "Drop list"), "OnClick", "LeftButton")
+  is_true(game.visible(game.named.IntrepidManagerDrops))
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("Answer window and Voting window say plainly that nothing is on offer and no vote is open, then open those windows in a session", function()
+  local game = loadWithMain()
+  game.say("")
+  local main = game.named.IntrepidManagerMain
+  game.fire(buttonWith(game, "Answer window"), "OnClick", "LeftButton")
+  local texts = table.concat(shownTexts(game, main), "|")
+  is_true(string.find(texts, "Nothing is on offer right now.", 1, true) ~= nil)
+  eq(game.named.IntrepidManagerOffers ~= nil and game.visible(game.named.IntrepidManagerOffers), false)
+  game.fire(buttonWith(game, "Voting window"), "OnClick", "LeftButton")
+  texts = table.concat(shownTexts(game, main), "|")
+  is_true(string.find(texts, "No vote is open.", 1, true) ~= nil)
+  -- a session: the answer window pops up by itself (the loot master is offered too), a click on Answer window brings it back
+  FakeTrade.install(game, { bags = { [0] = { [1] = { id = 101, name = "Crown of the Fallen" } } } })
+  game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen"))
+  game.say("session start 30")
+  local offers = game.named.IntrepidManagerOffers
+  is_true(game.visible(offers))
+  eq(game.state(offers).parent, game.env.UIParent) -- not docked
+  offers:Hide()
+  game.fire(buttonWith(game, "Answer window"), "OnClick", "LeftButton")
+  is_true(game.visible(offers))
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("Settings on the whole addon: Save sets the council rank as /im council rank does; the box hides the minimap button", function()
+  local game = loadWithMain({ minimap = true })
+  game.send("PLAYER_LOGIN")
+  local button = game.named.IntrepidManagerMinimapButton
+  is_true(button ~= nil)
+  is_true(game.visible(button))
+  game.say("")
+  game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  local box
+  for _, widget in ipairs(game.frames) do
+    if game.state(widget).kind == "EditBox" and game.visible(widget) then box = widget end
+  end
+  eq(game.state(box).text, "Officer Alt")
+  game.state(box).text = "Raider"
+  game.fire(buttonWith(game, "Save"), "OnClick", "LeftButton")
+  eq(game.env.IntrepidManagerDB.settings.councilRank, "Raider")
+  is_true(string.find(game.output(), "the council now starts at the rank Raider.", 1, true) ~= nil)
+  local check
+  for _, widget in ipairs(game.frames) do
+    if game.state(widget).kind == "CheckButton" and game.visible(widget) then check = widget end
+  end
+  eq(game.state(check).checked, true)
+  check:SetChecked(false)
+  game.fire(check, "OnClick", "LeftButton")
+  eq(game.visible(button), false)
+  eq(game.env.IntrepidManagerDB.settings.minimapHidden, true)
+  check:SetChecked(true)
+  game.fire(check, "OnClick", "LeftButton")
+  is_true(game.visible(button))
+  eq(game.env.IntrepidManagerDB.settings.minimapHidden, nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("the minimap button is made at login and opens or closes the main window; the key binding's function does the same", function()
+  local game = loadWithMain({ minimap = true, prepare = function(g) g.env.IntrepidManagerDB = { settings = { minimapAngle = 90 } } end })
+  eq(game.named.IntrepidManagerMinimapButton, nil) -- not before login
+  game.send("PLAYER_LOGIN")
+  local button = game.named.IntrepidManagerMinimapButton
+  eq(game.state(button).points[1].y, 80) -- the angle kept from before
+  game.fire(button, "OnClick", "LeftButton")
+  local main = game.named.IntrepidManagerMain
+  is_true(game.visible(main))
+  game.fire(button, "OnClick", "LeftButton")
+  eq(game.visible(main), false)
+  game.env.IntrepidManager_ToggleMain()
+  is_true(game.visible(main))
+  game.env.IntrepidManager_ToggleMain()
+  eq(game.visible(main), false)
+  eq(game.env.BINDING_HEADER_INTREPIDMANAGER, "Intrepid Manager")
+  eq(game.env.BINDING_NAME_INTREPIDMANAGER_TOGGLE, "Open or close Intrepid Manager")
+  game.send("PLAYER_LOGIN") -- (a second login event makes no second button)
+  local buttons = 0
+  for _, widget in ipairs(game.frames) do
+    if game.state(widget).name == "IntrepidManagerMinimapButton" then buttons = buttons + 1 end
+  end
+  eq(buttons, 1)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("without a minimap, login makes no button and says nothing; the window still opens from /im", function()
+  local game = loadWithMain()
+  local before = #game.printed
+  game.send("PLAYER_LOGIN")
+  eq(game.named.IntrepidManagerMinimapButton, nil)
+  eq(#game.printed, before)
+  game.say("")
+  is_true(game.visible(game.named.IntrepidManagerMain))
+end)
+
+test("/im window main shows the main window on invented data; the other demos are unchanged", function()
+  local game = loadWithMain()
+  game.say("window main")
+  local demo = game.named.IntrepidManagerMainDemo
+  is_true(game.visible(demo))
+  is_true(string.find(game.output(), "Showing the main window (compact, stock frame) on sample data.", 1, true) ~= nil)
+  eq(game.named.IntrepidManagerMain, nil) -- the real one is not touched
+  for _, title in ipairs({ "History", "Raid Desk", "Group", "Settings", "Loot session" }) do
+    game.fire(tabButton(game, title), "OnClick", "LeftButton")
+  end
+  game.say("window main roomy")
+  game.say("window")
+  is_true(game.visible(game.named.IntrepidManagerSession))
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
 end)

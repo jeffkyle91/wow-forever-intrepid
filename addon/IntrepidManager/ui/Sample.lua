@@ -173,3 +173,74 @@ function Sample.voting(mine)
   end
   return model, rows
 end
+
+-- An invented loot session for the loot master's window (ui/SessionPanel) in the main window (/im window main): running, three items,
+-- the first one answered by five raiders of the group. Returns the model and the answers of each item, as the session gives them.
+function Sample.master()
+  local function item(n, name, quality, icon, counts, change)
+    local data = { n = n, item = "item:" .. (900200 + n), name = name, quality = quality, icon = icon, counts = counts, asked = 6, voted = 0 }
+    for key, value in pairs(change or {}) do data[key] = value end
+    return data
+  end
+  local model = {
+    state = "running", timer = 60, remaining = 42, responders = 5, hellos = 5, group = 6, answers = 9, expected = 18, councilSize = 3,
+    items = {
+      item(1, "Blade of the Fixture", 4, "Interface\\Icons\\INV_Sword_27", { b = 2, u = 1, o = 1, p = 1, total = 5 },
+        { voted = 2, votingOpen = true, source = "Lord Fixture, Molten Test Core" }),
+      item(2, "Cloak of the Mock", 3, "Interface\\Icons\\INV_Misc_Cape_18", { b = 0, u = 2, o = 0, p = 1, total = 3 }, { votingOpen = true }),
+      item(3, "Ring of Placeholders", 3, "Interface\\Icons\\INV_Jewelry_Ring_14", { b = 0, u = 1, o = 0, p = 0, total = 1 },
+        { winner = "Tobin Ashvale" }),
+    },
+  }
+  local rows = {
+    [1] = {
+      { who = "Garrick Vole", class = "WARRIOR", code = "b", label = "Best in slot", note = "last piece for my set", votes = 2,
+        voters = { "Jorren Ashvale", "Mirelle Dunmore" }, leader = true, canVote = true },
+      { who = "Lysa Thorne", class = "ROGUE", code = "b", label = "Best in slot", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Orrin Vale", class = "PALADIN", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Zorn Quillby", class = "HUNTER", code = "o", label = "Off-spec", note = "for my tank set", votes = 0, voters = {}, canVote = true },
+      { who = "Bram Marrow", class = "MAGE", code = "p", label = "Pass", note = "", votes = 0, voters = {} },
+      { who = "(you)", class = "PRIEST", label = "Waiting", note = "", missing = true },
+    },
+    [2] = {
+      { who = "Lysa Thorne", class = "ROGUE", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Orrin Vale", class = "PALADIN", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Bram Marrow", class = "MAGE", code = "p", label = "Pass", note = "", votes = 0, voters = {} },
+    },
+    [3] = {
+      { who = "Tobin Ashvale", class = "WARRIOR", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, winner = true },
+    },
+  }
+  return model, rows
+end
+
+-- An invented group for the version list (ui/VersionWindow) in the main window: the player, four of the same build, one older, one
+-- without the addon.
+function Sample.versions(mine)
+  mine = mine or "0.0.29"
+  local rows = {
+    { who = "Jorren Ashvale", class = "PRIEST", me = true, status = "ok", version = mine, kind = "same" },
+    { who = "Bram Marrow", class = "MAGE", status = "ok", version = mine, kind = "same" },
+    { who = "Garrick Vole", class = "WARRIOR", status = "ok", version = mine, kind = "same" },
+    { who = "Lysa Thorne", class = "ROGUE", status = "ok", version = mine, kind = "same" },
+    { who = "Mirelle Dunmore", class = "DRUID", status = "ok", version = mine, kind = "same" },
+    { who = "Orrin Vale", class = "PALADIN", status = "ok", version = "0.0.27", kind = "older" },
+    { who = "Zorn Quillby", class = "HUNTER", status = "missing", kind = "missing" },
+  }
+  return {
+    mine = mine, checked = true, waiting = false, rows = rows,
+    summary = { same = 5, older = 1, newer = 0, other = 0, waiting = 0, missing = 1, offline = 0, unchecked = 0 },
+  }
+end
+
+-- The rest of the main window on invented data: the Raid Desk tab, the council beside the version list, the Settings tab.
+function Sample.desk()
+  return {
+    night = "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities.", sessionOpen = false,
+    awards = { count = 5, new = 3, changed = 2, hasNight = true }, drops = { zones = 3, recent = 1 },
+  }
+end
+
+function Sample.council(rank)
+  return { rank = rank or "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore", "Garrick Vole" } }
+end

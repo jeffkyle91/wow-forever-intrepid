@@ -197,21 +197,61 @@ local function getCouncil()
   return council
 end
 
--- The council windows (ui/SessionPanel, ui/BagPicker, ui/ResponseFrame, ui/VotingWindow) sit on the session above. They are made when
--- first needed: the session tells them through its hooks, an offer from the loot master opens the raider's frame by itself (and the
--- voting window, in a session with a council), and /im session (with no word) opens the loot master's window.
+-- The windows (ui/MainWindow, ui/SessionPanel, ui/BagPicker, ui/ResponseFrame, ui/VotingWindow and the others) sit on the session above.
+-- They are made when first needed: the session tells them through its hooks, an offer from the loot master opens the raider's frame by
+-- itself (and the voting window, in a session with a council), and /im (or /im show, the minimap button, the key) opens the main window.
+-- The main window has a tab for each part of the addon: the loot master's session panel, the loot history and the version list are
+-- docked in its tabs (they open the main window on their tab), while the import, export, drops, answer, voting, bag picker and confirm
+-- windows stay windows of their own.
 local councilWindows
 local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
+local runDrops, deskModel, openExport, setMinimapShown -- (below)
 local function getCouncilWindows()
   if councilWindows then return councilWindows end
   IntrepidManagerDB = IntrepidManagerDB or {}
   IntrepidManagerDB.positions = IntrepidManagerDB.positions or {}
+  IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
+  local settings = IntrepidManagerDB.settings
   local session = getCouncil()
   local kit = ns.UI.Kit.new({
     density = "compact", chrome = "stock", positions = IntrepidManagerDB.positions,
     onError = function(err) out("window error: " .. tostring(err)) end,
   })
   local windows = {}
+  windows.main = ns.UI.MainWindow.new(kit, {
+    refresh = {
+      session = function() windows.panel.update(session.masterModel()) end,
+      history = function() windows.history.update(historyModel()) end,
+      group = function() windows.versions.update(session.versionsModel()) end,
+    },
+    deskModel = function() return deskModel() end,
+    importNight = function() windows.import.open(importModel()) end,
+    exportAwards = function() openExport() end,
+    drops = function() runDrops("") end,
+    councilModel = session.councilModel,
+    settingsModel = function()
+      return { rank = session.councilRank(), minimapShown = not settings.minimapHidden, version = addonVersion() }
+    end,
+    saveRank = function(name) session.councilCommand("rank " .. name) end,
+    minimap = function(shown) setMinimapShown(shown) end,
+    -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
+    answers = function()
+      local model = session.offerModel()
+      if #model.rows == 0 then
+        return "Nothing is on offer right now. Your answer window opens by itself when the loot master starts a session."
+      end
+      windows.offers.update(model)
+      windows.offers.show()
+    end,
+    voting = function()
+      local model = session.votingModel()
+      if not model.sid then
+        return "No vote is open. The voting window opens by itself when a loot session with a council starts."
+      end
+      windows.voting.update(model)
+      windows.voting.show()
+    end,
+  }, { settings = settings })
   windows.picker = ns.UI.BagPicker.new(kit, {
     rows = function(all) return session.scanBags(all) end,
     add = function(rows) session.addRows(rows) end,
@@ -228,8 +268,9 @@ local function getCouncilWindows()
       windows.export.open(exportModel())
     end,
     history = function() windows.history.open(historyModel()) end,
-  })
-  windows.versions = ns.UI.VersionWindow.new(kit, { model = session.versionsModel, check = session.checkVersions })
+  }, { dock = windows.main.dock("session") })
+  windows.versions = ns.UI.VersionWindow.new(kit, { model = session.versionsModel, check = session.checkVersions },
+    { dock = windows.main.dock("group") })
   windows.voting = ns.UI.VotingWindow.new(kit, {
     model = session.votingModel, rows = session.votingRows, vote = function(n, who) session.vote(n, who, nil, true) end,
   })
@@ -238,6 +279,7 @@ local function getCouncilWindows()
     import = function(_, result)
       local answer = getExchange().importNight(result)
       windows.import.update(importModel())
+      windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
       return answer
     end,
   })
@@ -256,7 +298,7 @@ local function getCouncilWindows()
       exportPick = pick
       windows.export.open(exportModel())
     end,
-  })
+  }, { dock = windows.main.dock("history") })
   windows.drops = ns.UI.DropsWindow.new(kit, {
     journal = function(on)
       dropsChoice.includeJournal = on
@@ -268,6 +310,7 @@ local function getCouncilWindows()
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
     note = function(sid, n, text) session.setNote(sid, n, text) end,
   })
+  windows.main.ready() -- every docked window is in: the main window takes the size of the largest
   councilWindows = windows
   return windows
 end
@@ -307,6 +350,7 @@ local function wireCouncilWindows()
   local function repaintExport()
     if councilWindows and councilWindows.export.isShown() then councilWindows.export.update(exportModel()) end
     if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
+    if councilWindows then councilWindows.main.repaint() end -- the Raid Desk tab counts the awards to export
   end
   hooks.onAwarded = function()
     repaintPanel()
@@ -385,7 +429,7 @@ local function openDrops()
   return vm
 end
 
-local function runDrops(argument)
+function runDrops(argument)
   local text = string.match(argument or "", "^%s*(.-)%s*$")
   local word, rest = string.match(text, "^(%S*)%s*(.-)$")
   word = string.lower(word or "")
@@ -437,6 +481,30 @@ local function runDrops(argument)
   end
   local vm = openDrops()
   out(ns.UI.DropsWindow.summary(vm))
+end
+
+-- What the Raid Desk tab of the main window shows: the night in the addon, what /im export would hold, and what the drop log holds.
+function deskModel()
+  local night = importModel()
+  local vm = getExchange().exportModel(exportEverything)
+  local zones = getDropLog().zones()
+  local since, recent = GetServerTime() - 7 * DAY, 0
+  for _, zone in ipairs(zones) do
+    if (zone.last or 0) >= since then recent = recent + 1 end
+  end
+  return {
+    night = night.current, sessionOpen = night.sessionOpen,
+    awards = { count = vm.count, new = vm.new, changed = vm.changed, hasNight = vm.hasNight, everything = vm.everything, left = vm.left },
+    drops = { zones = #zones, recent = recent },
+  }
+end
+
+-- /im export (and Export awards in the Raid Desk tab): the export window with what is new, or everything when its box is ticked.
+function openExport()
+  exportPick = nil
+  local vm = exportModel()
+  out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export."))
+  getCouncilWindows().export.open(vm)
 end
 
 -- /im history [words]: the loot history window, with the words in its search box. /im history stats: how many awards the history
@@ -512,10 +580,49 @@ local function runFacts(argument)
   IntrepidManagerDB.run = label ~= "" and { label = label } or nil
 end
 
+-- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
+-- is also in the main window.
+local function helpText()
+  return "version " .. addonVersion() .. ". Commands: /im or /im show (the main window: Loot session, History, Raid Desk, Group and Settings), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results or end], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council [rank <name>], /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+end
+
+-- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
+-- Key Bindings list shows come from the two BINDING_ globals.
+function IntrepidManager_ToggleMain()
+  local ok, err = pcall(function() getCouncilWindows().main.toggle() end)
+  if not ok then out("error: " .. tostring(err)) end
+end
+BINDING_HEADER_INTREPIDMANAGER = "Intrepid Manager"
+BINDING_NAME_INTREPIDMANAGER_TOGGLE = "Open or close Intrepid Manager"
+
+-- The minimap button (ui/MinimapButton.lua), made at login; IntrepidManagerDB.settings keeps its angle and whether it is hidden (the
+-- box in the Settings tab). Without a minimap there is no button, and the window still opens from /im and the key.
+local minimapButton
+function setMinimapShown(shown)
+  IntrepidManagerDB = IntrepidManagerDB or {}
+  IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
+  if minimapButton then
+    minimapButton.setHidden(not shown)
+  else
+    IntrepidManagerDB.settings.minimapHidden = (not shown) or nil
+  end
+end
+
+local function makeMinimapButton()
+  if minimapButton then return end
+  IntrepidManagerDB = IntrepidManagerDB or {}
+  IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
+  minimapButton = ns.UI.MinimapButton.new({ settings = IntrepidManagerDB.settings, toggle = IntrepidManager_ToggleMain })
+end
+
 local function handle(input)
   local command, argument = string.match(input or "", "^%s*(%S*)%s*(.-)%s*$")
   command = string.lower(command or "")
-  if command == "version" then
+  if command == "" or command == "show" then
+    getCouncilWindows().main.open()
+  elseif command == "help" then
+    out(helpText())
+  elseif command == "version" then
     out("version " .. addonVersion())
   elseif command == "selftest" then
     runSelfTest(argument)
@@ -544,10 +651,7 @@ local function handle(input)
   elseif command == "import" then
     getCouncilWindows().import.open(importModel())
   elseif command == "export" then
-    exportPick = nil
-    local vm = exportModel()
-    out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export."))
-    getCouncilWindows().export.open(vm)
+    openExport()
   elseif command == "award" then
     getCouncil().awardCommand(argument)
   elseif command == "trade" then
@@ -564,7 +668,7 @@ local function handle(input)
     windows.offers.update(getCouncil().offerModel())
     windows.offers.show()
   else
-    out("version " .. addonVersion() .. ". Commands: /im version, /im selftest [label], /im window [session, import, export, history, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results or end], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council [rank <name>], /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]")
+    out(helpText())
   end
 end
 
@@ -578,8 +682,12 @@ end
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_LOGIN")
 frame:SetScript("OnEvent", function(_, event, name)
-  if event == "ADDON_LOADED" and name == ADDON then
+  if event == "PLAYER_LOGIN" then
+    local ok, err = pcall(makeMinimapButton)
+    if not ok then out("the minimap button could not be made: " .. tostring(err)) end
+  elseif event == "ADDON_LOADED" and name == ADDON then
     IntrepidManagerDB = IntrepidManagerDB or {}
     IntrepidManagerDB.schema = IntrepidManagerDB.schema or 1
     IntrepidManagerDB.addonVersion = addonVersion() -- so a saved file says which build wrote it

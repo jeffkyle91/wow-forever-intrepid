@@ -21,6 +21,9 @@ globals = {
   "SlashCmdList",
   "SLASH_INTREPIDMANAGER1",
   "SLASH_INTREPIDMANAGER2",
+  "IntrepidManager_ToggleMain", -- the key binding (Bindings.xml) calls it
+  "BINDING_HEADER_INTREPIDMANAGER",
+  "BINDING_NAME_INTREPIDMANAGER_TOGGLE",
 }
 
 -- Client globals this addon reads. Add each one here when code starts using it, and give it evidence in

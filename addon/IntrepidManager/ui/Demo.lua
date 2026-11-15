@@ -2,7 +2,7 @@
 -- (/im window ...). Nothing here touches loot or the saved night: every callback only says what it would have done.
 --
 --   local demo = ns.UI.Demo.new({ out = print, db = IntrepidManagerDB })
---   demo.open("session roomy flat")      -- the words of /im window; no word opens the compact session window
+--   demo.open("session roomy flat")      -- the words of /im window; no word opens the compact session window; "main" the main window
 --   demo.showAll()                       -- every window at once, for /im facts to measure; returns the frames
 --   demo.hideAll()
 --
@@ -16,11 +16,14 @@ ns.UI = ns.UI or {}
 ns.UI.Demo = Demo
 
 -- No pipe characters in what goes to the chat: the game reads them as the start of a color or link.
-local HELP = "/im window [session, import, export, history, voting, icons, picker or confirm] [roomy] [flat]. The session window also takes 40, "
+local HELP = "/im window [session, import, export, history, voting, icons, picker or confirm] [roomy] [flat]; /im window main shows the main "
+  .. "window with its five tabs. The session window also takes 40, "
   .. "unconfirmed, failed, observed or warning (which state it shows); the import window takes sample (the sample night is "
   .. "pasted in); the import and export windows take busy (a session is open)."
 
-local WINDOWS = { session = true, import = true, export = true, history = true, voting = true, icons = true, picker = true, confirm = true }
+local WINDOWS = {
+  session = true, import = true, export = true, history = true, voting = true, icons = true, picker = true, confirm = true, main = true,
+}
 local EXTRAS = { ["40"] = true, unconfirmed = true, failed = true, observed = true, warning = true, busy = true, sample = true }
 
 local ATTEMPTS = {
@@ -56,6 +59,7 @@ function Demo.new(context)
   local self = {}
   local kit, kitKey
   local session, import, export, icons, history, voting -- the windows, once built (they belong to one kit)
+  local main -- the main window on invented data, with its docked windows (main.docked)
   local myVotes = {} -- the voting window's pretend votes: item n -> name
   local exportEverything = false   -- the export window's box "Everything, not only what is new"
   local options, given, removed    -- what the session window shows now, and what was "given" in the demo
@@ -82,7 +86,8 @@ function Demo.new(context)
       if icons then icons.hide() end
       if history then history.hide() end
       if voting then voting.hide() end
-      session, import, export, icons, history, voting = nil, nil, nil, nil, nil, nil
+      if main then main.hide() end
+      session, import, export, icons, history, voting, main = nil, nil, nil, nil, nil, nil, nil
       db.positions = db.positions or {}
       kit = ns.UI.Kit.new({
         density = request.density, chrome = request.chrome, positions = db.positions,
@@ -332,6 +337,81 @@ function Demo.new(context)
   end
 
   -----------------------------------------------------------------------------------------------------------
+  -- The main window: its five tabs on invented data (ui/Sample.lua). The loot session panel, the history and the version list are
+  -- docked in it as in the real one; every button only says what it would have done, or opens the demo's own window.
+  -----------------------------------------------------------------------------------------------------------
+  local function showMain(request)
+    kitFor(request)
+    if not main then
+      local Sample = ns.UI.Sample
+      local panelModel, panelRows = Sample.master()
+      local now = GetServerTime and GetServerTime() or 1796866200
+      local log = Sample.historyLog(now)
+      local rank, minimapShown = "Officer Alt", true
+      local function say(text) out("Demo: " .. text .. " Nothing was sent or saved.") end
+      local function historyVm()
+        local today = date("*t", now)
+        return {
+          history = ns.History.build(log, clock), year = today.year, today = ns.History.dayNumber(today.year, today.month, today.day),
+          limit = 10000,
+        }
+      end
+      local function openExport()
+        exportEverything = false
+        makeExport(request)
+        export.open(exportVm(request))
+      end
+      local docked = {}
+      main = ns.UI.MainWindow.new(kit, {
+        refresh = {
+          session = function() docked.session.update(panelModel) end,
+          history = function() docked.history.update(historyVm()) end,
+          group = function() docked.group.update(Sample.versions()) end,
+        },
+        deskModel = function() return Sample.desk() end,
+        importNight = function() showImport(request, true) end,
+        exportAwards = openExport,
+        drops = function() say("Drop list would open the drops window of /im drops.") end,
+        councilModel = function() return Sample.council(rank) end,
+        settingsModel = function() return { rank = rank, minimapShown = minimapShown, version = "demo" } end,
+        saveRank = function(name)
+          rank = name
+          say("the council would start at the rank " .. name .. ".")
+        end,
+        minimap = function(shown)
+          minimapShown = shown
+          say("the minimap button would be " .. (shown and "shown." or "hidden."))
+        end,
+        answers = function() return "Demo: nothing is on offer. In a session your answer window opens by itself." end,
+        voting = function() showVoting(request) end,
+      }, { name = "IntrepidManagerMainDemo", settings = {} })
+      docked.session = ns.UI.SessionPanel.new(kit, {
+        model = function() return panelModel end, rows = function(n) return panelRows[n] or {} end,
+        bags = function() say("Add from bags would open the list of your bags.") end,
+        award = function(n, who) say("would award item " .. n .. " to " .. who .. ".") end,
+        unaward = function(n) say("would take the award of item " .. n .. " back.") end,
+        trade = function(who) say("would open a trade with " .. who .. ".") end,
+        vote = function(n, who) say("your vote on item " .. n .. " would go to " .. who .. ".") end,
+        finish = function() say("the session would end.") end,
+        versions = function() main.open("group") end,
+        importNight = function() showImport(request, true) end,
+        exportAwards = openExport,
+        history = function() main.open("history") end,
+      }, { dock = main.dock("session") })
+      docked.history = ns.UI.HistoryWindow.new(kit, { export = function(pick) exportPicked(request, log, pick) end },
+        { dock = main.dock("history") })
+      docked.group = ns.UI.VersionWindow.new(kit, {
+        model = function() return Sample.versions() end,
+        check = function() say("Check again would ask the group for their versions.") end,
+      }, { dock = main.dock("group") })
+      main.ready()
+      main.docked = docked
+    end
+    main.open("session")
+    return main
+  end
+
+  -----------------------------------------------------------------------------------------------------------
   -- Outside
   -----------------------------------------------------------------------------------------------------------
   function self.open(argument)
@@ -350,6 +430,8 @@ function Demo.new(context)
       showHistory(request)
     elseif request.window == "voting" then
       showVoting(request)
+    elseif request.window == "main" then
+      showMain(request)
     else
       showSession(request)
       if request.window == "picker" then
@@ -398,10 +480,13 @@ function Demo.new(context)
     if icons then icons.hide() end
     if history then history.hide() end
     if voting then voting.hide() end
+    if main then main.hide() end
   end
 
-  -- The windows built so far ({ session, import, export, icons, history, voting }), for the tests and for /im facts.
-  function self.windows() return { session = session, import = import, export = export, icons = icons, history = history, voting = voting } end
+  -- The windows built so far ({ session, import, export, icons, history, voting, main }), for the tests and for /im facts.
+  function self.windows()
+    return { session = session, import = import, export = export, icons = icons, history = history, voting = voting, main = main }
+  end
 
   self.parse = parse
   self.HELP = HELP

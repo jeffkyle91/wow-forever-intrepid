@@ -83,6 +83,16 @@ local function dump(value)
   return "{" .. table.concat(parts, ",") .. "}"
 end
 
+-- The saved variables without the live session (db.live), which keeps the players' names while the session lasts, by design (it comes
+-- back after a /reload): everything else the session writes has no names.
+local function withoutLive(db)
+  local copy = {}
+  for key, value in pairs(db) do
+    if key ~= "live" then copy[key] = value end
+  end
+  return copy
+end
+
 local function queue(scene, ...)
   local text = ""
   for _, id in ipairs({ ... }) do text = text .. link(id, "Thing " .. id) .. " " end
@@ -271,7 +281,7 @@ test("a session reaches the raider, who answers, and the loot master sees it, th
   eq(saved.hellos, 1)
   eq(saved.how, "time is up")
   for _, mine in ipairs({ master, raider }) do
-    local text = dump(mine.db)
+    local text = dump(withoutLive(mine.db))
     for _, name in ipairs({ "Jorren", "Ashvale", "Mirelle", "Dunmore" }) do eq(string.find(text, name, 1, true), nil) end
   end
 end)
@@ -508,7 +518,7 @@ test("the record keeps a timeline of the session on each side: when, what, which
   eq(log[3].n, 2)
   eq(log[3].c, "u")
   is_true(log[3].t > log[1].t)
-  local text = dump(master.db) .. dump(raider.db)
+  local text = dump(withoutLive(master.db)) .. dump(withoutLive(raider.db))
   for _, name in ipairs({ "Jorren", "Ashvale", "Mirelle", "Dunmore" }) do eq(string.find(text, name, 1, true), nil) end
   -- limited, like the rest
   for _ = 1, 450 do master.game.send("CHAT_MSG_ADDON", "IMC1", "K~1~ml1~0.0.12~MAGE", "WHISPER", "Someone Else") end
@@ -635,7 +645,7 @@ test("the loot master awards an item, then trades with the winner: the window op
   is_true(table.concat(kinds, " "):find("award:1", 1, true) ~= nil)
   is_true(table.concat(kinds, " "):find("given:1", 1, true) ~= nil)
   eq(master.db.tradetest.runs[1].result, "completed")
-  local text = dump(master.db)
+  local text = dump(withoutLive(master.db))
   for _, name in ipairs({ "Mirelle", "Dunmore" }) do eq(string.find(text, name, 1, true), nil) end
 end)
 

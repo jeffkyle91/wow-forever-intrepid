@@ -488,3 +488,44 @@ test("an answer that replaces another says what it was, and the answers are coun
   eq(session.answers(), 3)
   eq(session.responders(), 2)
 end)
+
+test("the saved items of a session come back checked and copied, or not at all", function()
+  local Council = load()
+  local c = clock()
+  local session = Council.newSession({ now = c.now, id = "k1", timer = 60 })
+  session.add(ITEM, { name = "Thing", quality = 4 })
+  session.add("item:222")
+  session.start()
+  session.respond(1, "Mirelle Dunmore", "u", "my first")
+  c.t = c.t + 5
+  session.respond(1, "Bram Tollet", "b", "")
+  session.award(1, "Mirelle Dunmore")
+  session.give(1)
+  local items = Council.cleanItems(session.store())
+  is_true(items ~= session.store())
+  eq(#items, 2)
+  eq(items[1].winner, "Mirelle Dunmore")
+  eq(items[1].given, true)
+  deep_eq(items[1].order, { "mirelle dunmore", "bram tollet" })
+  eq(items[1].responses["bram tollet"].at, 5)
+  -- a session made on them, resumed while it runs: the same rows, the same counts, the time left
+  local again = Council.newSession({ now = c.now, id = "k1", timer = 60, items = items, resume = { state = "running", startedAt = 100 } })
+  eq(again.state, "running")
+  eq(again.remaining(), 55)
+  eq(again.counts(1).total, 2)
+  eq(again.rows(1)[1].who, "Bram Tollet")
+  eq(again.pending(), 0)
+  -- the same answer again keeps its place; a changed one moves to the end of its claim
+  is_true(again.respond(1, "Mirelle Dunmore", "u", "my first"))
+  eq(again.item(1).responses["mirelle dunmore"].at, 0)
+  -- anything that does not read gives nothing
+  for _, broken in ipairs({
+    "x", {}, { { item = "nope" } }, { { item = ITEM, responses = {}, order = {}, quality = 9 } },
+    { { item = ITEM, responses = {}, order = {}, given = true } },
+    { { item = ITEM, responses = { a = { who = "Ann Vale", code = "u", note = "", at = 1 } }, order = { "a" } } },
+    { { item = ITEM, responses = { ["ann vale"] = { who = "Ann Vale", code = "z", note = "", at = 1 } }, order = { "ann vale" } } },
+    { { item = ITEM, responses = "broken", order = {} } },
+  }) do
+    eq(Council.cleanItems(broken), nil)
+  end
+end)

@@ -25,6 +25,8 @@
 --   exchange.given(key, entry, how)         -- the item reached the winner: how is "trade", "master-loot" or "manual"
 --   exchange.exportModel(everything)        -- the view-model of ui/ExportWindow
 --   exchange.log()                          -- the awards, oldest first (the loot history reads it)
+--   exchange.sessionState(key)              -- the session's id, numbering and current awards as plain data, for the saved session
+--   exchange.restoreSession(key, state)     -- the same again after a /reload (game/CouncilSession keeps it with the session)
 --
 -- The names of players are in these records: they are what the Raid Desk needs, and the saved file is not for sharing.
 --
@@ -398,6 +400,51 @@ function Exchange.new(context)
   end
 
   function self.log() return log() end
+
+  ---------------------------------------------------------------------------------------------------------------
+  -- A session that comes back after a /reload (game/CouncilSession keeps this in the saved variables with its session)
+  ---------------------------------------------------------------------------------------------------------------
+
+  -- What the exchange knows of session `key` in memory only, as plain data: { id (the session's id in the awards), next (the number
+  -- of its next award), current = { { n, id }, ... } (the award each item has now) }, or nil when it has none.
+  function self.sessionState(key)
+    local info = sessions[key]
+    if not info then return nil end
+    local list = {}
+    for n = 1, Council.MAX_ITEMS do
+      local record = current[key .. "/" .. n]
+      if record then list[#list + 1] = { n = n, id = record.id } end
+    end
+    return { id = info.id, next = info.next, current = list }
+  end
+
+  -- Session `key` again after a /reload, from what sessionState gave: its id and numbering, and the award each item has (found in the
+  -- log by id; one that is not there or was removed is left out). So an item awarded again changes its own award (removed, a higher
+  -- rev) and the numbering goes on, never a second award for one item. Returns true, or false and why (nothing is changed then).
+  function self.restoreSession(key, state)
+    if type(state) ~= "table" or not Ids.isId(state.id) or string.sub(state.id, 1, 2) ~= "s-" then return false, "no session id" end
+    if type(state.next) ~= "number" or state.next < 1 or state.next % 1 ~= 0 or type(state.current) ~= "table" then
+      return false, "no numbering"
+    end
+    local next, byId = state.next, {}
+    local prefix = state.id .. "-"
+    for _, record in ipairs(log()) do
+      if record.session == state.id and type(record.id) == "string" then
+        byId[record.id] = record
+        -- (the numbering never goes back below an award the log has: a number is never used twice)
+        local number = tonumber(string.sub(record.id, #prefix + 1))
+        if string.sub(record.id, 1, #prefix) == prefix and number and number >= next then next = number + 1 end
+      end
+    end
+    sessions[key] = { id = state.id, next = next }
+    for _, pair in ipairs(state.current) do
+      local record = type(pair) == "table" and byId[pair.id] or nil
+      if record and record.status ~= "removed" and type(pair.n) == "number" and pair.n >= 1 and pair.n <= Council.MAX_ITEMS then
+        current[key .. "/" .. pair.n] = record
+      end
+    end
+    return true
+  end
 
   ---------------------------------------------------------------------------------------------------------------
   -- The export

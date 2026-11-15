@@ -22,6 +22,18 @@
 --   sid is the session id, quality 0 to 5, item an item string ("item:12345:..."), name the item's name (it is the loot master's
 --   link that has it; a raider's game may not know the item yet), class the class token ("WARRIOR", may be left out), code one of
 --   Council.RESPONSES.
+--
+-- Since build 0.0.31 (a session that survives a /reload, game/CouncilSession.lua) the messages are the same, and only their routing
+-- grows:
+--   - C and I may also come by whisper from the loot master, to one raider: while a session runs, the loot master's addon sends its
+--     council and its open offers (with the seconds left) to a member of the group whose addon it hears, by a V announce (the raider
+--     joined late, or their game reloaded or crashed) or by a K hello with sid 0 (an answer to the loot master's own announce). A
+--     whisper from anybody who is not in the group is ignored. Builds before 0.0.31 read C and I from the group chat only, so they
+--     ignore these whispers and lose nothing they had: COUNCIL_BUILD stays 0.0.27.
+--   - After the loot master's /reload its addon sends the council and the open offers to the group chat again (every build reads
+--     them). An I for an item a client knows already is no new offer: the countdown follows its seconds left, and a client of 0.0.31
+--     or later sends its answer (R, by whisper) and its council vote (W, by whisper) to the loot master again by itself. The loot master
+--     counts neither twice (the same answer keeps its place). An older build ignores the repeated I, as before.
 
 local _, ns = ...
 

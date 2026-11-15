@@ -7,6 +7,7 @@ local StockTemplates = dofile("tests/support/stock_templates.lua")
 local FakeChat = dofile("tests/support/fake_chat.lua")
 local FakeLoot = dofile("tests/support/fake_loot.lua")
 local FakeTrade = dofile("tests/support/fake_trade.lua")
+local Saved = dofile("tests/support/saved_variables.lua")
 
 local function tocFiles()
   local files = {}
@@ -21,12 +22,17 @@ local function tocField(field)
   return string.match(read_file("IntrepidManager/IntrepidManager.toc"), "## " .. field .. ": *([^\r\n]*)")
 end
 
--- The addon loaded, ADDON_LOADED sent; game.say("window") types /im window.
+-- The addon loaded, ADDON_LOADED sent; game.say("window") types /im window. options.rejoin: the player of an earlier load (its
+-- game.client) in a new game, a /reload; options.clock: the new game's clock.
 local function load(options)
   options = options or {}
   -- (the facts run asks the game for many things on purpose that no window calls, so the list is the full one here)
-  local game = StockTemplates.install(UI.new({ known = UI.full_known() }))
-  if options.chat then options.chat.join(game, "Jorren Ashvale") end
+  local game = StockTemplates.install(UI.new({ known = UI.full_known(), clock = options.clock }))
+  if options.rejoin then
+    game.client = options.chat.rejoin(options.rejoin, game)
+  elseif options.chat then
+    game.client = options.chat.join(game, "Jorren Ashvale")
+  end
   if options.loot then options.loot(game) end
   if options.prepare then options.prepare(game) end
   local ns = {}
@@ -458,6 +464,53 @@ test("on the whole addon Start with an old night asks above the main window: Can
   eq(db.awards.log[1].phase, 2)
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
+end)
+
+test("on the whole addon a /reload in a session brings it back at login: the main window on Loot session, the chat line, the same award", function()
+  local world = FakeChat.new()
+  world.join(UI.new(), "Mirelle Dunmore").class = "MAGE"
+  local function prepare(g)
+    FakeTrade.install(g, { bags = { [0] = { [1] = { id = 101, name = "Crown of the Fallen" }, [2] = { id = 102, name = "Ring of Ash" } } } })
+    g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, Show = function() end, Hide = function() end }
+  end
+  local game = load({ chat = world, prepare = prepare })
+  game.send("PLAYER_LOGIN")
+  game.say("session add " .. FakeTrade.link(101, "Crown of the Fallen") .. " " .. FakeTrade.link(102, "Ring of Ash"))
+  game.say("session start 60 date")
+  game.say("award 1 Mirelle Dunmore")
+  world.advance(5)
+  local firstId = game.env.IntrepidManagerDB.awards.log[1].id
+  -- /reload: the game writes the file and the addon loads again on what it wrote; nothing opens before the login
+  local saved = Saved.roundTrip(game.env.IntrepidManagerDB)
+  local again = load({ chat = world, rejoin = game.client, clock = game.clock, prepare = function(g)
+    prepare(g)
+    g.env.IntrepidManagerDB = saved
+  end })
+  local main = again.named.IntrepidManagerMain
+  eq(main ~= nil and again.visible(main), false)
+  again.send("PLAYER_LOGIN")
+  again.send("PLAYER_ENTERING_WORLD")
+  is_true(string.find(again.output(), "your loot session of 1:30 AM is back: 2 items, 1 awarded, 1 to hand out, ", 1, true) ~= nil)
+  main = again.named.IntrepidManagerMain
+  is_true(again.visible(main))
+  is_true(again.visible(again.named.IntrepidManagerLootSession)) -- (its page: the Loot session tab)
+  is_true(again.visible(again.named.IntrepidManagerOffers)) -- and the loot master's own answer window
+  local texts = table.concat(shownTexts(again, again.named.IntrepidManagerLootSession), "|")
+  is_true(string.find(texts, "Crown of the Fallen", 1, true) ~= nil)
+  is_true(string.find(texts, "Filed under: no raid, only the date (no night is loaded)", 1, true) ~= nil)
+  -- the open offers go to the group again a moment later
+  world.advance(4)
+  is_true(string.find(again.output(), "the open offers went to the group again", 1, true) ~= nil)
+  -- Award again: the award the item had is taken back and a new one made, never a second award
+  again.say("award 1 Jorren Ashvale")
+  local log = again.env.IntrepidManagerDB.awards.log
+  eq(#log, 2)
+  eq(log[1].id, firstId)
+  eq(log[1].status, "removed")
+  eq(log[2].session, log[1].session)
+  eq(string.find(again.output(), "error", 1, true), nil)
+  deep_eq(again.audit(), {})
 end)
 
 test("/im award and /im trade answer on the whole addon: no session yet, and the help names both", function()

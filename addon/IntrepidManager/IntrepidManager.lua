@@ -738,6 +738,10 @@ frame:SetScript("OnEvent", function(_, event, name)
   if event == "PLAYER_LOGIN" then
     local ok, err = pcall(makeMinimapButton)
     if not ok then out("the minimap button could not be made: " .. tostring(err)) end
+    -- A loot session (the loot master's, or a raider's offers) kept across a /reload, a disconnect or a logout comes back
+    -- (game/CouncilSession.lua): the main window opens on Loot session, or the answer and voting windows open, by the session's hooks.
+    local restored, why = pcall(function() getCouncil().restore() end)
+    if not restored then out("the saved loot session could not be brought back: " .. tostring(why)) end
   elseif event == "ADDON_LOADED" and name == ADDON then
     IntrepidManagerDB = IntrepidManagerDB or {}
     IntrepidManagerDB.schema = IntrepidManagerDB.schema or 1

@@ -67,15 +67,28 @@ end
 -- The loot master's session
 ---------------------------------------------------------------------------------------------------------------
 
--- options: now (function), id (short text that tells sessions apart), timer (seconds, default 60).
+-- options: now (function), id (short text that tells sessions apart), timer (seconds, default 60); and for a session that comes back
+-- after a /reload: items (a list that Council.cleanItems made of the saved one) and resume = { state ("running" or "closed"),
+-- startedAt (on the clock of `now`) }.
 -- session.filed is what the session's awards are filed under: set by game/CouncilSession when the session starts, from
 -- game/Exchange's fileUnder (the night loaded, or the date only), and handed back with every award. It is a plain table of strings
 -- and numbers, and nil before the start, in a practice and without an exchange.
+-- The items are plain data (strings, numbers, booleans and tables of them, no functions and no table twice), so session.store(), the
+-- table they are kept in, can sit in the saved variables as it is: game/CouncilSession keeps it there from the start, and every
+-- answer, award and delivery is in the file as soon as the game writes it.
 function Council.newSession(options)
   local now = options.now
   local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building", filed = nil }
-  local items = {}
+  local items = options.items or {}
   local startedAt, deadline
+  if options.resume then
+    self.state = options.resume.state
+    startedAt = options.resume.startedAt
+    deadline = startedAt + self.timer
+  end
+
+  -- The table the items are kept in (see above).
+  function self.store() return items end
 
   -- Queue an item (before the start); meta is { name, quality } for the windows (the name as the link shows it, the quality 0 to 5).
   -- Returns its number, or nil and why.
@@ -188,6 +201,10 @@ function Council.newSession(options)
     if type(who) ~= "string" or who == "" then return false, "No name." end
     local key = ns.Names.key(who)
     local previous = entry.responses[key]
+    if previous and previous.code == code and previous.note == (note or "") then
+      -- the same answer again (a raider's client sends it again when the loot master asks again after a /reload): it keeps its place
+      return true, true, { code = previous.code, note = previous.note }
+    end
     entry.responses[key] = { who = who, key = key, code = code, label = BY_CODE[code].label, note = note or "", at = now() - startedAt }
     if not previous then entry.order[#entry.order + 1] = key end
     return true, previous ~= nil, previous and { code = previous.code, note = previous.note } or nil
@@ -259,6 +276,50 @@ function Council.newSession(options)
   end
 
   return self
+end
+
+local function isText(value, limit)
+  return type(value) == "string" and #value <= limit
+end
+
+local function isNumber(value)
+  return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+-- The saved items of a session (session.store() as the game wrote it) checked and copied into a fresh list fit for newSession's
+-- `items`, or nil and why. Everything is checked, so a broken file never reaches a session: a bad item or a bad answer makes the
+-- whole list nil (the session is dropped), never an error later in a raid.
+function Council.cleanItems(saved)
+  if type(saved) ~= "table" then return nil, "no items" end
+  local count = #saved
+  if count < 1 or count > Council.MAX_ITEMS then return nil, "the number of items" end
+  local items = {}
+  for i = 1, count do
+    local entry = saved[i]
+    if type(entry) ~= "table" or not Council.isItem(entry.item) then return nil, "item " .. i end
+    if entry.name ~= nil and not isText(entry.name, 255) then return nil, "the name of item " .. i end
+    local quality = entry.quality
+    if quality ~= nil and not (isNumber(quality) and quality >= 0 and quality <= 5 and quality % 1 == 0) then
+      return nil, "the quality of item " .. i
+    end
+    local winner = entry.winner
+    if winner ~= nil and not (isText(winner, 121) and ns.Names.key(winner) ~= "") then return nil, "the winner of item " .. i end
+    if entry.given ~= nil and not (entry.given == true and winner) then return nil, "the delivery of item " .. i end
+    local clean = { n = i, item = entry.item, name = entry.name, quality = quality, responses = {}, order = {}, winner = winner,
+      given = entry.given }
+    if type(entry.responses) ~= "table" or type(entry.order) ~= "table" then return nil, "the answers to item " .. i end
+    for _, key in ipairs(entry.order) do
+      local row = entry.responses[key]
+      if type(row) ~= "table" or not isText(row.who, 121) or ns.Names.key(row.who) ~= key or key == "" or not BY_CODE[row.code]
+        or not isText(row.note, 255) or not isNumber(row.at) or clean.responses[key] then
+        return nil, "an answer to item " .. i
+      end
+      clean.responses[key] = { who = row.who, key = key, code = row.code, label = BY_CODE[row.code].label, note = row.note, at = row.at }
+      clean.order[#clean.order + 1] = key
+    end
+    items[i] = clean
+  end
+  return items
 end
 
 ---------------------------------------------------------------------------------------------------------------

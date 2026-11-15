@@ -532,3 +532,35 @@ test("every award of a session follows its choice, also one changed after a new 
   local vm = exchange.exportModel(true)
   eq(exchange.verify(vm.text), vm.count)
 end)
+
+test("a session after a /reload: its id, numbering and current awards come back from what sessionState kept; a bad state changes nothing", function()
+  local exchange, db, clock = engine({ seed = 1 })
+  exchange.beginSession("k1")
+  exchange.awarded("k1", entry(1, 101, "Thing 101"), "Mirelle Dunmore")
+  exchange.awarded("k1", entry(2, 102, "Thing 102"), "Bram Tollet")
+  exchange.unawarded("k1", entry(2, 102, "Thing 102"))
+  local state = exchange.sessionState("k1")
+  local id = db.awards.log[1].session
+  deep_eq(state, { id = id, next = 3, current = { { n = 1, id = id .. "-1" } } })
+  eq(exchange.sessionState("other"), nil)
+  -- another load on the same saved variables (the game wrote them at the /reload)
+  clock.t = clock.t + 60
+  local again = engine({ db = db, seed = 9, start = clock.t })
+  eq(again.restoreSession("k1", nil), false)
+  for _, bad in ipairs({ "x", { id = "not an id!", next = 1, current = {} }, { id = "a-tpt9k0-8vbn", next = 1, current = {} },
+      { id = id, next = 0, current = {} }, { id = id, next = 1.5, current = {} }, { id = id, next = 2 } }) do
+    eq(again.restoreSession("k1", bad), false)
+  end
+  eq(again.sessionState("k1"), nil)
+  -- a state whose numbering is behind the log never reuses a number; a current award that is not in the log, or was removed, is left out
+  is_true(again.restoreSession("k1", { id = id, next = 2, current = { { n = 1, id = id .. "-1" }, { n = 2, id = id .. "-2" },
+    { n = 3, id = id .. "-99" }, "nonsense" } }))
+  deep_eq(again.sessionState("k1"), { id = id, next = 3, current = { { n = 1, id = id .. "-1" } } })
+  local first = db.awards.log[1]
+  local rev = first.rev
+  again.awarded("k1", entry(1, 101, "Thing 101"), "Jorren Ashvale")
+  eq(first.status, "removed")
+  is_true(first.rev > rev)
+  eq(db.awards.log[3].id, id .. "-3")
+  eq(db.awards.log[3].session, id)
+end)

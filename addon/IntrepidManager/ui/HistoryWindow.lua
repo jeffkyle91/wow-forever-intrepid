@@ -23,6 +23,8 @@
 --
 -- The callbacks (each in kit.safe):
 --   export(pick)   Export was pressed; pick = { kind = "night" or "raid", key = its key, label = its label }
+--
+-- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
 
 local _, ns = ...
 
@@ -186,8 +188,8 @@ function HistoryWindow.startsWords(text, words)
   return true
 end
 
-function HistoryWindow.new(kit, callbacks)
-  callbacks = callbacks or {}
+function HistoryWindow.new(kit, callbacks, options)
+  callbacks, options = callbacks or {}, options or {}
   local m, colors = kit.m, kit.colors
   local History = ns.History
   local self = {}
@@ -225,7 +227,7 @@ function HistoryWindow.new(kit, callbacks)
   local searchWidth, raiderWidth, datesWidth = math.floor(190 * scale), math.floor(170 * scale), math.floor(150 * scale)
   local exportWidth = math.floor(110 * scale)
 
-  local window = kit.window({ name = NAME, title = "Loot history", width = width, height = height })
+  local window = kit.window({ name = NAME, title = "Loot history", width = width, height = height, dock = options.dock })
   local body = window.body
 
   -- the heads
@@ -653,6 +655,6 @@ function HistoryWindow.new(kit, callbacks)
   }
 
   self.update({})
-  window.frame:Hide()
+  window.hide()
   return self
 end

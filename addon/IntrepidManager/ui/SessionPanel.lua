@@ -39,6 +39,8 @@
 --   exportAwards()        the Export awards button: open the window with the awards string for the Raid Desk
 --   history()             the History button: open the loot history
 --
+-- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
+--
 -- Above the answers, one line says how the picked item was answered once the session runs, how many of the council voted on it, and
 -- where it drops when that is known. The answers have a VOTES column: the count (hover for who voted) and the loot master's Vote
 -- button while votes are taken; the row with the most votes is tinted gold (on a tie, each of them). The votes are advice: the loot
@@ -131,8 +133,8 @@ function SessionPanel.showVoters(tip, owner, answer, colors)
   tip:Show()
 end
 
-function SessionPanel.new(kit, callbacks)
-  callbacks = callbacks or {}
+function SessionPanel.new(kit, callbacks, options)
+  callbacks, options = callbacks or {}, options or {}
   local m, colors = kit.m, kit.colors
   local self = {}
 
@@ -175,6 +177,7 @@ function SessionPanel.new(kit, callbacks)
 
   local window = kit.window({
     name = NAME, title = "Loot session", width = width, height = height, chrome = "clear", anchor = { point = "TOPLEFT", x = 40, y = -90 },
+    dock = options.dock,
   })
   local body = window.body
 

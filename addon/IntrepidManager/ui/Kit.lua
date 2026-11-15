@@ -11,6 +11,7 @@
 --
 -- Use:  local kit = ns.UI.Kit.new({ density = "compact", chrome = "stock", positions = IntrepidManagerDB.positions })
 --       local window = kit.window({ name = "IntrepidManagerSession", title = "Intrepid Manager - Loot", width = 640, height = 520 })
+--       A window can also be docked in a page of another window (spec.dock, the main window's tabs): see kit.window.
 
 local _, ns = ...
 
@@ -349,14 +350,45 @@ function Kit.new(options)
     return list
   end
 
+  -- A window docked in a page of another window (the main window's tabs): a plain frame in the page, at its top left, as big as the
+  -- body of the window would have been. No chrome, no title, no close button, no dragging, no saved position, and not in Escape's
+  -- list: the window that holds the page has all of that. dock = { page, show, hide, isShown, attach }: show() opens the host on this
+  -- page, isShown() is true only while the host shows this page, hide() closes the host (only asked while it shows this page), and
+  -- attach(frame, width, height), when the host has it, tells it about the frame: the host then shows the frame while its page is
+  -- on screen and hides it otherwise, so the window's OnShow and OnHide run when its page comes and goes.
+  local function dockedWindow(spec, width, height)
+    local dock = spec.dock
+    local window = { chrome = "docked", dock = dock }
+    local frame = CreateFrame("Frame", spec.name, dock.page)
+    frame:SetSize(width - 10, height - 28) -- the stock body: 4 pixels from the left and the bottom, 6 from the right, 24 from the top
+    frame:SetPoint("TOPLEFT", 0, 0)
+    if dock.attach then dock.attach(frame, width - 10, height - 28) end
+    local title = frame:CreateFontString(nil, "OVERLAY", m.title) -- kept for setTitle; the host has the title bar
+    title:SetText(spec.title or "")
+    title:Hide()
+    window.frame, window.body, window.title = frame, frame, title
+    function window.setTitle(text) title:SetText(text) end
+    function window.isShown() return dock.isShown() and frame:IsShown() end
+    function window.show() dock.show() end
+    function window.hide()
+      if dock.isShown() then dock.hide() end
+    end
+    function window.toggle()
+      if window.isShown() then window.hide() else window.show() end
+    end
+    return window
+  end
+
   -- A window. options: name (a global name, needed for Escape), title, width, height (default: the density's),
   -- strata (default "DIALOG"), onClose, anchor ({ point = "TOPLEFT", x = 40, y = -90 }: where it opens until it is dragged; the
   -- center otherwise), chrome (this window's own: "clear" is a translucent dark panel with a thin border, the way
-  -- a loot council's windows look; the kit's chrome otherwise). Returns { frame, body, setTitle, show, hide, toggle, isShown }:
+  -- a loot council's windows look; the kit's chrome otherwise), dock ({ page, show, hide, isShown }: the window is built in that
+  -- page of another window instead, see dockedWindow above). Returns { frame, body, setTitle, show, hide, toggle, isShown }:
   -- `body` is the frame to build in. The stock frame is tried first; the flat one is the fallback (and the choice when the chrome
   -- is "flat").
   function kit.window(spec)
     local width, height = spec.width or m.windowWidth, spec.height or m.windowHeight
+    if spec.dock then return dockedWindow(spec, width, height) end
     local window = {}
     local frame, title, close, body
     local chrome = spec.chrome or options.chrome

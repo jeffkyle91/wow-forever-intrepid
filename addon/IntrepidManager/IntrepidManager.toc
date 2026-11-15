@@ -47,6 +47,7 @@ ui\BagPicker.lua
 ui\SessionPanel.lua
 ui\VotingWindow.lua
 ui\VersionWindow.lua
+ui\MinimapButton.lua
 ui\IconWindow.lua
 ui\Inspect.lua
 ui\Demo.lua

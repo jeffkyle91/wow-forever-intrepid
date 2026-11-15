@@ -93,6 +93,9 @@ read_globals = {
   "UnitClassification",
   "UnitGUID",
   "UpdateAddOnMemoryUsage", -- /im history stats, behind an existence check
+  -- the minimap button (ui/MinimapButton.lua)
+  "Minimap",
+  "GetCursorPosition",
 }
 
 -- Test files define their own helpers (see tests/run.lua).

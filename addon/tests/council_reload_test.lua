@@ -777,6 +777,36 @@ test("a raider away when the loot master ended the session is told the end by wh
   eq(raider.db.council.errorCount, nil)
 end)
 
+test("a raider away while the loot master ended a session and started the next: the next one's offers close the old ones it brought back", function()
+  local scene = group()
+  local master, raider = scene.master, scene.raider
+  start(scene, 120, 101, 102)
+  master.council.command("start 120 date")
+  scene.world.advance(2)
+  reload(scene, raider, { away = 5, during = function()
+    master.council.command("end")
+    master.council.command("new")
+    master.council.command("add " .. link(201, "Thing 201"))
+    master.council.command("start 120 date")
+  end })
+  scene.world.advance(6)
+  -- the newer session's offer reached the raider's addon (by whisper, after its announce): the old session's offers are closed, so its
+  -- saved copy keeps the new session only
+  local saved = raider.db.live and raider.db.live.players and raider.db.live.players["mirelle dunmore"]
+  local sids = {}
+  for sid in pairs(saved and saved.raider and saved.raider.sessions or {}) do sids[#sids + 1] = sid end
+  table.sort(sids)
+  deep_eq(sids, { "ml2" })
+  -- an answer to item 1 goes to the new session's item 1, which the loot master counts
+  raider.council.respond("1 bis")
+  scene.world.advance(1)
+  local codes = {}
+  for _, row in ipairs(master.council.rowsModel(1)) do codes[row.who] = row.code end
+  eq(codes[RAIDER], "b")
+  eq(raider.db.council.errorCount, nil)
+  eq(master.db.council.errorCount, nil)
+end)
+
 test("texts are counted in characters, as the night reader counts them: a raid's or an item's name in accented letters never makes the saved session unreadable", function()
   local scene = group()
   local master, raider = scene.master, scene.raider

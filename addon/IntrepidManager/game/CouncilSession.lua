@@ -376,6 +376,18 @@ function CouncilSession.new(context)
     trace("offer", head.n, head.count)
     if not greeted[head.sid] then
       greeted[head.sid] = true
+      -- A loot master runs one session at a time: the first offer of a new one means its older sessions are over, even when their end
+      -- (X) was missed during this client's /reload. Their offers close here, so none of them takes an answer the loot master would refuse.
+      local senderKey = playerKey(sender)
+      local stale = {}
+      for _, other in ipairs(offers.open()) do
+        if other.sid ~= head.sid and playerKey(other.master) == senderKey then stale[other.sid] = true end
+      end
+      for sid in pairs(stale) do
+        if boards[sid] then boards[sid].ended = true end
+        for _, closed in ipairs(offers.endSession(sid)) do fire("onOfferChanged", closed) end
+        trace("ended-by-newer", nil, nil)
+      end
       trace("hello-sent", nil, nil)
       ensureOutbox().push(Wire.hello(head.sid, version, classToken()), "WHISPER", sender)
       C_Timer.After(head.timer + 1, closeOffers)

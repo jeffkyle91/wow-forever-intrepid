@@ -297,20 +297,20 @@ test("the awards log keeps who voted for whom, and the export leaves it out", fu
   eq(scene.master.exchange.log()[2].votes, nil)
 end)
 
-test("not in a guild, or no rank of that name: only the loot master votes, and /im council says why and sets the rank", function()
+test("not in a guild, or no rank of that name: only the loot master votes, /im council says why, and the rank is no setting", function()
   local scene = trio({ ranks = { [OFFICER] = { "Officer Alt", 2 } } })
   start(scene, 60, 101)
   is_true(said(scene.master, "only you vote: you are not in a guild."))
   eq(scene.officer.council.votingModel().council, false)
   local other = trio({ ranks = { [MASTER] = { "Member", 4 }, [OFFICER] = { "Officer", 1 }, [RAIDER] = { "Veteran", 3 } } })
   other.master.council.councilCommand("")
-  is_true(said(other.master, "only you vote: no guild rank is called Officer Alt."))
+  is_true(said(other.master,
+    "only you vote: no guild rank is called Officer Alt. The council is the guild rank Officer Alt and every rank above it, fixed in the addon."))
+  -- the rank is fixed (the loot owner, 2026-11-15): "/im council rank <name>" changes nothing and says so
   other.master.council.councilCommand("rank officer")
-  is_true(said(other.master, "the council now starts at the rank officer."))
-  is_true(said(other.master, "council (officer and higher): 2 in the group - Jorren Ashvale, Bram Tollet."))
-  eq(other.master.db.settings.councilRank, "officer")
-  other.master.council.councilCommand("rank")
-  is_true(said(other.master, "the council starts at the rank officer."))
+  is_true(said(other.master, "the council is the guild rank Officer Alt and every rank above it, plus the loot master. It is fixed in the addon."))
+  eq(other.master.db.settings and other.master.db.settings.councilRank, nil)
+  is_true(not said(other.master, "council (officer and higher)"))
   -- a rank nobody in the group has is found in the roster
   local roster = trio({ ranks = { [MASTER] = { "Member", 4 }, [OFFICER] = { "Officer", 1 }, [RAIDER] = { "Initiate", 6 } } })
   roster.world.roster = { { name = "Cass Wren", rank = "Officer Alt", index = 2 } }

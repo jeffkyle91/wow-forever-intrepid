@@ -347,7 +347,7 @@ function Demo.new(context)
       local panelModel, panelRows = Sample.master()
       local now = GetServerTime and GetServerTime() or 1796866200
       local log = Sample.historyLog(now)
-      local rank, minimapShown = "Officer Alt", true
+      local minimapShown = true
       local function say(text) out("Demo: " .. text .. " Nothing was sent or saved.") end
       local function historyVm()
         local today = date("*t", now)
@@ -372,12 +372,8 @@ function Demo.new(context)
         importNight = function() showImport(request, true) end,
         exportAwards = openExport,
         drops = function() say("Drop list would open the drops window of /im drops.") end,
-        councilModel = function() return Sample.council(rank) end,
-        settingsModel = function() return { rank = rank, minimapShown = minimapShown, version = "demo" } end,
-        saveRank = function(name)
-          rank = name
-          say("the council would start at the rank " .. name .. ".")
-        end,
+        councilModel = function() return Sample.council() end,
+        settingsModel = function() return { minimapShown = minimapShown, version = "demo" } end,
         minimap = function(shown)
           minimapShown = shown
           say("the minimap button would be " .. (shown and "shown." or "hidden."))

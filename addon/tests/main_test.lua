@@ -147,7 +147,7 @@ test("the help lines have no pipe characters either", function()
     eq((line:gsub("^|cff66ccffIntrepid Manager:|r ", "")):find("|", 1, true), nil)
   end
   is_true(game.output():find("/im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect", 1, true) ~= nil)
-  is_true(game.output():find("Commands: /im or /im show (the main window: Loot session, History, Raid Desk, Group and Settings), /im help (this list), /im version", 1, true) ~= nil)
+  is_true(game.output():find("Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version", 1, true) ~= nil)
 end)
 
 test("/im window hands the words to the demo windows, which are made once, with the saved variables and the chat", function()
@@ -294,5 +294,5 @@ test("/im vote, /im votes and /im council go to the council session; the help li
   game.say("council")
   deep_eq(calls, { { "vote", "2 Mirelle Dunmore" }, { "votes" }, { "council", "rank Officer Alt" }, { "council", "" } })
   game.say("help")
-  is_true(game.output():find("/im vote <item> <name>, /im votes, /im council [rank <name>]", 1, true) ~= nil)
+  is_true(game.output():find("/im vote <item> <name>, /im votes, /im council,", 1, true) ~= nil)
 end)

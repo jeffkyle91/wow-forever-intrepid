@@ -592,12 +592,12 @@ function CouncilSession.new(context)
   -- The council: the guild rank chosen and every rank above it, among the group
   ---------------------------------------------------------------------------------------------------------------
 
-  -- The guild rank the council starts at (/im council rank <name>), kept in the saved variables.
+  -- The guild rank the council starts at: fixed in the addon (the loot owner, 2026-11-15), never a setting, so nobody can widen the
+  -- council of their own sessions by typing a lower rank. A rank saved by builds 0.0.26 to 0.0.29 is ignored and cleared at load.
   local function councilRank()
-    local rank = db.settings and db.settings.councilRank
-    if type(rank) == "string" and rank ~= "" then return rank end
     return Votes.DEFAULT_RANK
   end
+  if type(db.settings) == "table" then db.settings.councilRank = nil end
 
   -- What the game tells of our guild: its name, the ranks known (as { name, index }: the guild's own list of rank names, then the
   -- ranks of the roster and of the group) and the rank index of each name known (key -> index). Nil when the player is not in a guild.
@@ -659,21 +659,17 @@ function CouncilSession.new(context)
   -- it, why.
   local function councilLine(names, rank, why)
     if why then
-      return "only you vote: " .. why .. ". /im council rank <name> sets the rank the council starts at (now " .. rank .. ")."
+      return "only you vote: " .. why .. ". The council is the guild rank " .. rank .. " and every rank above it, fixed in the addon."
     end
     return "council (" .. rank .. " and higher): " .. #names .. " in the group - " .. table.concat(names, ", ") .. "."
   end
 
-  -- /im council [rank <name>]: who is on the council in this group, or the rank it starts at.
+  -- /im council: who is on the council in this group. "/im council rank ..." only says that the rank is fixed.
   function self.councilCommand(argument)
     local text = string.match(argument or "", "^%s*(.-)%s*$")
-    local word, rest = string.match(text, "^(%S*)%s*(.-)$")
+    local word = string.match(text, "^(%S*)")
     if string.lower(word or "") == "rank" then
-      local wanted = string.sub(string.gsub(rest, "[|%c]", ""), 1, 40)
-      if wanted == "" then return say("the council starts at the rank " .. councilRank() .. ". /im council rank <name> changes it.") end
-      db.settings = db.settings or {}
-      db.settings.councilRank = wanted
-      say("the council now starts at the rank " .. wanted .. ".")
+      say("the council is the guild rank " .. councilRank() .. " and every rank above it, plus the loot master. It is fixed in the addon.")
     end
     askRoster()
     say(councilLine(guildCouncil()))

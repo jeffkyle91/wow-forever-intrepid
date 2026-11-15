@@ -61,7 +61,7 @@ return function(story)
   story.snap("Group: the addon versions in the group, and who is on the council")
 
   game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
-  story.snap("Settings: the council rank, the minimap button, the key, the version")
+  story.snap("Settings: the minimap button, the key, the version (the council rank is fixed in the addon)")
 
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
   game.fire(main.parts.answer, "OnClick", "LeftButton")

@@ -25,8 +25,7 @@
 --                     drops = { zones, recent } (zones in the drop log, and of them those seen in the last 7 days) }
 --   importNight(), exportAwards(), drops()   the three buttons of the Raid Desk tab
 --   councilModel()    the council beside the version list: { rank, names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil }
---   settingsModel()   the Settings tab: { rank, minimapShown, version }
---   saveRank(name)    Save of the council rank (the same as /im council rank <name>)
+--   settingsModel()   the Settings tab: { minimapShown, version } (the council rank is fixed in the addon: the Group tab shows it)
 --   minimap(shown)    the box "Show the minimap button" was ticked or cleared
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
 --   voting()          "Voting window": the same
@@ -51,7 +50,7 @@ MainWindow.TABS = {
   { id = "history", title = "History", note = "For the loot master: every award made as loot master on this account." },
   { id = "desk", title = "Raid Desk", note = "For the loot master: the night from the Raid Desk, and the awards and drops that go back to it." },
   { id = "group", title = "Group", note = "For everyone: the addon version of each member of your group, and who is on the council." },
-  { id = "settings", title = "Settings", note = "For everyone. The council rank matters only to the loot master." },
+  { id = "settings", title = "Settings", note = "For everyone: the minimap button, a key for this window, and the version." },
 }
 
 local KEY_LINE = "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section)."
@@ -282,7 +281,7 @@ function MainWindow.new(kit, callbacks, options)
     local list = kit.scrollList(page, width, visible * rowHeight)
     list.frame:SetPoint("TOPLEFT", x, -listTop)
     local why = line(page, "", x, footTop, width, "warn")
-    local hint = line(page, "Set the rank in Settings. The loot master always votes, at any rank.", x, footTop + header + gap, width,
+    local hint = line(page, "The rank is fixed in the addon. The loot master always votes, at any rank.", x, footTop + header + gap, width,
       "muted")
     local rows = {}
     local nameWidth = width - m.bar - 2 - gap * 2
@@ -313,25 +312,10 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
-  -- Settings: the council rank (Save is /im council rank <name>), the minimap button, the key, the version and the typed commands.
+  -- Settings: the minimap button, the key, the version and the typed commands. (The council rank is not a setting: it is fixed in the
+  -- addon, and the Group tab shows it.)
   local function buildSettings(page, width)
-    local boxWidth, saveWidth = 180, 70
-    local savedWidth = width - boxWidth - saveWidth - gap * 5
     local y = pad
-    line(page, "COUNCIL RANK", pad, y, width, "gold")
-    y = y + header + 2
-    local rankNow = line(page, "", pad, y, width)
-    y = y + header + gap
-    local rankBox = kit.input(page, { width = boxWidth, maxLetters = 40 })
-    rankBox:SetPoint("TOPLEFT", pad + 4, -y) -- (the box's art reaches a few pixels to the left of it)
-    local saveButton = kit.button(page, "Save", { width = saveWidth, primary = true })
-    saveButton:SetPoint("LEFT", rankBox, "RIGHT", gap * 2, 0)
-    local saved = kit.label(page, "", { width = savedWidth, color = colors.muted })
-    saved:SetPoint("LEFT", saveButton, "RIGHT", gap * 2, 0)
-    y = y + math.max(m.input, m.button) + gap
-    line(page, "The council is this guild rank and every rank above it; the loot master always votes. Save does /im council rank.",
-      pad, y, width, "muted")
-    y = y + header + gap * 4
     line(page, "MINIMAP BUTTON", pad, y, width, "gold")
     y = y + header + 2
     local minimapBox = kit.check(page, "Show the minimap button")
@@ -349,33 +333,13 @@ function MainWindow.new(kit, callbacks, options)
     local versionLine = line(page, "", pad, y, width)
     y = y + header + 2
     local helpLine = line(page, HELP_LINE, pad, y, width, "muted")
-    parts.settings = { rankNow = rankNow, rankBox = rankBox, save = saveButton, saved = saved, minimap = minimapBox, key = keyLine,
-      version = versionLine, help = helpLine }
+    parts.settings = { minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine }
 
-    local function paint()
+    painters.settings = function()
       local model = ask("settingsModel") or {}
-      rankNow:SetText(kit.fit("The council starts at the guild rank " .. tostring(model.rank or "?") .. ".", width))
-      if not rankBox:HasFocus() then rankBox:SetText(model.rank or "") end
       minimapBox:SetChecked(model.minimapShown ~= false)
       versionLine:SetText(kit.fit("Intrepid Manager " .. tostring(model.version or "?") .. ".", width))
     end
-    painters.settings = function()
-      saved:SetText("")
-      paint()
-    end
-    saveButton:SetScript("OnClick", kit.safe(function()
-      local wanted = string.match(rankBox:GetText() or "", "^%s*(.-)%s*$")
-      rankBox:ClearFocus()
-      if wanted == "" then
-        saved:SetText(kit.fit("Type the name of a guild rank first.", savedWidth))
-        saved:SetTextColor(colors.warn[1], colors.warn[2], colors.warn[3])
-        return
-      end
-      ask("saveRank", wanted)
-      paint()
-      saved:SetText(kit.fit("Saved. The chat says who in your group is on the council now.", savedWidth))
-      saved:SetTextColor(colors.good[1], colors.good[2], colors.good[3])
-    end))
     minimapBox:SetScript("OnClick", kit.safe(function()
       ask("minimap", minimapBox:GetChecked() == true)
     end))

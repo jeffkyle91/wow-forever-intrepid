@@ -45,7 +45,7 @@ local function setup(options)
       record("settingsModel")
       return models.settings or { rank = scene.rank or "Officer Alt", minimapShown = not scene.minimapHidden, version = "0.0.29" }
     end,
-    saveRank = function(name)
+    saveRank = function(name) -- (no longer called: the rank is fixed in the addon)
       record("saveRank", name)
       scene.rank = name
     end,
@@ -387,28 +387,20 @@ test("Group: the version list docked on the left, the council beside it (the ran
   eq(text(alone, alone.parts.council.namesHead), "AT THAT RANK IN YOUR GROUP (1)")
 end)
 
-test("Settings: the council rank with Save, the minimap box, the key, the version and the typed commands", function()
+test("Settings: the minimap box, the key, the version and the typed commands; the council rank is no setting", function()
   local scene = setup()
   scene.main.open("settings")
   local settings = scene.parts.settings
-  eq(text(scene, settings.rankNow), "The council starts at the guild rank Officer Alt.")
-  eq(text(scene, settings.rankBox), "Officer Alt")
+  eq(settings.rankBox, nil) -- the rank is fixed in the addon (the loot owner, 2026-11-15): no box, no Save
+  eq(settings.save, nil)
+  for _, frame in ipairs(scene.game.frames) do
+    if visible(scene, frame) then is_true(scene.game.state(frame).kind ~= "EditBox") end
+  end
   eq(scene.game.state(settings.minimap).checked, true)
   eq(text(scene, settings.minimap.label), "Show the minimap button")
   eq(text(scene, settings.key), "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section).")
   eq(text(scene, settings.version), "Intrepid Manager 0.0.29.")
   eq(text(scene, settings.help), "/im help lists every typed command, the test tools included (they have no tab).") -- whole, not cut
-  -- Save: the words of the box, trimmed
-  scene.game.state(settings.rankBox).text = "  Officer  "
-  press(scene, settings.save)
-  deep_eq(scene.calls[#scene.calls - 1], { "saveRank", "Officer" })
-  eq(text(scene, settings.rankNow), "The council starts at the guild rank Officer.")
-  is_true(string.find(text(scene, settings.saved), "Saved.", 1, true) == 1)
-  -- an empty box saves nothing and says so
-  scene.game.state(settings.rankBox).text = "   "
-  press(scene, settings.save)
-  eq(called(scene, "saveRank"), 1)
-  eq(text(scene, settings.saved), "Type the name of a guild rank first.")
   -- the minimap box
   settings.minimap:SetChecked(false)
   press(scene, settings.minimap)
@@ -421,10 +413,8 @@ test("Settings: the council rank with Save, the minimap box, the key, the versio
   press(scene, tab(scene, 1).button)
   press(scene, tab(scene, 5).button)
   eq(scene.game.state(settings.minimap).checked, false)
-  eq(text(scene, settings.saved), "")
   deep_eq(scene.errors, {})
 end)
-
 test("every tab holds together, compact and roomy: inside the window, no control over another, every text fits its box", function()
   for _, density in ipairs({ "compact", "roomy" }) do
     local scene = setup({ density = density, answers = "Nothing is on offer right now. Your answer window opens by itself when the loot master starts a session." })

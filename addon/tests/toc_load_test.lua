@@ -533,7 +533,7 @@ test("/im help prints the list of commands, with show and help in it", function(
   local game = loadWithMain()
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im or /im show (the main window: Loot session, History, Raid Desk, Group and Settings), /im help (this list)", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
   is_true(string.find(text, "/im selftest [label]", 1, true) ~= nil)
   is_true(string.find(text, "/im history [words or stats]", 1, true) ~= nil)
   eq(game.named.IntrepidManagerMain, nil) -- nothing was opened
@@ -623,7 +623,7 @@ test("Answer window and Voting window say plainly that nothing is on offer and n
   eq(string.find(game.output(), "error", 1, true), nil)
 end)
 
-test("Settings on the whole addon: Save sets the council rank as /im council rank does; the box hides the minimap button", function()
+test("Settings on the whole addon: no council rank to type; the box hides the minimap button", function()
   local game = loadWithMain({ minimap = true })
   game.send("PLAYER_LOGIN")
   local button = game.named.IntrepidManagerMinimapButton
@@ -631,15 +631,10 @@ test("Settings on the whole addon: Save sets the council rank as /im council ran
   is_true(game.visible(button))
   game.say("")
   game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
-  local box
   for _, widget in ipairs(game.frames) do
-    if game.state(widget).kind == "EditBox" and game.visible(widget) then box = widget end
+    is_true(not (game.state(widget).kind == "EditBox" and game.visible(widget))) -- no rank box: the rank is fixed in the addon
   end
-  eq(game.state(box).text, "Officer Alt")
-  game.state(box).text = "Raider"
-  game.fire(buttonWith(game, "Save"), "OnClick", "LeftButton")
-  eq(game.env.IntrepidManagerDB.settings.councilRank, "Raider")
-  is_true(string.find(game.output(), "the council now starts at the rank Raider.", 1, true) ~= nil)
+  eq(buttonWith(game, "Save"), nil)
   local check
   for _, widget in ipairs(game.frames) do
     if game.state(widget).kind == "CheckButton" and game.visible(widget) then check = widget end
@@ -756,4 +751,30 @@ test("a minimap button the game refuses halfway is hidden, the chat says why, an
   is_true(string.find(game.output(), "the minimap button could not be made: SetHighlightTexture is not there", 1, true) ~= nil)
   game.say("")
   is_true(game.visible(game.named.IntrepidManagerMain))
+end)
+
+test("/im opens and closes the main window, like the minimap button and the key; /im show only opens it", function()
+  local game = loadWithMain()
+  local main
+  game.say("")
+  main = game.named.IntrepidManagerMain
+  is_true(game.visible(main))
+  game.say("")
+  eq(game.visible(main), false)
+  game.say("show")
+  is_true(game.visible(main))
+  game.say("show")
+  is_true(game.visible(main))
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("a council rank saved by builds 0.0.26 to 0.0.29 is ignored and cleared: the council is Officer Alt and higher", function()
+  local game = loadWithMain({ prepare = function(g) g.env.IntrepidManagerDB = { settings = { councilRank = "Initiate" } } end })
+  game.say("council")
+  eq(game.env.IntrepidManagerDB.settings.councilRank, nil)
+  is_true(string.find(game.output(), "Officer Alt", 1, true) ~= nil)
+  is_true(string.find(game.output(), "Initiate", 1, true) == nil)
+  game.say("council rank Initiate")
+  eq(game.env.IntrepidManagerDB.settings.councilRank, nil)
+  is_true(string.find(game.output(), "It is fixed in the addon.", 1, true) ~= nil)
 end)

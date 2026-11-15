@@ -247,9 +247,8 @@ local function getCouncilWindows()
     drops = function() runDrops("") end,
     councilModel = session.councilModel,
     settingsModel = function()
-      return { rank = session.councilRank(), minimapShown = not settings.minimapHidden, version = addonVersion() }
+      return { minimapShown = not settings.minimapHidden, version = addonVersion() }
     end,
-    saveRank = function(name) session.councilCommand("rank " .. name) end,
     minimap = function(shown) setMinimapShown(shown) end,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
     answers = function()
@@ -608,7 +607,7 @@ end
 -- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
 -- is also in the main window.
 local function helpText()
-  return "version " .. addonVersion() .. ". Commands: /im or /im show (the main window: Loot session, History, Raid Desk, Group and Settings), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results or end], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council [rank <name>], /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results or end], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -654,7 +653,9 @@ end
 local function handle(input)
   local command, argument = string.match(input or "", "^%s*(%S*)%s*(.-)%s*$")
   command = string.lower(command or "")
-  if command == "" or command == "show" then
+  if command == "" then
+    getCouncilWindows().main.toggle() -- the same as the minimap button and the key (the loot owner, 2026-11-15)
+  elseif command == "show" then
     getCouncilWindows().main.open()
   elseif command == "help" then
     out(helpText())

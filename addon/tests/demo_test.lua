@@ -449,10 +449,7 @@ test("/im window main shows the main window on invented data, its windows docked
   -- every tab, then the buttons that only talk
   for i = 2, 5 do press(scene, main.parts.tabs[i].button) end
   eq(main.current(), "settings")
-  scene.game.state(main.parts.settings.rankBox).text = "Officer"
-  press(scene, main.parts.settings.save)
-  is_true(said(scene, "Demo: the council would start at the rank Officer. Nothing was sent or saved."))
-  eq(text(scene, main.parts.settings.rankNow), "The council starts at the guild rank Officer.")
+  eq(main.parts.settings.rankBox, nil) -- the council rank is fixed in the addon: no box, no Save
   press(scene, main.parts.answer)
   eq(text(scene, main.parts.topLine), "Demo: nothing is on offer. In a session your answer window opens by itself.")
   press(scene, main.parts.voting)

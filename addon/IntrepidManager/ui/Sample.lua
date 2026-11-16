@@ -202,7 +202,7 @@ function Sample.master()
       { who = "Orrin Vale", class = "PALADIN", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
       { who = "Zorn Quillby", class = "HUNTER", code = "o", label = "Off-spec", note = "for my tank set", votes = 0, voters = {}, canVote = true },
       { who = "Bram Marrow", class = "MAGE", code = "p", label = "Pass", note = "", votes = 0, voters = {} },
-      { who = "(you)", class = "PRIEST", label = "Waiting", note = "", missing = true },
+      { who = "(you)", display = "Jorren Ashvale (you)", class = "PRIEST", label = "Waiting", note = "", missing = true },
     },
     [2] = {
       { who = "Lysa Thorne", class = "ROGUE", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
@@ -221,7 +221,7 @@ end
 function Sample.filingQuestion()
   return {
     title = "File this session under", warnings = { "The night loaded was copied 3 days ago." },
-    lines = { "Every award of this session follows your choice." },
+    lines = {},
     choices = {
       { id = "night", before = "File under ", name = "Molten Test Core", after = ", Sun, Dec 6" },
       { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },

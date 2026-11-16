@@ -33,11 +33,11 @@ return function(story)
   end
 
   panel({ state = "running", timer = 60, remaining = 43, practice = true, answers = 1, expected = 3, responders = 1, group = 0, items = ITEMS,
-    filed = nil }, { [1] = { { who = "(you)", code = "b", label = "Best in slot", note = "lol" } } })
+    filed = nil }, { [1] = { { who = "(you)", display = "Jorren Ashvale (you)", code = "b", label = "Best in slot", note = "lol" } } })
   story.snap("A practice, running: the loot master answered item 1 and the counter says 1/3 responses logged; no filed line")
 
   local window = panel({ state = "closed", timer = 60, practice = true, answers = 1, expected = 3, responders = 1, group = 0, items = ITEMS,
-    filed = nil }, { [2] = { { who = "(you)", label = "No response", note = "", missing = true } } })
+    filed = nil }, { [2] = { { who = "(you)", display = "Jorren Ashvale (you)", label = "No response", note = "", missing = true } } })
   window.parts.leftRows[2].frame:GetScript("OnClick")(window.parts.leftRows[2].frame)
   story.snap("After the session: an item nobody answered says No response instead of staying blank")
 

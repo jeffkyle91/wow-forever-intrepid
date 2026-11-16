@@ -319,7 +319,7 @@ test("the loot master answers for themselves in the same table, without sending 
   is_true(said(master, "item 1: Best in slot"))
   eq(master.council.session().counts(1).b, 1)
   master.council.command("results")
-  is_true(said(master, "  Best in slot: (you)"))
+  is_true(said(master, "  Best in slot: Jorren Ashvale (you)")) -- the name, and that it is this player (the loot owner, 2026-11-16)
   master.council.respond("1 up")
   eq(master.council.session().counts(1).u, 1)
   eq(master.council.session().counts(1).total, 1)

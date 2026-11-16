@@ -31,6 +31,16 @@ ns.UI = ns.UI or {}
 ns.UI.VotingWindow = VotingWindow
 
 local NAME = "IntrepidManagerVoting"
+-- A raider's name for a cell `width` wide: the player's own ("Jorren Ashvale (you)") is cut in the name, never in "(you)".
+local YOU = " (you)"
+local function fitName(kit, shown, width)
+  shown = tostring(shown or "")
+  if #shown > #YOU and string.sub(shown, -#YOU) == YOU then
+    return kit.fitAround("", string.sub(shown, 1, -#YOU - 1), YOU, width)
+  end
+  return kit.fit(shown, width)
+end
+
 local VISIBLE = 12
 local CLAIM_SHADES = { b = "gold", u = "good", o = "warn", p = "muted" }
 
@@ -44,6 +54,13 @@ function VotingWindow.statusText(model, item)
     return voted .. " out of " .. size .. " have voted - " .. string.format("%.0f", model.remaining or 0) .. " s left"
   end
   return "Voting is over - " .. voted .. " out of " .. size .. " voted"
+end
+
+-- The pill at the top right: "progress" while the answer timer runs, "complete" once voting is over, nothing before a session.
+function VotingWindow.pillState(model)
+  if model.state == "running" then return "progress" end
+  if model.state == "over" then return "complete" end
+  return nil
 end
 
 -- The count at the right of an item in the list: "won" once awarded, else how many of the council voted ("1/3").
@@ -64,7 +81,7 @@ function VotingWindow.new(kit, callbacks)
 
   -- the numbers everything else is placed by
   local pad, gap, header = m.pad, m.gap, m.header
-  local width = 680
+  local width = 760
   local inner = width - 10 - pad * 2
   local leftWidth = 220
   local rightX = pad + leftWidth + gap * 2
@@ -84,7 +101,7 @@ function VotingWindow.new(kit, callbacks)
   local height = listTop + listHeight + gap + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
-  local whoWidth, claimWidth = 124, 80
+  local whoWidth, claimWidth = 170, 80
   local votesWidth, voteWidth = 28, 50
   local noteWidth = rightRowWidth - whoWidth - claimWidth - votesWidth - voteWidth - gap * 6
   local votesX = gap + whoWidth + gap + claimWidth + gap + noteWidth + gap
@@ -96,10 +113,15 @@ function VotingWindow.new(kit, callbacks)
 
   local itemsHead = kit.label(body, "ITEMS", { font = "gold", width = leftWidth })
   itemsHead:SetPoint("TOPLEFT", pad, -pad - 2)
+  -- the items and the votes each in a framed box, and the state of the session in a pill at the top right (the loot owner, 2026-11-16)
+  local leftWell = kit.well(body, pad, listTop, leftWidth, listHeight)
+  local rightWell = kit.well(body, rightX, headsTop - 4, rightWidth, listTop + listHeight - headsTop + 4)
+  local pill = kit.pill(body)
+  pill.frame:SetPoint("TOPRIGHT", -pad, -pad + 2)
   local leftList = kit.scrollList(body, leftWidth, listHeight)
   leftList.frame:SetPoint("TOPLEFT", pad, -listTop)
 
-  local votesHead = kit.label(body, "VOTES", { font = "gold", width = rightWidth })
+  local votesHead = kit.label(body, "VOTES", { font = "gold", width = rightWidth - pill.width - gap * 2 })
   votesHead:SetPoint("TOPLEFT", rightX, -pad - 2)
   local status = kit.label(body, "", { width = rightWidth })
   status:SetPoint("TOPLEFT", rightX, -statusTop)
@@ -232,7 +254,8 @@ function VotingWindow.new(kit, callbacks)
   function self.paintRight()
     local data = pickedItem()
     local rows = data and call("rows", data.n) or {}
-    votesHead:SetText(data and ("VOTES - " .. kit.fit(data.name or "?", rightWidth - 60)) or "VOTES")
+    votesHead:SetText(data and ("VOTES - " .. kit.fit(data.name or "?", rightWidth - pill.width - gap * 2 - 60)) or "VOTES")
+    pill.set(VotingWindow.pillState(current))
     status:SetText(kit.fit(VotingWindow.statusText(current, data), rightWidth))
     local shade = (data and data.winner) and colors.good or (current.state == "running" and colors.text or colors.muted)
     status:SetTextColor(shade[1], shade[2], shade[3])
@@ -244,7 +267,7 @@ function VotingWindow.new(kit, callbacks)
       row.winnerBg:SetShown(answer.winner or false)
       row.leaderBg:SetShown((answer.leader and not answer.winner) or false)
       local color = ns.UI.Kit.classColor(answer.class)
-      row.who:SetText(kit.fit(answer.who, whoWidth - classSize - gap))
+      row.who:SetText(fitName(kit, answer.display or answer.who, whoWidth - classSize - gap))
       row.who:SetTextColor(color[1], color[2], color[3])
       local file = ns.UI.Kit.classIconFile(answer.class)
       if file then row.classIcon:SetTexture(file) end
@@ -297,7 +320,8 @@ function VotingWindow.new(kit, callbacks)
   self.frame = window.frame
   self.parts = {
     window = window, itemsHead = itemsHead, votesHead = votesHead, status = status, empty = empty, headVotes = headVotes,
-    leftList = leftList, rightList = rightList, leftRows = leftRows, rightRows = rightRows,
+    leftList = leftList, rightList = rightList, leftRows = leftRows, rightRows = rightRows, pill = pill, leftWell = leftWell,
+    rightWell = rightWell,
   }
   self.metrics = { width = width, height = height, rowHeight = rowHeight, visible = VISIBLE }
   return self

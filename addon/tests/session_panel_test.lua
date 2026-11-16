@@ -693,3 +693,90 @@ test("the window with the longest filed lines still holds together, in every sta
     end
   end
 end)
+
+-- The pill's words and its color name.
+local function pillShows(scene)
+  local pill = scene.parts.pill
+  if not shown(scene, pill.frame) then return nil end
+  return text(scene, pill.label), state(scene, pill.label).textColor
+end
+
+local function color(scene, name)
+  local c = scene.kit.colors[name]
+  return { c[1], c[2], c[3] }
+end
+
+test("the state of the session in a pill left of the status line: gray before the start, orange while it runs, green once it is over", function()
+  local scene = setup()
+  scene.panel.show()
+  eq(pillShows(scene), nil) -- nothing queued: no pill, the line starts at the left
+  eq(state(scene, scene.parts.status).points[1].x, scene.kit.m.pad)
+  local steps = {
+    { model("building", 2), "NOT STARTED", "muted" },
+    { model("running", 2), "IN PROGRESS", "warn" },
+    { model("closed", 2), "COMPLETE", "good" },
+  }
+  for _, step in ipairs(steps) do
+    scene.model = step[1]
+    scene.panel.update(scene.model)
+    local words, shade = pillShows(scene)
+    eq(words, step[2])
+    deep_eq(shade, color(scene, step[3]))
+    -- the status line moves right of the pill, in the plain text color once the session has started
+    eq(state(scene, scene.parts.status).points[1].x, scene.kit.m.pad + scene.parts.pill.width + scene.kit.m.gap * 2)
+  end
+  deep_eq(state(scene, scene.parts.status).textColor, color(scene, "text"))
+  local SessionPanel = scene.ns.UI.SessionPanel
+  deep_eq({ SessionPanel.pillState(model("none", 0)), SessionPanel.pillState(model("building", 1)),
+    SessionPanel.pillState(model("running", 1)), SessionPanel.pillState(model("closed", 1)) }, { nil, "ready", "progress", "complete" })
+  -- a warning still takes the line, in red, beside the pill
+  scene.model = model("closed", 2, { notice = "2 awarded items are not given yet." })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.status), "2 awarded items are not given yet.")
+  deep_eq(state(scene, scene.parts.status).textColor, color(scene, "bad"))
+  deep_eq(scene.errors, {})
+end)
+
+test("the items and the answers each sit in a framed box, so an empty list is never one black area", function()
+  local scene = setup()
+  scene.panel.show()
+  for _, well in ipairs({ scene.parts.leftWell, scene.parts.rightWell }) do
+    eq(#well.edges, 4)
+    is_true(shown(scene, well.ground))
+    deep_eq(state(scene, well.ground).color, scene.kit.colors.side)
+  end
+  -- the left box holds the item list; the right one the column heads and the answers
+  local left = state(scene, scene.parts.leftWell.ground)
+  eq(left.width, state(scene, scene.parts.leftList.frame).width)
+  is_true(state(scene, scene.parts.rightWell.ground).points[1].x > left.points[1].x + left.width)
+  deep_eq(scene.errors, {})
+end)
+
+test("the loot master's own row shows the name and (you); Award still names the row the session knows", function()
+  local own = answer("(you)", "b", "Best in slot")
+  own.display = "Jorren Ashvale (you)"
+  local other = answer("Mirelle Dunmore", "u", "Upgrade")
+  other.display = "Mirelle Dunmore"
+  local scene = setup({ model = model("running", 1), answers = { [1] = { own, other } } })
+  scene.panel.show()
+  local rows = scene.parts.rightRows
+  eq(text(scene, rows[1].who), "Jorren Ashvale (you)")
+  eq(text(scene, rows[2].who), "Mirelle Dunmore")
+  press(scene, rows[1].award)
+  deep_eq(scene.calls[#scene.calls], { "award", 1, "(you)" })
+  -- a row without the shown name (an older model) shows who it is
+  local plain = setup({ model = model("running", 1), answers = { [1] = { answer("Bram Tollet", "o", "Off-spec") } } })
+  plain.panel.show()
+  eq(text(plain, plain.parts.rightRows[1].who), "Bram Tollet")
+end)
+
+test("a long name keeps (you) whole: the name is cut, never the mark", function()
+  local own = answer("(you)", "b", "Best in slot")
+  own.display = "Ysoldenraine Thistlewhisper-Longrealmname (you)"
+  local scene = setup({ model = model("running", 1), answers = { [1] = { own } } })
+  scene.panel.show()
+  local words = text(scene, scene.parts.rightRows[1].who)
+  eq(string.sub(words, -6), " (you)")
+  is_true(string.find(words, "...", 1, true) ~= nil)
+  deep_eq(Intact.problems(scene.game, scene.panel.frame), {})
+end)

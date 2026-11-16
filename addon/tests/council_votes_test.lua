@@ -543,3 +543,25 @@ test("the Group tab's council lists who has the rank: a raider below it is not l
   deep_eq(scene.officer.council.councilModel().names, { OFFICER })
   deep_eq(scene.master.council.councilModel().names, { OFFICER })
 end)
+
+test("the player's own row is shown with the name and (you), in the loot master's table, the voting windows and the results", function()
+  local scene = trio()
+  start(scene, 60, 101)
+  scene.master.council.respond("1 os")
+  scene.raider.council.respond("1 up")
+  scene.world.advance(1)
+  local shownBy = {}
+  for _, row in ipairs(scene.master.council.rowsModel(1)) do shownBy[row.who] = row.display end
+  eq(shownBy["(you)"], MASTER .. " (you)") -- the session still knows the row as (you)
+  eq(shownBy[RAIDER], RAIDER)
+  local function displays(mine)
+    local list = {}
+    for _, row in ipairs(mine.council.votingRows(1)) do list[row.who] = row.display end
+    return list
+  end
+  eq(displays(scene.raider)[RAIDER], RAIDER .. " (you)")
+  eq(displays(scene.raider)[MASTER], MASTER)
+  eq(displays(scene.officer)[RAIDER], RAIDER)
+  scene.master.council.command("results")
+  is_true(said(scene.master, "  Off-spec: " .. MASTER .. " (you)"))
+end)

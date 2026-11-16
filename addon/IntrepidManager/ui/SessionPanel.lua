@@ -65,6 +65,16 @@ ns.UI.SessionPanel = SessionPanel
 local NAME = "IntrepidManagerLootSession"
 local VISIBLE = 12
 local CLAIM_SHADES = { b = "gold", u = "good", o = "warn", p = "muted" }
+-- A raider's name for a cell `width` wide: the player's own ("Jorren Ashvale (you)") is cut in the name, never in "(you)".
+local YOU = " (you)"
+local function fitName(kit, shown, width)
+  shown = tostring(shown or "")
+  if #shown > #YOU and string.sub(shown, -#YOU) == YOU then
+    return kit.fitAround("", string.sub(shown, 1, -#YOU - 1), YOU, width)
+  end
+  return kit.fit(shown, width)
+end
+
 -- The "Decided by" boxes: the value, the words, and the width of the words.
 SessionPanel.DECISIONS = { { "council", "Council", 50 }, { "roll", "Roll", 30 }, { "other", "Other", 38 } }
 
@@ -96,6 +106,15 @@ function SessionPanel.statusText(model)
   end
   if items == 0 then return "Nothing queued yet." end
   return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds."
+end
+
+-- The pill left of the status line: "progress" while the session runs (orange), "complete" once it is over (green), "ready" when
+-- items are queued and it has not started (gray), nothing with an empty queue.
+function SessionPanel.pillState(model)
+  if model.state == "running" then return "progress" end
+  if model.state == "closed" then return "complete" end
+  if #(model.items or {}) > 0 then return "ready" end
+  return nil
 end
 
 -- The line that says what the session's awards are filed under, whole: "Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours
@@ -143,7 +162,7 @@ function SessionPanel.showVoters(tip, owner, answer, colors)
   tip:SetOwner(owner, "ANCHOR_RIGHT")
   local voters = answer.voters or {}
   local gold, text = colors.gold, colors.text
-  tip:SetText(#voters == 0 and "No votes yet" or ("Votes for " .. tostring(answer.who) .. ": " .. #voters), gold[1], gold[2], gold[3])
+  tip:SetText(#voters == 0 and "No votes yet" or ("Votes for " .. tostring(answer.display or answer.who) .. ": " .. #voters), gold[1], gold[2], gold[3])
   for _, voter in ipairs(voters) do tip:AddLine(voter, text[1], text[2], text[3]) end
   tip:Show()
 end
@@ -160,7 +179,7 @@ function SessionPanel.new(kit, callbacks, options)
 
   -- the numbers everything else is placed by
   local pad, gap, header = m.pad, m.gap, m.header
-  local width = 780
+  local width = 870
   local inner = width - 10 - pad * 2
   local leftWidth = 250
   local rightX = pad + leftWidth + gap * 2
@@ -179,14 +198,14 @@ function SessionPanel.new(kit, callbacks, options)
   local tableTop = headsTop + header
   local tableHeight = listHeight - (tableTop - listTop)
   local rowHeight = m.row
-  local statusTop = listTop + listHeight + gap
-  local filedTop = statusTop + header
+  local statusTop = listTop + listHeight + gap * 2
+  local filedTop = statusTop + header + 6 -- (clear of the pill, which is a little taller than the line)
   local decidedTop = filedTop + header + gap
   local barTop = decidedTop + m.check + gap * 2
   local height = barTop + m.button + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
-  local whoWidth, claimWidth = 130, 84
+  local whoWidth, claimWidth = 170, 84
   local actionWidth, undoWidth = 52, 18
   local votesWidth, voteWidth = 28, 44
   local noteWidth = rightRowWidth - whoWidth - claimWidth - votesWidth - voteWidth - actionWidth - undoWidth - gap * 7
@@ -203,6 +222,9 @@ function SessionPanel.new(kit, callbacks, options)
   itemsHead:SetPoint("TOPLEFT", pad, -pad - 2)
   local addButton = kit.button(body, "Add from bags", { width = 110 })
   addButton:SetPoint("TOPLEFT", pad + leftWidth - 110, -pad)
+  -- the items and the answers each in a framed box (the loot owner, 2026-11-16: never one black area)
+  local leftWell = kit.well(body, pad, listTop, leftWidth, listHeight)
+  local rightWell = kit.well(body, rightX, headsTop - 4, rightWidth, listTop + listHeight - headsTop + 4)
   local leftList = kit.scrollList(body, leftWidth, listHeight)
   leftList.frame:SetPoint("TOPLEFT", pad, -listTop)
 
@@ -213,6 +235,9 @@ function SessionPanel.new(kit, callbacks, options)
   answersHead:SetPoint("TOPLEFT", rightX, -pad - 2)
   local versionsButton = kit.button(body, "Versions", { width = versionsWidth })
   versionsButton:SetPoint("TOPRIGHT", -pad, -pad)
+  -- the state of the session: a pill (orange while it runs, green once it is over, gray when queued and not started), then the line
+  local pill = kit.pill(body)
+  pill.frame:SetPoint("LEFT", body, "TOPLEFT", pad, -(statusTop + math.floor(header / 2)))
   local status = kit.label(body, "", { width = inner })
   status:SetPoint("TOPLEFT", pad, -statusTop)
   local filedLine = kit.label(body, "", { width = inner, color = colors.muted })
@@ -470,7 +495,7 @@ function SessionPanel.new(kit, callbacks, options)
       row.vote:SetShown(answer.canVote or false)
       row.vote:SetText(answer.mine and "Voted" or "Vote")
       local color = ns.UI.Kit.classColor(answer.class)
-      row.who:SetText(kit.fit(answer.who, whoWidth - classSize - gap))
+      row.who:SetText(fitName(kit, answer.display or answer.who, whoWidth - classSize - gap))
       local file = ns.UI.Kit.classIconFile(answer.class)
       if file then row.classIcon:SetTexture(file) end
       row.classIcon:SetShown(file ~= nil)
@@ -495,8 +520,13 @@ function SessionPanel.new(kit, callbacks, options)
     local building = state == "none" or state == "building"
     local words = SessionPanel.statusText(current)
     if current.notice then words = current.notice end
-    status:SetText(kit.fit(words, inner))
-    local shade = current.notice and colors.bad or (state == "running" and colors.good or colors.muted)
+    pill.set(SessionPanel.pillState(current))
+    local statusX = pill.state and (pad + pill.width + gap * 2) or pad
+    status:ClearAllPoints()
+    status:SetPoint("TOPLEFT", statusX, -statusTop)
+    status:SetWidth(inner - (statusX - pad))
+    status:SetText(kit.fit(words, inner - (statusX - pad)))
+    local shade = current.notice and colors.bad or ((state == "running" or state == "closed") and colors.text or colors.muted)
     status:SetTextColor(shade[1], shade[2], shade[3])
     -- what the awards are filed under: whole, the raid's name cut first when it is too long
     local filed = current.filed
@@ -573,7 +603,7 @@ function SessionPanel.new(kit, callbacks, options)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing,
+    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing, pill = pill, leftWell = leftWell, rightWell = rightWell,
     add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }

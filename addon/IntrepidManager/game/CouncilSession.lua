@@ -291,6 +291,14 @@ function CouncilSession.new(context)
     return who
   end
 
+  -- The name a window or the chat shows for a row: the player's own as "Jorren Ashvale (you)" (the loot owner, 2026-11-16), anyone
+  -- else's as it is. The row's `who` stays what the session knows it by (SELF for the loot master's own answer).
+  local function shownName(who)
+    local name = realName(who)
+    if who == SELF or isMe(name) then return tostring(name) .. " (you)" end
+    return name
+  end
+
   -- The loot master of another loot master's session as this client knows it (its council or its first offer named them), or nil.
   local function masterOf(sid)
     if boards[sid] and boards[sid].master then return boards[sid].master end
@@ -1219,7 +1227,7 @@ function CouncilSession.new(context)
       if not only or only == entry.n then
         say(summaryLine(entry.n))
         for _, row in ipairs(session.rows(entry.n)) do
-          say("  " .. row.label .. ": " .. row.who .. (row.note ~= "" and (" - " .. row.note) or ""))
+          say("  " .. row.label .. ": " .. shownName(row.who) .. (row.note ~= "" and (" - " .. row.note) or ""))
         end
       end
     end
@@ -1998,7 +2006,7 @@ function CouncilSession.new(context)
       local who = realName(row.who)
       local key = playerKey(who)
       rows[#rows + 1] = {
-        who = who, code = row.code, label = row.label, note = row.note, class = classes[key],
+        who = who, display = shownName(who), code = row.code, label = row.label, note = row.note, class = classes[key],
         winner = (winnerKey ~= nil and winnerKey == key) or nil,
       }
     end
@@ -2672,6 +2680,7 @@ function CouncilSession.new(context)
         end
       end
       withVotes(session.id, n, rows)
+      for _, row in ipairs(rows) do row.display = shownName(row.who) end
     end
     return rows
   end

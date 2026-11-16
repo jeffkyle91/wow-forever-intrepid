@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The session's state at a glance, framed lists, and your own name** (build 0.0.35, ADDON-002, the loot owner's review of 2026-11-16).
+  - **A status pill** left of the Loot session tab's status line: NOT STARTED (gray) with items queued, IN PROGRESS (orange) while the session runs, COMPLETE (green) once it is over. The voting window has the same pill at its top right. The status line itself is now plain text; a warning still turns it red.
+  - **Framed lists:** the items on the left and the answers on the right (the column heads with them) each sit in a box with a darker ground and an edge, in the Loot session tab and the voting window, so an empty list no longer reads as one black area.
+  - **Your own row** shows your name with "(you)" after it ("Jorren Ashvale (you)"), in the loot master's table, the voting window and `/im session results`. The Raider column is wider for full names; a name too long for it is cut in the name, never in "(you)". The windows are a little wider for it (the Loot session tab still fits the main window as before).
+  - Not tried in the game yet. No new files: `/reload` is enough after 0.0.34.
+
 - **Less text in the windows** (build 0.0.34, ADDON-002, the loot owner's review of 2026-11-16: no line that only says what a control does).
   - **Gone:** the line at the top of every tab of the main window; on Loot session the paragraph that sat over the empty answers table (it also ran into the column heads), "Every award records it. It stays until you change it." and "Practice: nothing is filed"; on History the hint under the lists and the "(up to 10,000...)" note, so its status line is now "51 awards since Wed, Nov 18, 2026."; the Raid Desk tab's introduction and help lines; "The rank is fixed in the addon..." on Group; the minimap line on Settings; the introductions and copy-paste tips of the Import, Export and Drops windows; the voting window's bottom line; the note box's line; "Tick the box to see grays and whites too." and "Click the ones to offer." in the bag picker; the extra line in Start's "File this session under" question.
   - **Shorter:** "Nothing is on offer right now." and "No vote is open." now sit in the bottom bar beside the Answer window and Voting window buttons; Settings says "Game Menu, Key Bindings, AddOns, Intrepid Manager." and "/im help lists the typed commands."; the import box says "Paste here."; the drops warning says "The Raid Desk can't import drops strings yet."

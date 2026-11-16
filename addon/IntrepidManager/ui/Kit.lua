@@ -148,6 +148,65 @@ function Kit.new(options)
     return texture
   end
 
+  -- A framed box drawn on `parent` behind a list, from (x, y) down from its top left, `width` by `height`: a darker ground and a
+  -- one pixel edge in the line color just outside it, so a list reads as its own area even when it is empty (the loot owner,
+  -- 2026-11-16). Drawn on the parent itself: the list's own frames sit above it.
+  function kit.well(parent, x, y, width, height)
+    local well = { edges = {} }
+    well.ground = parent:CreateTexture(nil, "BORDER")
+    well.ground:SetPoint("TOPLEFT", x, -y)
+    well.ground:SetSize(width, height)
+    well.ground:SetColorTexture(colors.side[1], colors.side[2], colors.side[3], 1)
+    local function edge(point, ex, ey, w, h)
+      local line = parent:CreateTexture(nil, "ARTWORK")
+      line:SetPoint(point, ex, ey)
+      line:SetSize(w, h)
+      line:SetColorTexture(colors.line[1], colors.line[2], colors.line[3], 1)
+      well.edges[#well.edges + 1] = line
+    end
+    edge("TOPLEFT", x - 1, -(y - 1), width + 2, 1) -- top
+    edge("TOPLEFT", x - 1, -(y + height), width + 2, 1) -- bottom
+    edge("TOPLEFT", x - 1, -(y - 1), 1, height + 2) -- left
+    edge("TOPLEFT", x + width, -(y - 1), 1, height + 2) -- right
+    return well
+  end
+
+  -- A status pill: a small box with a word in capitals, its ground and edge in the color of the state. pill.set(state) with
+  -- state "progress" (orange: a session runs), "complete" (green: it is over), "ready" (gray: queued, not started) or nil (hidden).
+  Kit.PILL = { progress = { "IN PROGRESS", "warn" }, complete = { "COMPLETE", "good" }, ready = { "NOT STARTED", "muted" } }
+  function kit.pill(parent)
+    local width, height = m.name == "roomy" and 118 or 96, m.header + 4
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(width, height)
+    local ground = frame:CreateTexture(nil, "BACKGROUND")
+    ground:SetAllPoints()
+    local edges = {}
+    for i, spec in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 },
+      { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+      local line = frame:CreateTexture(nil, "BORDER")
+      line:SetPoint(spec[1], 0, 0)
+      line:SetPoint(spec[2], 0, 0)
+      if spec[3] == 1 then line:SetWidth(1) else line:SetHeight(1) end
+      edges[i] = line
+    end
+    local label = kit.label(frame, "", { font = "gold", justify = "CENTER", width = width - 4 })
+    label:SetPoint("CENTER", 0, 0)
+    local pill = { frame = frame, label = label, ground = ground, edges = edges, width = width, height = height }
+    function pill.set(state)
+      local spec = state and Kit.PILL[state]
+      frame:SetShown(spec ~= nil)
+      pill.state = spec and state or nil
+      if not spec then return end
+      local color = colors[spec[2]]
+      label:SetText(spec[1])
+      label:SetTextColor(color[1], color[2], color[3])
+      ground:SetColorTexture(color[1], color[2], color[3], 0.16)
+      for _, line in ipairs(edges) do line:SetColorTexture(color[1], color[2], color[3], 0.9) end
+    end
+    pill.set(nil)
+    return pill
+  end
+
   -- Text that fits a one line label of this width: cut with "..." when it would not (about 6 pixels a character in the compact
   -- density, 7.5 in the roomy one, a little more than the widest of an average word).
   function kit.fit(text, width)

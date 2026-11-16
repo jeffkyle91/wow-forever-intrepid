@@ -159,3 +159,30 @@ test("the window holds together: inside, no text too wide, no controls overlappi
     end
   end
 end)
+
+test("the voting window shows the session's state in a pill at the top right, the lists in framed boxes, and the player's own row with (you)", function()
+  local mine = candidate("Mirelle Dunmore", "u", "Upgrade", { display = "Mirelle Dunmore (you)" })
+  local scene = setup({ rows = { [1] = { mine, candidate("Bram Tollet", "b", "Best in slot") } } })
+  scene.window.update(scene.model)
+  scene.window.show()
+  local pill = scene.parts.pill
+  is_true(shown(scene, pill.frame))
+  eq(text(scene, pill.label), "IN PROGRESS")
+  local warn = scene.kit.colors.warn
+  deep_eq(scene.game.state(pill.label).textColor, { warn[1], warn[2], warn[3] })
+  eq(scene.game.state(pill.frame).points[1].point, "TOPRIGHT")
+  eq(text(scene, scene.parts.rightRows[1].who), "Mirelle Dunmore (you)")
+  eq(text(scene, scene.parts.rightRows[2].who), "Bram Tollet")
+  press(scene, scene.parts.rightRows[1].vote)
+  deep_eq(scene.calls[#scene.calls], { "vote", 1, "Mirelle Dunmore" }) -- the vote names the raider, never the shown words
+  scene.model = model(2, { state = "over", remaining = nil })
+  scene.window.update(scene.model)
+  eq(text(scene, pill.label), "COMPLETE")
+  scene.model = { state = "none", items = {} }
+  scene.window.update(scene.model)
+  eq(shown(scene, pill.frame), false)
+  for _, well in ipairs({ scene.parts.leftWell, scene.parts.rightWell }) do eq(#well.edges, 4) end
+  local W = scene.ns.UI.VotingWindow
+  deep_eq({ W.pillState({ state = "running" }), W.pillState({ state = "over" }), W.pillState({ state = "none" }) }, { "progress", "complete", nil })
+  deep_eq(scene.errors, {})
+end)

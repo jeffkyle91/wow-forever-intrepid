@@ -66,9 +66,6 @@ test("the sentences: votes so far and the time left, over, awarded; the count of
   eq(W.statusText({ state = "none", items = {} }, nil), "No session with a council yet.")
   eq(W.itemCount(data, item(1, { voted = 2 })), "2/3")
   eq(W.itemCount(data, item(1, { winner = "Mirelle Dunmore" })), "won")
-  is_true(string.find(W.hintText(data), "You are on the council", 1, true) == 1)
-  eq(W.hintText(model(1, { council = false })), "Only the council votes (Officer Alt and higher, and the loot master). Hover a vote count to see who voted.")
-  eq(W.hintText({ state = "none", items = {} }), "The window fills when a loot master starts a session.")
 end)
 
 test("the candidates of the picked item: name, answer, note, votes; the council's Vote button votes, and the most voted is tinted", function()
@@ -121,7 +118,6 @@ test("a raider off the council sees the votes without a button; an awarded item 
   eq(shown(scene, right[1].leaderBg), false)
   eq(text(scene, scene.parts.status), "Awarded to Bram Tollet")
   eq(text(scene, scene.parts.leftRows[1].count), "won")
-  is_true(string.find(text(scene, scene.parts.hint), "Only the council votes", 1, true) == 1)
 end)
 
 test("nobody has asked yet, and no session at all, each say so; the window opens at the top left and reads the model every second", function()

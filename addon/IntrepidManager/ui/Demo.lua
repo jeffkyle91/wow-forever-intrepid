@@ -378,7 +378,7 @@ function Demo.new(context)
           minimapShown = shown
           say("the minimap button would be " .. (shown and "shown." or "hidden."))
         end,
-        answers = function() return "Demo: nothing is on offer. In a session your answer window opens by itself." end,
+        answers = function() return "Demo: nothing is on offer." end,
         voting = function() showVoting(request) end,
       }, { name = "IntrepidManagerMainDemo", settings = {} })
       docked.session = ns.UI.SessionPanel.new(kit, {

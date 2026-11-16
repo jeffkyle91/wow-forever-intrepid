@@ -481,8 +481,6 @@ test("the filed line says the raid's name and day and how long ago the night was
   eq(line(Exchange.filedParts({ how = "night", copied = 100, phase = 2 }, 160)), "Filed under: no raid, phase 2 (night copied 1 minute ago)")
   eq(line(Exchange.filedParts({ how = "date", why = "none" }, 1)), "Filed under: no raid, only the date (no night is loaded)")
   eq(line(Exchange.filedParts({ how = "date", why = "chosen" }, 1)), "Filed under: no raid, only the date (chosen at Start)")
-  eq(line(Exchange.filedParts(nil, 1, true)), "Practice: nothing is filed")
-  eq(line(exchange.filedParts(filed, true)), "Practice: nothing is filed")
   eq(Exchange.filedParts(nil, 1), nil)
   -- a raid's name is shown as the Raid Desk sent it: a pipe is doubled, so the game shows it and starts no escape code
   db.night.raid.name = "Core|Two"
@@ -493,7 +491,7 @@ end)
 test("the question of Start: the night's age or that there is none, then File under (only with a raid), Import a new night and No raid", function()
   local empty = engine()
   deep_eq(empty.filingQuestion(), {
-    title = "File this session under", warnings = { "No night is loaded." }, lines = { "Every award of this session follows your choice." },
+    title = "File this session under", warnings = { "No night is loaded." }, lines = {},
     choices = { { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" } },
   })
   local exchange, db, clock = imported()

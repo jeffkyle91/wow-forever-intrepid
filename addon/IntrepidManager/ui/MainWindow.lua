@@ -4,9 +4,9 @@
 --
 -- The loot session panel (ui/SessionPanel), the loot history (ui/HistoryWindow) and the version list (ui/VersionWindow) are the
 -- addon's own windows, docked in the pages of their tabs: main.dock(id) is what kit.window needs for that. The Raid Desk page, the
--- council beside the version list, and the Settings page are built here. The line at the top says who a tab is for (a tab meant for
--- the loot master says so). "Answer window" and "Voting window", bottom right on every tab, open those two windows again (they also
--- open by themselves during a session); when there is nothing to show, the line at the top says so.
+-- council beside the version list, and the Settings page are built here. "Answer window" and "Voting window", bottom right on every
+-- tab, open those two windows again (they also open by themselves during a session); when there is nothing to show, a short line left
+-- of them says so (main.say). No line explains a tab: the loot owner wants no text that only says what a control does (2026-11-16).
 --
 -- Who sees which tab (the loot owner's decisions 1b and 2a of 2026-11-16): Loot session and Raid Desk are the loot master's tools, shown
 -- only when callbacks.audience() says lootMaster (the guild rank the council starts at or higher, or a session of their own); everyone
@@ -14,8 +14,7 @@
 -- kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
 -- shows (the sample windows).
 --
--- The window has one size: the largest page (the loot history) plus the line at the top and the bar at the bottom; smaller pages sit
--- at the top left. The tab picked last is kept in settings.mainTab and the window opens on it.
+-- The window has one size: the largest page (the loot history) plus the bar at the bottom; smaller pages sit at the top left. The tab picked last is kept in settings.mainTab and the window opens on it.
 --
 --   local main = ns.UI.MainWindow.new(kit, callbacks, { settings = IntrepidManagerDB.settings })
 --   local panel = ns.UI.SessionPanel.new(kit, panelCallbacks, { dock = main.dock("session") })   -- and the others
@@ -42,8 +41,8 @@
 -- options: settings (where the tab picked is kept: IntrepidManagerDB.settings), name (the global name, for Escape and the saved
 -- position; default IntrepidManagerMain).
 --
--- MainWindow.TABS, MainWindow.nightLine(model), MainWindow.awardsLine(awards), MainWindow.dropsLine(drops) and
--- MainWindow.councilLines(model) are the tabs and the sentences, for the tests.
+-- MainWindow.TABS, MainWindow.visibleTabs(audience), MainWindow.nightLine(model), MainWindow.awardsLine(awards),
+-- MainWindow.dropsLine(drops) and MainWindow.councilLines(model) are the tabs and the sentences, for the tests.
 
 local _, ns = ...
 
@@ -53,17 +52,13 @@ ns.UI.MainWindow = MainWindow
 
 local NAME = "IntrepidManagerMain"
 
--- lootMaster: the tab is one of the loot master's tools. raiderNote: the line at the top for a raider, when it differs.
+-- lootMaster: the tab is one of the loot master's tools.
 MainWindow.TABS = {
-  { id = "session", title = "Loot session", lootMaster = true,
-    note = "For the loot master. Raiders need nothing here: their answer window opens by itself when a session starts." },
-  { id = "history", title = "History",
-    note = "Every award you made as loot master on this account, and the awards you saw in other loot masters' sessions.",
-    raiderNote = "The awards announced in the loot sessions you were in, on this account." },
-  { id = "desk", title = "Raid Desk", lootMaster = true,
-    note = "For the loot master: the night from the Raid Desk, and the awards and drops that go back to it." },
-  { id = "group", title = "Group", note = "For everyone: the addon version of each member of your group, and who is on the council." },
-  { id = "settings", title = "Settings", note = "For everyone: the minimap button, a key for this window, and the version." },
+  { id = "session", title = "Loot session", lootMaster = true },
+  { id = "history", title = "History" },
+  { id = "desk", title = "Raid Desk", lootMaster = true },
+  { id = "group", title = "Group" },
+  { id = "settings", title = "Settings" },
 }
 
 -- The tabs that show for `audience` ({ lootMaster }; nil: every tab), in order.
@@ -75,14 +70,9 @@ function MainWindow.visibleTabs(audience)
   return list
 end
 
--- The line at the top of tab `spec` for `audience`.
-function MainWindow.noteOf(spec, audience)
-  if audience and not audience.lootMaster and spec.raiderNote then return spec.raiderNote end
-  return spec.note
-end
 
-local KEY_LINE = "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section)."
-local HELP_LINE = "/im help lists every typed command, the test tools included (they have no tab)."
+local KEY_LINE = "Game Menu, Key Bindings, AddOns, Intrepid Manager."
+local HELP_LINE = "/im help lists the typed commands."
 
 local function count(n, one, many)
   return string.format("%.0f", n or 0) .. " " .. ((n == 1) and one or many)
@@ -153,7 +143,7 @@ function MainWindow.new(kit, callbacks, options)
   local roomy = m.name == "roomy"
   local tabWidth, tabHeight = roomy and 108 or 88, m.button + 4
   local buttonWidth = roomy and 128 or 104
-  local topHeight = pad + header + gap -- the line at the top
+  local topHeight = 0 -- (the pages start right under the title)
   local barHeight = gap + tabHeight + pad -- the tabs and the two buttons
   local minWidth = pad * 2 + #MainWindow.TABS * tabWidth + (#MainWindow.TABS - 1) * 2 + gap * 4 + buttonWidth * 2 + gap
   local minHeight = 300
@@ -164,8 +154,6 @@ function MainWindow.new(kit, callbacks, options)
     anchor = { point = "TOPLEFT", x = 40, y = -90 } })
   local frame, body = window.frame, window.body
 
-  local topLine = kit.label(body, "", { color = colors.muted, width = minWidth - pad * 2 })
-  topLine:SetPoint("TOPLEFT", pad, -pad)
   local rule = body:CreateTexture(nil, "BORDER")
   rule:SetColorTexture(colors.line[1], colors.line[2], colors.line[3], 1)
   rule:SetHeight(1)
@@ -180,7 +168,7 @@ function MainWindow.new(kit, callbacks, options)
   local fallback = false -- the tab on screen stands in for settings.mainTab, which does not show
   local painters = {} -- id -> function that repaints a page built here
 
-  -- the pages: one frame each under the line at the top; only the picked one is shown
+  -- the pages: one frame each under the title; only the picked one is shown
   for _, spec in ipairs(MainWindow.TABS) do
     local page = CreateFrame("Frame", nil, body)
     page:SetSize(minWidth, minHeight)
@@ -225,6 +213,9 @@ function MainWindow.new(kit, callbacks, options)
   votingButton:SetPoint("BOTTOMRIGHT", -pad, pad + math.floor((tabHeight - m.button) / 2))
   local answerButton = kit.button(body, "Answer window", { width = buttonWidth })
   answerButton:SetPoint("RIGHT", votingButton, "LEFT", -gap, 0)
+  -- what a button had to say (in orange), left of the two buttons; its width is set once the window has its size
+  local message = kit.label(body, "", { color = colors.warn, width = 10, justify = "RIGHT" })
+  message:SetPoint("RIGHT", answerButton, "LEFT", -gap * 2, 0)
 
   -- Ask who this player is (callbacks.audience) and show the tabs for them, side by side from the left. When the tab on screen is no
   -- longer among them, the first one that is takes its place; settings.mainTab keeps the one picked, and it comes back when it shows
@@ -254,21 +245,17 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
-  -- The line at the top: who the tab is for, or (in orange) what a button had to say.
-  local function note()
-    topLine:SetText(kit.fit(MainWindow.noteOf(byId[current], audience), (topLine:GetWidth() or minWidth)))
-    topLine:SetTextColor(colors.muted[1], colors.muted[2], colors.muted[3])
-  end
+  -- What a button had to say, left of the two buttons; picking a tab clears it.
+  local function clear() message:SetText("") end
   function self.say(text)
-    topLine:SetText(kit.fit(text, (topLine:GetWidth() or minWidth)))
-    topLine:SetTextColor(colors.warn[1], colors.warn[2], colors.warn[3])
+    message:SetText(kit.fit(text, message:GetWidth() or 10))
   end
 
   -------------------------------------------------------------------------------------------------------------
   -- The pages built here
   -------------------------------------------------------------------------------------------------------------
 
-  local parts = { tabs = tabs, pages = pages, topLine = topLine, answer = answerButton, voting = votingButton }
+  local parts = { tabs = tabs, pages = pages, message = message, answer = answerButton, voting = votingButton }
   local LOOKS = { gold = { font = "gold" }, muted = { color = colors.muted }, warn = { color = colors.warn } }
 
   -- A one line label at x, y of the page, `width` wide, its text cut to fit: look is nil (plain), "gold", "muted" or "warn".
@@ -279,21 +266,18 @@ function MainWindow.new(kit, callbacks, options)
     return label
   end
 
-  -- The Raid Desk: three rows, each a heading, what is there now, a line of help, and the button that opens its window.
-  local NIGHT_HELP = "In the Raid Desk press Copy for addon, then paste it here. A new night replaces the one the addon has."
+  -- The Raid Desk: three rows, each a heading, what is there now, and the button that opens its window; the night's row has a third
+  -- line for the warning while a session is open.
   local function buildDesk(page, width)
     local rowHeight = header * 3 + gap * 2 + 2
     local textWidth = width - buttonWidth - gap * 2
     local y = pad
-    line(page, "The strings that go between the Raid Desk and the addon. The buttons open their windows, where you paste or copy.",
-      pad, y, width, "muted")
-    y = y + header + gap * 3
     local rows = {}
-    local function row(key, title, buttonText, help)
+    local function row(key, title, buttonText)
       local entry = {}
       entry.head = line(page, title, pad, y, textWidth, "gold")
       entry.status = line(page, "", pad, y + header + 1, textWidth)
-      entry.help = line(page, help, pad, y + header * 2 + 2, textWidth, "muted")
+      entry.help = line(page, "", pad, y + header * 2 + 2, textWidth, "warn")
       entry.button = kit.button(page, buttonText, { width = buttonWidth, primary = true })
       entry.button:SetPoint("TOPLEFT", pad + width - buttonWidth, -(y + header - 2))
       local divider = page:CreateTexture(nil, "BORDER")
@@ -304,11 +288,9 @@ function MainWindow.new(kit, callbacks, options)
       y = y + rowHeight + gap * 3
       return entry
     end
-    local night = row("night", "IMPORT A NIGHT", "Import a night", NIGHT_HELP)
-    local awards = row("awards", "EXPORT AWARDS", "Export awards",
-      "The string to paste into the Raid Desk importer. Sending the same awards again is harmless.")
-    local drops = row("drops", "DROP LIST", "Drop list",
-      "The zones seen in the last 7 days, as a drops string. The Raid Desk cannot import it yet (LOOT-008).")
+    local night = row("night", "IMPORT A NIGHT", "Import a night")
+    local awards = row("awards", "EXPORT AWARDS", "Export awards")
+    local drops = row("drops", "DROP LIST", "Drop list")
     night.button:SetScript("OnClick", kit.safe(function() ask("importNight") end))
     awards.button:SetScript("OnClick", kit.safe(function() ask("exportAwards") end))
     drops.button:SetScript("OnClick", kit.safe(function() ask("drops") end))
@@ -316,10 +298,7 @@ function MainWindow.new(kit, callbacks, options)
     painters.desk = function()
       local model = ask("deskModel") or {}
       night.status:SetText(kit.fit(MainWindow.nightLine(model), textWidth))
-      local busy = model.sessionOpen and "A loot session is open: end it before you import a night." or nil
-      night.help:SetText(kit.fit(busy or NIGHT_HELP, textWidth))
-      local shade = busy and colors.warn or colors.muted
-      night.help:SetTextColor(shade[1], shade[2], shade[3])
+      night.help:SetText(model.sessionOpen and kit.fit("End the loot session before importing a night.", textWidth) or "")
       awards.status:SetText(kit.fit(MainWindow.awardsLine(model.awards), textWidth))
       drops.status:SetText(kit.fit(MainWindow.dropsLine(model.drops), textWidth))
     end
@@ -340,11 +319,9 @@ function MainWindow.new(kit, callbacks, options)
     local list = kit.scrollList(page, width, visible * rowHeight)
     list.frame:SetPoint("TOPLEFT", x, -listTop)
     local why = line(page, "", x, footTop, width, "warn")
-    local hint = line(page, "The rank is fixed in the addon. The loot master always votes, at any rank.", x, footTop + header + gap, width,
-      "muted")
     local rows = {}
     local nameWidth = width - m.bar - 2 - gap * 2
-    parts.council = { head = head, rank = rankLine, namesHead = namesHead, list = list, why = why, hint = hint, rows = rows }
+    parts.council = { head = head, rank = rankLine, namesHead = namesHead, list = list, why = why, rows = rows }
     painters.group = function()
       local model = ask("councilModel") or {}
       local heading, rankText, whyText = MainWindow.councilLines(model)
@@ -380,9 +357,7 @@ function MainWindow.new(kit, callbacks, options)
     local minimapBox = kit.check(page, "Show the minimap button")
     minimapBox:SetPoint("TOPLEFT", pad, -y)
     minimapBox.label:SetWidth(width - m.check - 2)
-    y = y + m.check + 2
-    line(page, "A click on it opens or closes this window; drag it to move it around the minimap.", pad, y, width, "muted")
-    y = y + header + gap * 4
+    y = y + m.check + gap * 4
     line(page, "KEY", pad, y, width, "gold")
     y = y + header + 2
     local keyLine = line(page, KEY_LINE, pad, y, width)
@@ -433,7 +408,7 @@ function MainWindow.new(kit, callbacks, options)
     for _, page in pairs(pages) do page:SetSize(pageWidth, pageHeight) end
     for _, entry in pairs(docked) do entry.frame:Hide() end -- (shown with their page, see select)
     frame:SetSize(pageWidth + 10, topHeight + pageHeight + barHeight + 28)
-    topLine:SetWidth(pageWidth - pad * 2)
+    message:SetWidth(math.max(10, pageWidth - pad * 2 - #MainWindow.TABS * (tabWidth + 2) - buttonWidth * 2 - gap * 4))
     local contentWidth = math.min(pageWidth - pad * 2, roomy and 960 or 800)
     buildDesk(pages.desk, contentWidth)
     buildCouncil(pages.group, pageWidth, pageHeight)
@@ -458,7 +433,7 @@ function MainWindow.new(kit, callbacks, options)
     for key, page in pairs(pages) do page:SetShown(key == id) end
     -- a docked window shows with its page, so its OnShow (the panel's second by second repaint) runs when the page comes into view
     for key, entry in pairs(docked) do entry.frame:SetShown(key == id) end
-    note()
+    clear()
     if painters[id] then painters[id]() end
     if not quiet and callbacks.refresh and callbacks.refresh[id] then
       local ok, err = pcall(callbacks.refresh[id])
@@ -488,7 +463,7 @@ function MainWindow.new(kit, callbacks, options)
       select(current)
       if wasFallback then fallback, settings.mainTab = true, kept end -- (a tab standing in was not picked: settings.mainTab stays)
     else
-      note()
+      clear()
     end
   end
 
@@ -513,11 +488,11 @@ function MainWindow.new(kit, callbacks, options)
 
   answerButton:SetScript("OnClick", kit.safe(function()
     local why = ask("answers")
-    if type(why) == "string" and why ~= "" then self.say(why) else note() end
+    if type(why) == "string" and why ~= "" then self.say(why) else clear() end
   end))
   votingButton:SetScript("OnClick", kit.safe(function()
     local why = ask("voting")
-    if type(why) == "string" and why ~= "" then self.say(why) else note() end
+    if type(why) == "string" and why ~= "" then self.say(why) else clear() end
   end))
 
   -- closed, the docked windows are hidden too (their OnHide stops their repaints; they show again with their page)

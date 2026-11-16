@@ -40,7 +40,7 @@ return function(story)
   story.snap("After voting for Mirelle Dunmore: her button says Voted, and the tie with Bram Tollet tints both rows")
 
   voting({}, { council = false })
-  story.snap("A raider off the council: the same counts, no Vote buttons, and the line at the bottom says who votes")
+  story.snap("A raider off the council: the same counts, no Vote buttons")
 
   local window = voting({})
   window.parts.leftRows[2].frame:GetScript("OnClick")(window.parts.leftRows[2].frame)

@@ -41,11 +41,8 @@ ns.UI.HistoryWindow = HistoryWindow
 local NAME = "IntrepidManagerHistory"
 local VISIBLE = 20 -- award lines on screen; the night list shows half as many, two lines each
 local CHOICES = 12 -- lines of a dropdown's list
-local HINT = "Pick a night or a raid on the left: Export copies the awards you made in it for the Raid Desk (never the ones you saw)."
-local EMPTY = "No awards yet. Your awards as loot master and the ones you see are kept here; practice ones never."
-local RAIDER_HINT = "Hover an award for the details: when, where, and which loot master announced it."
-local RAIDER_EMPTY = "No awards yet. Every award announced in a loot session you are in is kept here."
-HistoryWindow.HINT, HistoryWindow.EMPTY, HistoryWindow.RAIDER_HINT, HistoryWindow.RAIDER_EMPTY = HINT, EMPTY, RAIDER_HINT, RAIDER_EMPTY
+local EMPTY = "No awards yet."
+HistoryWindow.EMPTY = EMPTY
 local NOTHING = "Nothing matches."
 
 local function number(n)
@@ -60,13 +57,11 @@ end
 
 local function awards(n) return n == 1 and "1 award" or (number(n) .. " awards") end
 
--- The line under the lists: how many awards are kept, since when, and the limit.
+-- The line under the lists: how many awards are kept and since when ("" with none: the list says so).
 function HistoryWindow.status(vm)
   local rows = vm.history and vm.history.rows or {}
-  if #rows == 0 then return "Nothing kept yet (the history keeps up to " .. number(vm.limit or 0) .. " awards)." end
-  local oldest = rows[#rows]
-  return awards(#rows) .. " kept here since " .. (oldest.day or "?") .. " (up to " .. number(vm.limit or 0)
-    .. "; after that the oldest drop off)."
+  if #rows == 0 then return "" end
+  return awards(#rows) .. " since " .. (rows[#rows].day or "?") .. "."
 end
 
 -- The count at the top right: "24 of 1,234 awards", or "1,234 awards" when nothing narrows the list.
@@ -235,8 +230,7 @@ function HistoryWindow.new(kit, callbacks, options)
   local listTop = headsTop + header
   local statusTop = listTop + listHeight + gap
   local statusHeight = math.max(header, m.button)
-  local hintTop = statusTop + statusHeight + gap
-  local height = hintTop + header + pad + 28
+  local height = statusTop + statusHeight + pad + 28
   local rowWidth = rightWidth - m.bar - 2
   local leftRowWidth = leftWidth - m.bar - 2
   local whenWidth, whoWidth, raidWidth, stateWidth = math.floor(104 * scale), math.floor(110 * scale), math.floor(120 * scale), math.floor(66 * scale)
@@ -267,8 +261,6 @@ function HistoryWindow.new(kit, callbacks, options)
   status:SetPoint("TOPLEFT", pad, -statusTop - math.floor((statusHeight - header) / 2))
   local exportButton = kit.button(body, "Export", { width = exportWidth })
   exportButton:SetPoint("TOPRIGHT", -pad, -statusTop)
-  local hint = kit.label(body, HINT, { width = inner, color = colors.muted })
-  hint:SetPoint("TOPLEFT", pad, -hintTop)
 
   -- A list that draws only the lines on screen: `lines` frames, filled by paint(frame, index) with index nil for a line past the end.
   -- The mouse wheel moves it three lines at a time; a thin bar shows where it is.
@@ -604,7 +596,7 @@ function HistoryWindow.new(kit, callbacks, options)
       exportButton:Disable()
     end
     if #history.rows == 0 then
-      emptyLine:SetText(current.exporter and EMPTY or RAIDER_EMPTY)
+      emptyLine:SetText(EMPTY)
     elseif #shownRows == 0 then
       emptyLine:SetText(NOTHING)
     else
@@ -638,7 +630,6 @@ function HistoryWindow.new(kit, callbacks, options)
       exporter = vm.exporter ~= false,
     }
     exportButton:SetShown(current.exporter)
-    hint:SetText(current.exporter and HINT or RAIDER_HINT)
     if selected then
       local kind, key = selected.kind, selected.key
       selected = nil
@@ -673,7 +664,7 @@ function HistoryWindow.new(kit, callbacks, options)
   self.window = window
   self.parts = {
     searchLabel = searchLabel, searchBox = searchBox, clearButton = clearButton, count = count, raidsHead = raidsHead, heads = heads,
-    status = status, hint = hint, raidList = raidList, awardList = awardList, emptyLine = emptyLine, exportButton = exportButton,
+    status = status, raidList = raidList, awardList = awardList, emptyLine = emptyLine, exportButton = exportButton,
     raiderButton = raiderDrop.button, raiderPopup = raiderDrop.popup, raiderFind = raiderDrop.find, raiderList = raiderDrop.list,
     datesButton = datesDrop.button, datesPopup = datesDrop.popup, datesList = datesDrop.list,
   }

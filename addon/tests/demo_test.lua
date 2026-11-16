@@ -451,7 +451,7 @@ test("/im window main shows the main window on invented data, its windows docked
   eq(main.current(), "settings")
   eq(main.parts.settings.rankBox, nil) -- the council rank is fixed in the addon: no box, no Save
   press(scene, main.parts.answer)
-  eq(text(scene, main.parts.topLine), "Demo: nothing is on offer. In a session your answer window opens by itself.")
+  eq(text(scene, main.parts.message), "Demo: nothing is on offer.")
   press(scene, main.parts.voting)
   is_true(visible(scene, frameNamed(scene, "IntrepidManagerVoting")))
   press(scene, main.parts.tabs[3].button)

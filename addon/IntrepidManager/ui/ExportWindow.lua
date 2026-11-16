@@ -31,9 +31,6 @@ ns.UI = ns.UI or {}
 ns.UI.ExportWindow = ExportWindow
 
 local NAME = "IntrepidManagerExport"
-local HELP = "Copy the awards string below and paste it into the Raid Desk importer."
-local HINT = "Click in the box and press Ctrl+C (Cmd+C on a Mac). The same awards can be sent again: the Raid Desk ignores what "
-  .. "it already has. When the fight is over, type /reload so the game writes the file."
 local EMPTY = "Nothing to export yet."
 local SESSION_OPEN = "A loot session is open: awards given from now on are not in this string."
 
@@ -84,19 +81,16 @@ function ExportWindow.new(kit, callbacks)
   local width = m.windowWidth - 120
   local inner = width - 10 - pad * 2
   local boxHeight = m.row * 8
-  local summaryTop = pad + 2 * header + gap
+  local summaryTop = pad
   local headTop = summaryTop + header + gap
   local boxTop = headTop + header
-  local hintTop = boxTop + boxHeight + gap
-  local warnTop = hintTop + 3 * header + gap
+  local warnTop = boxTop + boxHeight + gap
   local buttonsTop = warnTop + header + gap
   local height = buttonsTop + m.button + pad + 28
 
   local window = kit.window({ name = NAME, title = "Intrepid Manager - Export awards", width = width, height = height })
   local body = window.body
 
-  local intro = kit.label(body, HELP, { wrap = true, width = inner })
-  intro:SetPoint("TOPLEFT", pad, -pad)
   local summary = kit.label(body, "", { width = inner })
   summary:SetPoint("TOPLEFT", pad, -summaryTop)
   local heading = kit.label(body, "AWARDS STRING", { font = "gold" })
@@ -108,8 +102,6 @@ function ExportWindow.new(kit, callbacks)
   local scroll, edit = area.scroll, area.edit
   area.region:SetPoint("TOPLEFT", pad, -boxTop)
 
-  local hint = kit.label(body, HINT, { wrap = true, width = inner, color = colors.muted })
-  hint:SetPoint("TOPLEFT", pad, -hintTop)
   local warning = kit.label(body, "", { width = inner, color = colors.warn })
   warning:SetPoint("TOPLEFT", pad, -warnTop)
 
@@ -170,8 +162,8 @@ function ExportWindow.new(kit, callbacks)
   function self.isShown() return window.isShown() end
   self.window = window
   self.parts = {
-    intro = intro, summary = summary, heading = heading, count = count, region = area.region, scroll = scroll, edit = edit,
-    hint = hint, warning = warning, everything = everything, selectButton = selectButton, doneButton = doneButton,
+    summary = summary, heading = heading, count = count, region = area.region, scroll = scroll, edit = edit,
+    warning = warning, everything = everything, selectButton = selectButton, doneButton = doneButton,
   }
 
   self.update({})

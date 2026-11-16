@@ -91,18 +91,13 @@ local function called(scene, name)
   return n
 end
 
-test("the tabs and their sentences: five tabs in order, and the Raid Desk's and the council's lines in words", function()
+test("the tabs and their sentences: five tabs in order, no line explaining any of them, and the Raid Desk's and the council's lines", function()
   local W = setup().ns.UI.MainWindow
   local titles, ids = {}, {}
   for i, spec in ipairs(W.TABS) do titles[i], ids[i] = spec.title, spec.id end
   deep_eq(titles, { "Loot session", "History", "Raid Desk", "Group", "Settings" })
   deep_eq(ids, { "session", "history", "desk", "group", "settings" })
-  is_true(string.find(W.TABS[1].note, "For the loot master", 1, true) == 1)
-  is_true(string.find(W.TABS[1].note, "answer window opens by itself when a session starts", 1, true) ~= nil)
-  is_true(string.find(W.TABS[2].note, "Every award you made as loot master", 1, true) == 1)
-  eq(W.TABS[2].raiderNote, "The awards announced in the loot sessions you were in, on this account.")
-  is_true(string.find(W.TABS[3].note, "For the loot master", 1, true) == 1)
-  is_true(string.find(W.TABS[4].note, "For everyone", 1, true) == 1)
+  for _, spec in ipairs(W.TABS) do eq(spec.note, nil) end -- (the loot owner, 2026-11-16: no text that only explains)
   eq(W.nightLine({}), "No night has been imported yet.")
   eq(W.nightLine({ night = "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities." }),
     "In the addon now: Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities.")
@@ -147,7 +142,7 @@ test("built: one stock window called Intrepid Manager, closed, Escape closes it,
   deep_eq(scene.errors, {})
 end)
 
-test("the window is as big as the largest page plus the line at the top and the tab bar; smaller pages sit top left", function()
+test("the window is as big as the largest page plus the tab bar; smaller pages sit top left", function()
   local scene = setup()
   local metrics = scene.main.metrics
   local historyBody = scene.game.state(scene.docked.history.window.frame)
@@ -164,7 +159,7 @@ test("the window is as big as the largest page plus the line at the top and the 
   end
 end)
 
-test("the first open is on Loot session: its page and panel show, its tab is gold, the line at the top says who it is for", function()
+test("the first open is on Loot session: its page and panel show, its tab is gold, and no line explains it", function()
   local scene = setup()
   scene.main.open()
   is_true(scene.main.isShown())
@@ -184,7 +179,7 @@ test("the first open is on Loot session: its page and panel show, its tab is gol
     local plain = scene.kit.colors.text
     deep_eq(scene.game.state(tab(scene, i).label).textColor, { plain[1], plain[2], plain[3] })
   end
-  is_true(string.find(text(scene, scene.parts.topLine), "For the loot master. Raiders need nothing here", 1, true) == 1)
+  eq(text(scene, scene.parts.message), "")
   eq(called(scene, "refresh session"), 1)
   deep_eq(scene.errors, {})
 end)
@@ -302,7 +297,7 @@ test("the loot session panel repaints itself every second only while its tab is 
   eq(scene.panelModels, closed)
 end)
 
-test("Answer window and Voting window are at the bottom right on every tab; with nothing to show the line at the top says so", function()
+test("Answer window and Voting window are at the bottom right on every tab; with nothing to show a short line beside them says so", function()
   local scene = setup({ answers = "Nothing is on offer right now.", voting = "No vote is open." })
   scene.main.open()
   for i = 1, 5 do
@@ -318,15 +313,19 @@ test("Answer window and Voting window are at the bottom right on every tab; with
   is_true(scene.parts.voting:GetLeft() > scene.parts.tabs[5].button:GetLeft())
   press(scene, scene.parts.answer)
   eq(called(scene, "answers"), 1)
-  eq(text(scene, scene.parts.topLine), "Nothing is on offer right now.")
+  eq(text(scene, scene.parts.message), "Nothing is on offer right now.")
   local warn = scene.kit.colors.warn
-  deep_eq(scene.game.state(scene.parts.topLine).textColor, { warn[1], warn[2], warn[3] })
+  deep_eq(scene.game.state(scene.parts.message).textColor, { warn[1], warn[2], warn[3] })
+  -- the message sits in the bar, left of the two buttons (the window's layout check finds no overlap: "every tab holds together")
+  local point = scene.game.state(scene.parts.message).points[1]
+  deep_eq({ point.point, point.relativeTo, point.relativePoint }, { "RIGHT", scene.parts.answer, "LEFT" })
+  is_true(scene.game.state(scene.parts.message).width > 150)
   press(scene, scene.parts.voting)
   eq(called(scene, "voting"), 1)
-  eq(text(scene, scene.parts.topLine), "No vote is open.")
-  -- another tab: the line says who the tab is for again
+  eq(text(scene, scene.parts.message), "No vote is open.")
+  -- another tab: the message goes
   press(scene, tab(scene, 1).button)
-  is_true(string.find(text(scene, scene.parts.topLine), "For the loot master", 1, true) == 1)
+  eq(text(scene, scene.parts.message), "")
   -- when a window opened, the line stays as it is
   local opened = setup()
   opened.main.open()
@@ -334,7 +333,7 @@ test("Answer window and Voting window are at the bottom right on every tab; with
   press(opened, opened.parts.voting)
   eq(called(opened, "answers"), 1)
   eq(called(opened, "voting"), 1)
-  is_true(string.find(text(opened, opened.parts.topLine), "For the loot master", 1, true) == 1)
+  eq(text(opened, opened.parts.message), "")
 end)
 
 test("Raid Desk: the night in the addon, the awards to export and the drop log, each with the button that opens its window", function()
@@ -358,7 +357,8 @@ test("Raid Desk: the night in the addon, the awards to export and the drop log, 
   local empty = setup({ models = { desk = { sessionOpen = true, awards = { count = 0 }, drops = { zones = 0 } } } })
   empty.main.open("desk")
   eq(text(empty, empty.parts.desk.night.status), "No night has been imported yet.")
-  eq(text(empty, empty.parts.desk.night.help), "A loot session is open: end it before you import a night.")
+  eq(text(empty, empty.parts.desk.night.help), "End the loot session before importing a night.")
+  eq(text(scene, desk.night.help), "") -- (no session open: no line)
   eq(text(empty, empty.parts.desk.awards.status), "No awards to export yet.")
   eq(text(empty, empty.parts.desk.drops.status), "The drop log is empty: it counts the loot windows inside dungeons and raids.")
   -- repaint paints it again while it is on screen
@@ -406,9 +406,9 @@ test("Settings: the minimap box, the key, the version and the typed commands; th
   end
   eq(scene.game.state(settings.minimap).checked, true)
   eq(text(scene, settings.minimap.label), "Show the minimap button")
-  eq(text(scene, settings.key), "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section).")
+  eq(text(scene, settings.key), "Game Menu, Key Bindings, AddOns, Intrepid Manager.")
   eq(text(scene, settings.version), "Intrepid Manager 0.0.29.")
-  eq(text(scene, settings.help), "/im help lists every typed command, the test tools included (they have no tab).") -- whole, not cut
+  eq(text(scene, settings.help), "/im help lists the typed commands.") -- whole, not cut
   -- the minimap box
   settings.minimap:SetChecked(false)
   press(scene, settings.minimap)
@@ -425,7 +425,7 @@ test("Settings: the minimap box, the key, the version and the typed commands; th
 end)
 test("every tab holds together, compact and roomy: inside the window, no control over another, every text fits its box", function()
   for _, density in ipairs({ "compact", "roomy" }) do
-    local scene = setup({ density = density, answers = "Nothing is on offer right now. Your answer window opens by itself when the loot master starts a session." })
+    local scene = setup({ density = density, answers = "Nothing is on offer right now." })
     scene.main.open()
     for i = 1, 5 do
       press(scene, tab(scene, i).button)
@@ -463,7 +463,6 @@ test("a raider sees History, Group and Settings side by side from the left; the 
   is_true(tabX(scene, 5) > tabX(scene, 4))
   is_true(visible(scene, scene.docked.history.window.frame))
   eq(visible(scene, scene.docked.session.frame), false)
-  eq(text(scene, scene.parts.topLine), "The awards announced in the loot sessions you were in, on this account.")
   -- a tab of the loot master's that something asks for (a docked window opening itself) stays hidden: the window stays on History
   scene.main.open("desk")
   eq(scene.main.current(), "history")
@@ -482,9 +481,7 @@ test("a loot master sees all five tabs; when the audience changes, the tabs foll
   scene.main.open()
   deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
   eq(scene.main.current(), "session")
-  is_true(string.find(text(scene, scene.parts.topLine), "For the loot master. Raiders need nothing here", 1, true) == 1)
   press(scene, tab(scene, 2).button)
-  eq(text(scene, scene.parts.topLine), "Every award you made as loot master on this account, and the awards you saw in other loot masters' sessions.")
   press(scene, tab(scene, 3).button) -- Raid Desk
   eq(scene.settings.mainTab, "desk")
   -- the rank is no longer there (another character, a demotion): the window moves to History, and Raid Desk is kept
@@ -503,7 +500,7 @@ test("a loot master sees all five tabs; when the audience changes, the tabs foll
   deep_eq(scene.errors, {})
 end)
 
-test("without the audience callback every tab shows (the sample windows); the tab lists and lines in words", function()
+test("without the audience callback every tab shows (the sample windows); the tab lists in words", function()
   local scene = setup()
   scene.main.open()
   deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
@@ -511,9 +508,7 @@ test("without the audience callback every tab shows (the sample windows); the ta
   local W = scene.ns.UI.MainWindow
   eq(#W.visibleTabs({ lootMaster = false }), 3)
   eq(#W.visibleTabs(nil), 5)
-  eq(W.noteOf(W.TABS[2], { lootMaster = false }), W.TABS[2].raiderNote)
-  eq(W.noteOf(W.TABS[2], { lootMaster = true }), W.TABS[2].note)
-  eq(W.noteOf(W.TABS[4], { lootMaster = false }), W.TABS[4].note)
+  deep_eq({ W.visibleTabs({ lootMaster = false })[1].id, W.visibleTabs({ lootMaster = false })[3].id }, { "history", "settings" })
 end)
 
 test("a raider's window holds together, compact and roomy", function()

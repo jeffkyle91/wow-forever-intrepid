@@ -282,7 +282,7 @@ local function getCouncilWindows()
     answers = function()
       local model = session.offerModel()
       if #model.rows == 0 then
-        return "Nothing is on offer right now. Your answer window opens by itself when the loot master starts a session."
+        return "Nothing is on offer right now."
       end
       windows.offers.update(model)
       windows.offers.show()
@@ -290,7 +290,7 @@ local function getCouncilWindows()
     voting = function()
       local model = session.votingModel()
       if not model.sid then
-        return "No vote is open. The voting window opens by itself when a loot session with a council starts."
+        return "No vote is open."
       end
       windows.voting.update(model)
       windows.voting.show()
@@ -467,7 +467,7 @@ end
 
 -- /im drops [list, all, <numbers> or dj <dungeon>]: the drops string for the Raid Desk's drop list import (core/Drops.lua), in the drops
 -- window. Which zones it holds is remembered until the next /im drops.
-local DROPS_NOTICE = "The Raid Desk cannot import drops strings yet (LOOT-008): this one is for testing."
+local DROPS_NOTICE = "The Raid Desk can't import drops strings yet."
 local DAY = 86400
 dropsChoice = { days = 7, scope = "seen in the last 7 days", includeJournal = false }
 

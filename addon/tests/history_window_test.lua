@@ -110,7 +110,7 @@ test("the status line, the count and the raid's second line, in words", function
   eq(W.countText(1, 1), "1 award")
   eq(W.countText(24, 1234), "24 of 1,234 awards")
   eq(W.countText(0, 10000), "0 of 10,000 awards")
-  eq(W.status({ history = { rows = {} }, limit = 10000 }), "Nothing kept yet (the history keeps up to 10,000 awards).")
+  eq(W.status({ history = { rows = {} }, limit = 10000 }), "")
   eq(W.raidLine({ placeText = "Molten Test Core", time = "8:05 PM" }), "Molten Test Core, 8:05 PM")
   eq(W.raidLine({ placeText = "Molten Test Core" }), "Molten Test Core")
 end)
@@ -132,7 +132,7 @@ test("opened: every award newest first, the raids newest first under All raids, 
     "Wed, Dec 9, 2026 / Molten Test Core, 8:06 PM / 3",
   })
   eq(text(scene, scene.parts.count), "5 awards")
-  eq(text(scene, scene.parts.status), "5 awards kept here since Wed, Dec 9, 2026 (up to 10,000; after that the oldest drop off).")
+  eq(text(scene, scene.parts.status), "5 awards since Wed, Dec 9, 2026.")
   eq(text(scene, scene.parts.emptyLine), "")
   deep_eq(scene.errors, {})
 end)
@@ -218,13 +218,13 @@ both("opened with words: they go in the search box", function(options)
   eq(#awardLines(scene), 2)
 end)
 
-test("an empty history says how awards get there", function()
+test("an empty history says so, once", function()
   local scene = setup()
   scene.window.open(vm(scene, {}))
   eq(#awardLines(scene), 0)
   deep_eq(raidLines(scene), { "All raids / 0 awards / " })
-  is_true(string.find(text(scene, scene.parts.emptyLine), "practice ones never", 1, true) ~= nil)
-  eq(text(scene, scene.parts.status), "Nothing kept yet (the history keeps up to 10,000 awards).")
+  eq(text(scene, scene.parts.emptyLine), "No awards yet.")
+  eq(text(scene, scene.parts.status), "")
 end)
 
 -- The tooltip's calls without the colors: "link item:1", "title Cloak", "pair Winner: Jorren", "line  ", "show".
@@ -635,12 +635,11 @@ local function seenAward(n, options)
   }
 end
 
-test("a raider's history: the awards they saw, the raider's lines, and no Export button", function()
+test("a raider's history: the awards they saw, and no Export button", function()
   local scene = setup()
   local W = scene.ns.UI.HistoryWindow
   scene.window.open(vm(scene, {}, { exporter = false }))
-  eq(text(scene, scene.parts.emptyLine), W.RAIDER_EMPTY)
-  eq(text(scene, scene.parts.hint), W.RAIDER_HINT)
+  eq(text(scene, scene.parts.emptyLine), W.EMPTY)
   eq(shown(scene, scene.parts.exportButton), false)
   scene.window.update(vm(scene, { seenAward(1), seenAward(2, { removed = true }) }, { exporter = false }))
   local lines = awardLines(scene)
@@ -678,7 +677,6 @@ test("a loot master's history holds their awards and the ones they saw; Export i
   log[#log + 1] = seenAward(1) -- the night of Dec 23: seen only
   log[#log + 1] = seenAward(9, { at = WED + 7 * DAY + 30 * 60 }) -- seen during the loot master's own night of Dec 16
   scene.window.open(vm(scene, log))
-  eq(text(scene, scene.parts.hint), W.HINT)
   is_true(shown(scene, scene.parts.exportButton))
   eq(#awardLines(scene), 7)
   local export = scene.parts.exportButton

@@ -2562,7 +2562,7 @@ function CouncilSession.new(context)
 
   -- The line that says what the session's awards are filed under (Exchange.filedParts: { before, name, after }), and whether it is a
   -- warning (before the start: Start will ask). Before the start, what a session started now would be filed under; after it, the
-  -- session's own choice. Nil without an exchange (or for a session that could not ask it).
+  -- session's own choice. Nil for a practice, without an exchange, or for a session that could not ask it.
   local function filedLine()
     local practice
     if session and session.state ~= "building" then
@@ -2571,9 +2571,8 @@ function CouncilSession.new(context)
     else
       practice = groupChat() == nil
     end
-    local Exchange = ns.Game.Exchange
-    if not Exchange or (not practice and not context.exchange) then return nil end
-    if practice then return Exchange.filedParts(nil, nil, true), false end
+    if practice then return nil, false end -- (a practice files nothing, and says nothing about it)
+    if not ns.Game.Exchange or not context.exchange then return nil end
     local ok, parts, warn = pcall(function()
       if session and session.state ~= "building" then return context.exchange.filedParts(session.filed) end
       local filing = context.exchange.filing()

@@ -96,14 +96,12 @@ local function pipes(text) return (string.gsub(text, "|", "||")) end
 
 -- The line that says what a session is filed under (`filed` is a session's choice, see above; `now` the server time), in three
 -- parts: before .. name .. after, where `name` is the raid's name as the Raid Desk sent it (nil when there is none): a window cuts
--- that part first when the line is too long. With practice set, the line of a practice. Nil when there is nothing to say.
+-- that part first when the line is too long. Nil when there is nothing to say (a practice has no line: game/CouncilSession).
 --   "Filed under: " "Molten Core" ", Wed, Dec 9 (night copied 2 hours ago)"
 --   "Filed under: the raid of Wed, Dec 9 (night copied 2 hours ago)"          (the raid has no name)
 --   "Filed under: no raid, phase 1 (night copied 2 hours ago)"                 (the night names no raid)
 --   "Filed under: no raid, only the date (no night is loaded)"  or  "(chosen at Start)"
---   "Practice: nothing is filed"
-function Exchange.filedParts(filed, now, practice)
-  if practice then return { before = "Practice: nothing is filed", after = "" } end
+function Exchange.filedParts(filed, now)
   if type(filed) ~= "table" then return nil end
   if filed.how == "date" then
     return { before = "Filed under: no raid, only the date (" .. (filed.why == "chosen" and "chosen at Start" or "no night is loaded") .. ")",
@@ -152,7 +150,7 @@ function Exchange.filingQuestion(filing, now)
   choices[#choices + 1] = { id = "date", label = "No raid (date only)" }
   return {
     title = "File this session under", warnings = { warning },
-    lines = { "Every award of this session follows your choice." }, choices = choices,
+    lines = {}, choices = choices,
   }
 end
 
@@ -277,8 +275,8 @@ function Exchange.new(context)
 
   -- The line of the Loot session tab (Exchange.filedParts) for `filed`, a session's choice (before the start: fileUnder("night"),
   -- what a session started now would be filed under unless the loot master chose otherwise).
-  function self.filedParts(filed, practice)
-    return Exchange.filedParts(filed, now(), practice)
+  function self.filedParts(filed)
+    return Exchange.filedParts(filed, now())
   end
 
   -- The question of Start (Exchange.filingQuestion) for the night loaded now.

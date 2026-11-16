@@ -443,7 +443,7 @@ test("on the whole addon Start with an old night asks above the main window: Can
   eq(game.state(choice).strata, "FULLSCREEN_DIALOG") -- above the main window (HIGH)
   eq(game.state(game.named.IntrepidManagerMain).strata, "HIGH")
   local texts = table.concat(shownTexts(game, choice), "|")
-  for _, text in ipairs({ "File this session under", "The night loaded was copied 3 days ago.", "Every award of this session follows your choice." }) do
+  for _, text in ipairs({ "File this session under", "The night loaded was copied 3 days ago." }) do
     is_true(string.find(texts, text, 1, true) ~= nil)
   end
   for _, label in ipairs({ "File under Molten Core, Sun, Dec 6", "Import a new night", "No raid (date only)", "Cancel" }) do

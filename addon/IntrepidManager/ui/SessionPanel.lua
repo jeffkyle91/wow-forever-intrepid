@@ -3,8 +3,9 @@
 --
 -- On the left the items of the session, one line each (picture, name in the color of its quality, how many answered, and before the
 -- start a button to take it out); a click picks the item whose answers the right side shows. Below them the status line, the line
--- that says what the session's awards are filed under, the "Decided by" boxes (Council, Roll or Other: how the awards are recorded
--- as decided, a setting that stays until it is changed), the timer, and the button that starts the session. On the right the answers to the picked item, best claim first, each raider's name in the color of their
+-- that says what the session's awards are filed under (none in a practice), the "Decided by" boxes (Council, Roll or Other: how the
+-- awards are recorded as decided, a setting that stays until it is changed), the timer, and the button that starts the session. No line
+-- explains a control (the loot owner, 2026-11-16). On the right the answers to the picked item, best claim first, each raider's name in the color of their
 -- class (the hello tells it), the answer, and the note. While the session runs the times and answers update every second; when it
 -- is over the button starts a new one.
 --
@@ -63,12 +64,9 @@ ns.UI.SessionPanel = SessionPanel
 
 local NAME = "IntrepidManagerLootSession"
 local VISIBLE = 12
-local HINT = "Add the items you want to hand out with Add from bags, then press Start. Raiders who have the addon are offered them "
-  .. "with a timer and answer in their own window; their answers show here."
 local CLAIM_SHADES = { b = "gold", u = "good", o = "warn", p = "muted" }
 -- The "Decided by" boxes: the value, the words, and the width of the words.
 SessionPanel.DECISIONS = { { "council", "Council", 50 }, { "roll", "Roll", 30 }, { "other", "Other", 38 } }
-SessionPanel.DECIDED_HINT = "Every award records it. It stays until you change it."
 
 -- "7/9 responses logged": every raider's answer to every item counts one; a model without the count says how many answered.
 function SessionPanel.loggedText(model)
@@ -219,7 +217,7 @@ function SessionPanel.new(kit, callbacks, options)
   status:SetPoint("TOPLEFT", pad, -statusTop)
   local filedLine = kit.label(body, "", { width = inner, color = colors.muted })
   filedLine:SetPoint("TOPLEFT", pad, -filedTop)
-  -- "Decided by": three boxes, one ticked (a click on the ticked one keeps it ticked), and what they mean
+  -- "Decided by": three boxes, one ticked (a click on the ticked one keeps it ticked)
   local decidedWidth = 70
   local decidedLabel = kit.label(body, "Decided by", { width = decidedWidth })
   decidedLabel:SetPoint("TOPLEFT", pad, -decidedTop - 2)
@@ -232,9 +230,6 @@ function SessionPanel.new(kit, callbacks, options)
     decisionX = decisionX + m.check + 2 + choice[3] + gap * 2
     decisionBoxes[#decisionBoxes + 1] = box
   end
-  local decidedHint = kit.label(body, "", { width = inner - decisionX, color = colors.muted })
-  decidedHint:SetPoint("TOPLEFT", decisionX + gap, -decidedTop - 2)
-  decidedHint:SetText(kit.fit(SessionPanel.DECIDED_HINT, inner - decisionX - gap))
   local countsLine = kit.label(body, "", { width = rightWidth })
   countsLine:SetPoint("TOPLEFT", rightX, -countsTop)
   local headWho = kit.label(body, "RAIDER", { color = colors.muted, width = whoWidth })
@@ -252,8 +247,6 @@ function SessionPanel.new(kit, callbacks, options)
   hideMissing:SetPoint("TOPLEFT", rightX + rightWidth - hideWidth, -headsTop + 1)
   local rightList = kit.scrollList(body, rightWidth, tableHeight)
   rightList.frame:SetPoint("TOPLEFT", rightX, -tableTop)
-  local hint = kit.label(body, HINT, { wrap = true, width = rightWidth - gap * 2, color = colors.muted })
-  hint:SetPoint("TOPLEFT", rightX + gap, -countsTop)
 
   -- bottom: the timer and the buttons
   local timerLabel = kit.label(body, "Timer", { width = 40 })
@@ -428,7 +421,6 @@ function SessionPanel.new(kit, callbacks, options)
       if item.n == selected then data = item end
     end
     local rows = data and call("rows", data.n) or {}
-    hint:SetShown(#current.items == 0)
     answersHead:SetText(data and ("ANSWERS - " .. kit.fit(data.name or "?", answersHeadWidth - 70)) or "ANSWERS")
     local started = current.state ~= "none" and current.state ~= "building"
     countsLine:SetText(data and kit.fit(SessionPanel.detailText(started and (data.counts or {}) or nil, data.source, data.voted,
@@ -581,7 +573,7 @@ function SessionPanel.new(kit, callbacks, options)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, decidedHint = decidedHint, countsLine = countsLine, hint = hint, hideMissing = hideMissing,
+    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing,
     add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }

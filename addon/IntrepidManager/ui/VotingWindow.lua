@@ -21,7 +21,7 @@
 --   rows(n)            the candidates of item n: { { who, code, label, note, class, votes, voters, mine, leader, canVote, winner }, ... }
 --   vote(n, who)       the Vote button of a row (pressed on the raider voted for, it takes the vote back)
 --
--- VotingWindow.statusText(model, item), VotingWindow.itemCount(model, item) and VotingWindow.hintText(model) are the sentences, for
+-- VotingWindow.statusText(model, item) and VotingWindow.itemCount(model, item) are the sentences, for
 -- the tests.
 
 local _, ns = ...
@@ -50,15 +50,6 @@ end
 function VotingWindow.itemCount(model, item)
   if item.winner then return "won" end
   return (item.voted or 0) .. "/" .. (model.councilSize or 0)
-end
-
--- The line at the bottom: what this player can do.
-function VotingWindow.hintText(model)
-  if model.state == "none" then return "The window fills when a loot master starts a session." end
-  if model.council then
-    return "You are on the council: one vote per item. Vote again to move it; press Voted to take it back. Votes close when the time is up."
-  end
-  return "Only the council votes (" .. (model.rank or "?") .. " and higher, and the loot master). Hover a vote count to see who voted."
 end
 
 function VotingWindow.new(kit, callbacks)
@@ -90,8 +81,7 @@ function VotingWindow.new(kit, callbacks)
   local tableTop = headsTop + header
   local tableHeight = listHeight - (tableTop - listTop)
   local rowHeight = m.row
-  local hintTop = listTop + listHeight + gap
-  local height = hintTop + header * 2 + pad + 28
+  local height = listTop + listHeight + gap + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
   local whoWidth, claimWidth = 124, 80
@@ -125,8 +115,6 @@ function VotingWindow.new(kit, callbacks)
   rightList.frame:SetPoint("TOPLEFT", rightX, -tableTop)
   local empty = kit.label(body, "", { width = rightWidth - gap * 2, color = colors.muted })
   empty:SetPoint("TOPLEFT", rightX + gap, -tableTop - gap)
-  local hint = kit.label(body, "", { wrap = true, width = inner, color = colors.muted })
-  hint:SetPoint("TOPLEFT", pad, -hintTop)
 
   local leftRows, rightRows = {}, {}
   local current = { state = "none", items = {} }
@@ -283,7 +271,6 @@ function VotingWindow.new(kit, callbacks)
     current = model or { state = "none", items = {} }
     current.items = current.items or {}
     if selected == nil or not pickedItem() then selected = current.items[1] and current.items[1].n or nil end
-    hint:SetText(VotingWindow.hintText(current))
     self.paintLeft()
     self.paintRight()
   end
@@ -309,7 +296,7 @@ function VotingWindow.new(kit, callbacks)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, votesHead = votesHead, status = status, hint = hint, empty = empty, headVotes = headVotes,
+    window = window, itemsHead = itemsHead, votesHead = votesHead, status = status, empty = empty, headVotes = headVotes,
     leftList = leftList, rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }
   self.metrics = { width = width, height = height, rowHeight = rowHeight, visible = VISIBLE }

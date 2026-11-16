@@ -677,7 +677,7 @@ test("a practice comes back after a /reload and still sends nothing and logs not
   reload(scene, master)
   near(numberAfter(master, "your practice session of 1:30 AM is back: 2 items, 1 awarded, 1 to hand out, "), 55)
   eq(master.council.masterModel().practice, true)
-  eq(master.council.masterModel().filed.before, "Practice: nothing is filed")
+  eq(master.council.masterModel().filed, nil) -- (a practice has no filed line)
   eq(master.council.offerModel().rows[1].myCode, "u")
   master.council.respond("2 pass")
   master.council.award(2, "guild bank")

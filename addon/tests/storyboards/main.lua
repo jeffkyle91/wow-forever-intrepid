@@ -9,7 +9,7 @@ local FILES = { "core/Names", "core/Council", "core/History", "ui/Kit", "ui/Samp
 return function(story)
   story.describe("Main window",
     "One window with a tab for each part of the addon, along the bottom: Loot session, History, Raid Desk, Group and Settings. "
-    .. "The line at the top says who a tab is for. Answer window and Voting window, bottom right on every tab, open those two windows "
+    .. "Answer window and Voting window, bottom right on every tab, open those two windows "
     .. "again. The minimap button opens and closes it; it can be dragged around the minimap. Since 0.0.33 Loot session and Raid Desk "
     .. "show only for the guild rank Officer Alt and higher (or a session of one's own): a raider's window has History, Group and "
     .. "Settings, and their History holds the awards announced in the sessions they were in.")
@@ -47,7 +47,7 @@ return function(story)
       deskModel = Sample.desk,
       councilModel = function() return Sample.council() end,
       settingsModel = function() return { rank = "Officer Alt", minimapShown = true, version = "0.0.29" } end,
-      answers = function() return "Nothing is on offer right now. Your answer window opens by itself when the loot master starts a session." end,
+      answers = function() return "Nothing is on offer right now." end,
     }, { settings = {} })
     docked.session = ns.UI.SessionPanel.new(kit, { model = function() return panelModel end, rows = function(n) return panelRows[n] or {} end },
       { dock = main.dock("session") })
@@ -71,11 +71,19 @@ return function(story)
   story.snap("Group: the addon versions in the group, and who is on the council")
 
   game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
-  story.snap("Settings: the minimap button, the key, the version (the council rank is fixed in the addon)")
+  story.snap("Settings: the minimap button, the key, the version")
 
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
   game.fire(main.parts.answer, "OnClick", "LeftButton")
-  story.snap("Answer window pressed with nothing on offer: the line at the top says so")
+  story.snap("Answer window pressed with nothing on offer: a short line beside the buttons says so")
+
+  -- Nothing queued yet, outside a group: the status line, no filed line, the Decided by boxes, and an empty answers table
+  open(nil, function(model, _, rows)
+    for n in pairs(rows) do rows[n] = nil end
+    model.state, model.items, model.remaining, model.answers, model.expected, model.responders = "none", {}, nil, nil, nil, 0
+    model.councilSize, model.filed, model.filedWarn, model.notice, model.pending, model.decision = nil, nil, nil, nil, 0, "council"
+  end)
+  story.snap("Loot session with nothing queued")
 
   -- A raider (below Officer Alt): three tabs, and the window opens on History, the awards they saw
   local raiderMain, raiderGame = open(nil, nil, { audience = { lootMaster = false }, raider = true })

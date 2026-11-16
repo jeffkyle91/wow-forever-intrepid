@@ -21,9 +21,11 @@
 --   exchange.filedParts(filed)              -- the line that says what a session is filed under, for the Loot session tab
 --   exchange.filingQuestion()               -- what Start asks when no night is loaded or the one loaded is old (a dialog's model)
 --   exchange.beginSession(key)              -- a loot session starts (key tells it from the others of this load)
---   exchange.awarded(key, entry, winner, votes, filed) -- item `entry` ({ n, item, name }) goes to `winner` (a full name, or
---                                               "Disenchant" or "Guild bank"); votes is the session's votes on it (core/Votes
---                                               snapshot), or nil; filed is the session's choice (session.filed)
+--   exchange.awarded(key, entry, winner, votes, filed, decision) -- item `entry` ({ n, item, name }) goes to `winner` (a full
+--                                               name, or "Disenchant" or "Guild bank"); votes is the session's votes on it
+--                                               (core/Votes snapshot), or nil; filed is the session's choice (session.filed);
+--                                               decision is how it was decided, "council", "roll" or "other" (the loot master's
+--                                               "Decided by" setting; anything else is "council", as before 0.0.32)
 --   exchange.unawarded(key, entry)          -- the award is taken back
 --   exchange.given(key, entry, how)         -- the item reached the winner: how is "trade", "master-loot" or "manual"
 --   exchange.exportModel(everything)        -- the view-model of ui/ExportWindow
@@ -58,6 +60,8 @@ local MAX_LOG = 10000
 Exchange.MAX_LOG = MAX_LOG
 -- The fields an award keeps for the addon alone: the export leaves them out (the spec has no such field).
 local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true }
+-- How an award was decided (spec section 6.1), picked by the loot master: the "Decided by" setting of the Loot session tab.
+Exchange.DECISIONS = { council = true, roll = true, other = true }
 Exchange.PSEUDO_LABEL = { disenchant = "Disenchant", ["guild-bank"] = "Guild bank" }
 
 -- "disenchant" or "guild-bank" for the labels of the pseudo recipients (any case, "guild bank" or "guild-bank"), else nil.
@@ -322,7 +326,7 @@ function Exchange.new(context)
     return candidates[1]
   end
 
-  local function newRecord(key, entry, winner, votes, filed)
+  local function newRecord(key, entry, winner, votes, filed, decision)
     local info = sessionInfo(key)
     local number = info.next
     info.next = number + 1
@@ -352,7 +356,7 @@ function Exchange.new(context)
       player = rosterEntry(winner)
       if player then record.toId = player.id end
     end
-    record.decision = "council"
+    record.decision = Exchange.DECISIONS[decision] and decision or "council"
     local priority = priorityFor(itemId, player)
     if priority then
       record.priority = priority.id
@@ -386,10 +390,10 @@ function Exchange.new(context)
     record.rev = Ids.nextRev(record.rev, now())
   end
 
-  function self.awarded(key, entry, winner, votes, filed)
+  function self.awarded(key, entry, winner, votes, filed, decision)
     local previous = current[key .. "/" .. entry.n]
     if previous then removeRecord(previous) end
-    return newRecord(key, entry, winner, votes, filed)
+    return newRecord(key, entry, winner, votes, filed, decision)
   end
 
   function self.unawarded(key, entry)

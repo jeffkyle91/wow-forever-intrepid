@@ -56,6 +56,7 @@ local function setup(options)
     bags = record("bags"), remove = record("remove"), start = record("start"), finish = record("finish"), reset = record("reset"),
     award = record("award"), unaward = record("unaward"), trade = record("trade"), versions = record("versions"),
     importNight = record("importNight"), exportAwards = record("exportAwards"), history = record("history"), vote = record("vote"),
+    decide = record("decide"),
   })
   scene.parts = scene.panel.parts
   return scene
@@ -132,6 +133,27 @@ test("the buttons call what they should: Add from bags, take out, Start with the
   scene.panel.update(scene.model)
   press(scene, scene.parts.new)
   deep_eq({ scene.calls[4], scene.calls[5] }, { { "finish" }, { "reset" } })
+end)
+
+test("the Decided by boxes tick the setting (Council when the model has none), and a click on one calls decide", function()
+  local scene = setup({ model = model("building", 1, { decision = "roll" }) })
+  scene.panel.show()
+  local boxes = scene.parts.decisions
+  eq(#boxes, 3)
+  eq(text(scene, scene.parts.decided), "Decided by")
+  deep_eq({ text(scene, boxes[1].label), text(scene, boxes[2].label), text(scene, boxes[3].label) }, { "Council", "Roll", "Other" })
+  deep_eq({ boxes[1]:GetChecked(), boxes[2]:GetChecked(), boxes[3]:GetChecked() }, { false, true, false })
+  eq(text(scene, scene.parts.decidedHint), "Every award records it. It stays until you change it.")
+  scene.model = model("running", 1, { decision = "council" })
+  press(scene, boxes[1])
+  deep_eq(scene.calls[#scene.calls], { "decide", "council" })
+  deep_eq({ boxes[1]:GetChecked(), boxes[2]:GetChecked(), boxes[3]:GetChecked() }, { true, false, false })
+  -- a click on the ticked box keeps it ticked
+  press(scene, boxes[1])
+  is_true(boxes[1]:GetChecked())
+  scene.panel.update(model("closed", 1))
+  deep_eq({ boxes[1]:GetChecked(), boxes[2]:GetChecked(), boxes[3]:GetChecked() }, { true, false, false })
+  eq(#scene.errors, 0)
 end)
 
 test("a timer that is not a number from 5 to 600 is refused in the window and nothing is started", function()

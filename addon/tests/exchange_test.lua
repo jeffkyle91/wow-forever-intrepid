@@ -112,6 +112,20 @@ test("an award is a record of the spec: ids from the session, the revision at th
   eq(db.awards.log[1], record)
 end)
 
+test("an award records the decision it is given (the loot master's Decided by setting); anything else is council", function()
+  local _, _, _, result = imported()
+  local _, player = someone(result)
+  local bare = engine()
+  local rolled = bare.awarded("c1", entry(1, 900001, "Blade of the Fixture"), fullName(player), nil, nil, "roll")
+  eq(rolled.decision, "roll")
+  is_true(valid(rolled))
+  eq(bare.awarded("c1", entry(2, 900002, "Ring of the Fixture"), fullName(player), nil, nil, "other").decision, "other")
+  eq(bare.awarded("c1", entry(3, 900003, "Cloak of the Fixture"), fullName(player), nil, nil, "epgp").decision, "council")
+  eq(bare.awarded("c1", entry(4, 900004, "Boots of the Fixture"), fullName(player)).decision, "council")
+  -- awarded again: the new award records the decision given now
+  eq(bare.awarded("c1", entry(1, 900001, "Blade of the Fixture"), fullName(player), nil, nil, "council").decision, "council")
+end)
+
 test("without a night an award still has everything the spec requires: no phase, raid, roster id or priority, and the decision", function()
   local exchange, _, _, result = imported()
   local _, player = someone(result)

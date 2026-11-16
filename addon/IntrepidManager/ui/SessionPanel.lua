@@ -3,7 +3,8 @@
 --
 -- On the left the items of the session, one line each (picture, name in the color of its quality, how many answered, and before the
 -- start a button to take it out); a click picks the item whose answers the right side shows. Below them the status line, the line
--- that says what the session's awards are filed under, the timer, and the button that starts the session. On the right the answers to the picked item, best claim first, each raider's name in the color of their
+-- that says what the session's awards are filed under, the "Decided by" boxes (Council, Roll or Other: how the awards are recorded
+-- as decided, a setting that stays until it is changed), the timer, and the button that starts the session. On the right the answers to the picked item, best claim first, each raider's name in the color of their
 -- class (the hello tells it), the answer, and the note. While the session runs the times and answers update every second; when it
 -- is over the button starts a new one.
 --
@@ -20,6 +21,7 @@
 --     filed = { before, name, after } (what the awards are filed under, game/Exchange's filedParts: "Filed under: " "Molten Core"
 --             ", Wed, Dec 9 (night copied 2 hours ago)"; name, the raid's, is cut first when the line is too long) or nil (no line),
 --     filedWarn = true (before the start: no night or an old one, so Start asks first; the line is in the warning color),
+--     decision = "council" | "roll" | "other" (the "Decided by" setting: how every award from now on is recorded as decided),
 --   }
 --
 -- The callbacks (each in pcall):
@@ -41,6 +43,7 @@
 --   importNight()         the Import night button: open the window that takes the night string of the Raid Desk
 --   exportAwards()        the Export awards button: open the window with the awards string for the Raid Desk
 --   history()             the History button: open the loot history
+--   decide(value)         a "Decided by" box was ticked: "council", "roll" or "other" (it stays until it is changed)
 --
 -- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
 --
@@ -63,6 +66,9 @@ local VISIBLE = 12
 local HINT = "Add the items you want to hand out with Add from bags, then press Start. Raiders who have the addon are offered them "
   .. "with a timer and answer in their own window; their answers show here."
 local CLAIM_SHADES = { b = "gold", u = "good", o = "warn", p = "muted" }
+-- The "Decided by" boxes: the value, the words, and the width of the words.
+SessionPanel.DECISIONS = { { "council", "Council", 50 }, { "roll", "Roll", 30 }, { "other", "Other", 38 } }
+SessionPanel.DECIDED_HINT = "Every award records it. It stays until you change it."
 
 -- "7/9 responses logged": every raider's answer to every item counts one; a model without the count says how many answered.
 function SessionPanel.loggedText(model)
@@ -177,7 +183,8 @@ function SessionPanel.new(kit, callbacks, options)
   local rowHeight = m.row
   local statusTop = listTop + listHeight + gap
   local filedTop = statusTop + header
-  local barTop = filedTop + header + gap * 2
+  local decidedTop = filedTop + header + gap
+  local barTop = decidedTop + m.check + gap * 2
   local height = barTop + m.button + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
@@ -212,6 +219,22 @@ function SessionPanel.new(kit, callbacks, options)
   status:SetPoint("TOPLEFT", pad, -statusTop)
   local filedLine = kit.label(body, "", { width = inner, color = colors.muted })
   filedLine:SetPoint("TOPLEFT", pad, -filedTop)
+  -- "Decided by": three boxes, one ticked (a click on the ticked one keeps it ticked), and what they mean
+  local decidedWidth = 70
+  local decidedLabel = kit.label(body, "Decided by", { width = decidedWidth })
+  decidedLabel:SetPoint("TOPLEFT", pad, -decidedTop - 2)
+  local decisionBoxes, decisionX = {}, pad + decidedWidth + gap
+  for _, choice in ipairs(SessionPanel.DECISIONS) do
+    local box = kit.check(body, choice[2])
+    box.value = choice[1]
+    box:SetPoint("TOPLEFT", decisionX, -decidedTop)
+    box.label:SetWidth(choice[3])
+    decisionX = decisionX + m.check + 2 + choice[3] + gap * 2
+    decisionBoxes[#decisionBoxes + 1] = box
+  end
+  local decidedHint = kit.label(body, "", { width = inner - decisionX, color = colors.muted })
+  decidedHint:SetPoint("TOPLEFT", decisionX + gap, -decidedTop - 2)
+  decidedHint:SetText(kit.fit(SessionPanel.DECIDED_HINT, inner - decisionX - gap))
   local countsLine = kit.label(body, "", { width = rightWidth })
   countsLine:SetPoint("TOPLEFT", rightX, -countsTop)
   local headWho = kit.label(body, "RAIDER", { color = colors.muted, width = whoWidth })
@@ -488,6 +511,7 @@ function SessionPanel.new(kit, callbacks, options)
     filedLine:SetText(type(filed) == "table" and kit.fitAround(filed.before, filed.name, filed.after, inner) or "")
     local filedShade = current.filedWarn and colors.warn or colors.muted
     filedLine:SetTextColor(filedShade[1], filedShade[2], filedShade[3])
+    for _, box in ipairs(decisionBoxes) do box:SetChecked(box.value == (current.decision or "council")) end
     startButton:SetShown(building)
     startButton:SetEnabled(#current.items > 0)
     endButton:SetShown(state == "running")
@@ -505,6 +529,13 @@ function SessionPanel.new(kit, callbacks, options)
   importButton:SetScript("OnClick", kit.safe(function() call("importNight") end))
   exportButton:SetScript("OnClick", kit.safe(function() call("exportAwards") end))
   historyButton:SetScript("OnClick", kit.safe(function() call("history") end))
+  for _, box in ipairs(decisionBoxes) do
+    box:SetScript("OnClick", kit.safe(function()
+      call("decide", box.value)
+      local fresh = call("model")
+      if fresh then self.update(fresh) end
+    end))
+  end
   startButton:SetScript("OnClick", kit.safe(function()
     local seconds = tonumber(timerBox:GetText())
     if not seconds or seconds < ns.Council.MIN_TIMER or seconds > ns.Council.MAX_TIMER then
@@ -550,7 +581,7 @@ function SessionPanel.new(kit, callbacks, options)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, countsLine = countsLine, hint = hint, hideMissing = hideMissing,
+    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, decidedHint = decidedHint, countsLine = countsLine, hint = hint, hideMissing = hideMissing,
     add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }

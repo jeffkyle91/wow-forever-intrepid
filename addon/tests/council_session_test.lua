@@ -452,7 +452,7 @@ test("respond and offers say what to do when the words are wrong or nothing is o
   raider.council.offers()
   is_true(said(raider, "nothing is on offer."))
   raider.council.command("whatever")
-  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new. Then /im award <n> <name> and /im trade <name>."))
+  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>."))
 end)
 
 test("the windows hear about the queue, the offers, the answers and the end through their hooks", function()
@@ -863,6 +863,35 @@ test("New session drops a session with nothing waiting at once", function()
   other.world.advance(2)
   other.master.council.reset() -- given: nothing to lose
   eq(other.master.council.session(), nil)
+end)
+
+test("the Decided by setting: every award records the one in force, it stays until changed, and the chat says what it is", function()
+  local scene = tradingPair({ exchange = true, ids = { 101, 102, 103 } })
+  local master = scene.master
+  master.council.command("decided")
+  is_true(said(master, "awards are recorded as decided by Council. /im session decided council, roll or other changes it."))
+  eq(master.council.masterModel().decision, "council")
+  master.council.award(1, "Mirelle Dunmore")
+  master.council.command("decided Roll")
+  is_true(said(master, "awards from now on are recorded as decided by Roll. It stays until you change it."))
+  eq(master.db.settings.decision, "roll")
+  eq(master.council.masterModel().decision, "roll")
+  master.council.award(2, "Mirelle Dunmore")
+  local log = master.exchange.log()
+  eq(log[1].decision, "council")
+  eq(log[2].decision, "roll")
+  -- a word it does not know changes nothing
+  master.council.decide("greed")
+  is_true(said(master, "decided takes council, roll or other."))
+  eq(master.db.settings.decision, "roll")
+  -- an item awarded again records the setting of that moment
+  master.council.decide("other")
+  master.council.award(1, "Mirelle Dunmore")
+  eq(log[1].status, "removed")
+  eq(log[#log].decision, "other")
+  -- a saved value this build does not know reads as council
+  master.db.settings.decision = "epgp"
+  eq(master.council.masterModel().decision, "council")
 end)
 
 test("every award, take-back and delivery of a session is recorded for the Raid Desk, with ids from the session", function()

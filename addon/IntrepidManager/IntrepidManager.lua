@@ -185,7 +185,7 @@ local function runJournal(argument)
   out("Type /reload to save the check to a file.")
 end
 
--- /im session [add, bags, bag, list, remove, start, results, end], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
+-- /im session [add, bags, bag, list, remove, start, results, end, decided], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
 -- session (game/CouncilSession.lua). Every client listens for offers from the moment the addon loads (see ADDON_LOADED below).
 local function getCouncil()
   if not council then
@@ -283,6 +283,7 @@ local function getCouncilWindows()
     bags = function() windows.picker.show() end,
     remove = session.removeItem, start = function(seconds) session.start(tostring(seconds)) end,
     finish = session.finish, reset = session.reset, award = session.award, unaward = session.unaward, trade = session.trade,
+    decide = session.decide,
     versions = session.versions, vote = function(n, who) session.vote(n, who, nil, true) end,
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function()
@@ -621,7 +622,7 @@ end
 -- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
 -- is also in the main window.
 local function helpText()
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results or end], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's

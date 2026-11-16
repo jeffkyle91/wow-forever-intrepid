@@ -555,6 +555,19 @@ test("an award whispered by anybody but the loot master changes nothing on a rai
   eq(raider.council.votingModel().items[1].winner, "Orrin Vale")
 end)
 
+test("the Decided by setting survives a /reload and a new session: it stays until the loot master changes it", function()
+  local scene = group()
+  local master = scene.master
+  master.council.decide("roll")
+  reload(scene, master)
+  eq(master.council.masterModel().decision, "roll")
+  start(scene, 60, 101)
+  master.council.command("start 60 date")
+  scene.world.advance(1)
+  master.council.award(1, RAIDER)
+  eq(master.exchange.log()[1].decision, "roll")
+end)
+
 test("a saved session goes when the loot master is done with it, or after 12 hours: dropped at login with one line, never restored", function()
   local scene = group()
   local master, raider = scene.master, scene.raider

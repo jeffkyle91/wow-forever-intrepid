@@ -12,6 +12,8 @@
 --                                                   night loaded, or one copied more than 18 hours ago, it asks first what the
 --                                                   awards are filed under (a dialog, or typed: raid or date after the seconds)
 --                 /im session results [item]        who answered what;  /im session end  ends it now
+--                 /im session decided [council, roll or other]  how the awards are decided (the "Decided by" boxes of the
+--                                                   Loot session tab): every award records it; it stays until changed
 --                 /im award <item> <name>           award an item to a raider (or the Award button next to their answer)
 --                 /im trade <name>                  trade a raider everything that is awarded to them (or the Trade button)
 --   Raider:       /im offers                        what is on offer;   /im respond <item> <bis, up, os or pass> [note]
@@ -29,6 +31,11 @@
 -- the one loaded is old: hooks.onFilingChoice(request) shows the question (request.question, the dialog's model) and the answer is
 -- request.choose("night" or "date"); nothing is sent before it. The choice is kept on the session (session.filed) and handed to the
 -- exchange with every award, also one changed after the session ended. masterModel().filed is the line that says it.
+--
+-- How the awards are decided (the loot owner's decision of 2026-11-16): the loot master's "Decided by" setting, council, roll or other,
+-- kept in IntrepidManagerDB.settings.decision until it is changed (through sessions, /reloads and logins). Each award records the
+-- setting of the moment it is made (an award made again records it again); "council" when nothing was ever chosen. It changes
+-- nothing else: the council and its voting windows are the same in every session.
 --
 -- A session survives a /reload, a disconnect or a logout (the loot owner's decisions 2a to 5a of 2026-11-15). The game writes
 -- IntrepidManagerDB only at /reload, logout or exit, so the session lives in its tables as it changes (a game crash still loses what
@@ -721,6 +728,13 @@ function CouncilSession.new(context)
     return Votes.DEFAULT_RANK
   end
   if type(db.settings) == "table" then db.settings.councilRank = nil end
+
+  -- How the awards are decided: the setting, or "council" when none (or one this build does not know) was chosen.
+  local DECISION_LABEL = { council = "Council", roll = "Roll", other = "Other" }
+  local function decision()
+    local chosen = type(db.settings) == "table" and db.settings.decision or nil
+    return DECISION_LABEL[chosen] and chosen or "council"
+  end
 
   -- What the game tells of our guild: its name, the ranks known (as { name, index }: the guild's own list of rank names, then the
   -- ranks of the roster and of the group) and the rank index of each name known (key -> index). Nil when the player is not in a guild.
@@ -1467,7 +1481,7 @@ function CouncilSession.new(context)
     trace("award", n, nil)
     local board = boards[session.id]
     exchange("awarded", session.id, entry, realName(name), board and board.votes.snapshot(n, eligibleOf(session.id, n)) or nil,
-      session.filed)
+      session.filed, decision())
     touched("exchange")
     tellAward(n, realName(name))
     local pseudo = name == PSEUDO_LABEL["disenchant"] or name == PSEUDO_LABEL["guild bank"]
@@ -2383,6 +2397,21 @@ function CouncilSession.new(context)
   -- Commands
   ---------------------------------------------------------------------------------------------------------------
 
+  -- The "Decided by" setting (the boxes of the Loot session tab, or typed): "council", "roll" or "other" (any case). Nothing says
+  -- what it is now. A new value is kept for every award from now on, until it is changed.
+  function self.decide(text)
+    local word = string.lower(string.match(text or "", "^%s*(%a*)") or "")
+    if word == "" then
+      return say("awards are recorded as decided by " .. DECISION_LABEL[decision()] .. ". /im session decided council, roll or other"
+        .. " changes it.")
+    end
+    if not DECISION_LABEL[word] then return say("decided takes council, roll or other.") end
+    if type(db.settings) ~= "table" then db.settings = {} end
+    db.settings.decision = word
+    say("awards from now on are recorded as decided by " .. DECISION_LABEL[word] .. ". It stays until you change it.")
+    fire("onQueueChanged")
+  end
+
   function self.status()
     local text
     if session and session.state == "running" then
@@ -2392,7 +2421,7 @@ function CouncilSession.new(context)
     else
       text = "no session"
     end
-    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
+    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
   end
 
   -- What follows /im session.
@@ -2420,6 +2449,8 @@ function CouncilSession.new(context)
       self.reset()
     elseif word == "status" then
       self.status()
+    elseif word == "decided" or word == "decide" then
+      self.decide(rest)
     elseif word == "" or word == "window" or word == "open" then
       fire("onOpen") -- the window of the loot master (the main file opens it)
       if not self.hooks.onOpen then self.status() end
@@ -2498,6 +2529,7 @@ function CouncilSession.new(context)
       hellos = countOf(acks), group = GetNumGroupMembers(),
     }
     model.filed, model.filedWarn = filedLine()
+    model.decision = decision()
     if session then
       for _, entry in ipairs(session.items()) do
         model.items[#model.items + 1] = {

@@ -1,6 +1,11 @@
 -- Intrepid Manager: the loot history window (/im history, and History in the loot session window). Frames only: it shows the
--- history it was given (core/History.lua builds it from the awards log), filters it as the loot master types and picks, and calls
--- the callbacks it was given.
+-- history it was given (core/History.lua builds it from the awards log and the awards this client saw), filters it as the player
+-- types and picks, and calls the callbacks it was given.
+--
+-- Since 0.0.33 everyone has it (the loot owner's decision of 2026-11-16): a raider's history is the awards announced in the loot
+-- sessions they were in, a loot master's is their own awards and those. Export is the loot master's alone (vm.exporter): a raider's
+-- window has no Export button, and a loot master's Export copies only the awards they made, so it is off for a night or raid of
+-- awards they only saw.
 --
 -- Top: the search box (a player, an item, a dungeon or raid, or a date), the Raider dropdown (one winner, with a find box) and the
 -- Dates dropdown (the last 7, 30 or 90 days, or one month). Left, the nights, newest first: an evening of loot wherever it was, with
@@ -19,6 +24,7 @@
 --     today   = 20796,                       -- History.dayNumber of today, for "the last 7 days"
 --     limit   = 10000,                       -- how many awards the log keeps
 --     search  = "dec 9",                     -- optional: put in the search box when the window opens
+--     exporter = false,                      -- optional: false for a raider (no Export button, the raider's lines); default true
 --   }
 --
 -- The callbacks (each in kit.safe):
@@ -35,8 +41,11 @@ ns.UI.HistoryWindow = HistoryWindow
 local NAME = "IntrepidManagerHistory"
 local VISIBLE = 20 -- award lines on screen; the night list shows half as many, two lines each
 local CHOICES = 12 -- lines of a dropdown's list
-local HINT = "Only this account's awards. Pick a night or a raid on the left, then Export to copy just that one for the Raid Desk."
-local EMPTY = "No awards yet. The awards you make as loot master are kept here; practice awards never are."
+local HINT = "Pick a night or a raid on the left: Export copies the awards you made in it for the Raid Desk (never the ones you saw)."
+local EMPTY = "No awards yet. Your awards as loot master and the ones you see are kept here; practice ones never."
+local RAIDER_HINT = "Hover an award for the details: when, where, and which loot master announced it."
+local RAIDER_EMPTY = "No awards yet. Every award announced in a loot session you are in is kept here."
+HistoryWindow.HINT, HistoryWindow.EMPTY, HistoryWindow.RAIDER_HINT, HistoryWindow.RAIDER_EMPTY = HINT, EMPTY, RAIDER_HINT, RAIDER_EMPTY
 local NOTHING = "Nothing matches."
 
 local function number(n)
@@ -71,9 +80,11 @@ function HistoryWindow.raidLine(raid)
   return raid.placeText .. (raid.time and (", " .. raid.time) or "")
 end
 
--- Where an award stands, in full: "Given in a trade, 9:47 PM", "Awarded, not given yet" or "Taken back".
+-- Where an award stands, in full: "Given in a trade, 9:47 PM", "Awarded, not given yet" or "Taken back". An award this client only
+-- saw is "Awarded" (whether it was given, only the loot master knows).
 function HistoryWindow.stateText(row)
   if row.removed then return "Taken back" end
+  if row.seen then return "Awarded" end
   if not row.received then return "Awarded, not given yet" end
   local text = "Given"
   if row.givenHow then text = text .. " " .. row.givenHow end
@@ -92,6 +103,7 @@ function HistoryWindow.details(row)
   add("Raid", row.raid and row.raid.label or row.placeText)
   add("Boss", row.encounter)
   add("Decided by", row.how)
+  add("Loot master", row.master)
   add("State", HistoryWindow.stateText(row))
   return lines, row.note
 end
@@ -177,6 +189,15 @@ function HistoryWindow.entries(history, counts, total, selected)
     end
   end
   return list
+end
+
+-- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master, not only awards it saw? Export
+-- copies only those.
+function HistoryWindow.hasOwn(history, entry)
+  for _, row in ipairs(history.rows or {}) do
+    if (row.night == entry or row.raid == entry) and not row.seen then return true end
+  end
+  return false
 end
 
 -- Does every word start a word of `text`? (The dropdown's find box: "jor" finds Jorren Ashvale, "ash" too.)
@@ -301,7 +322,7 @@ function HistoryWindow.new(kit, callbacks, options)
   end
 
   local shownRows, shownRaids = {}, {} -- what the lists show now
-  local current = { history = { rows = {}, raids = {}, nights = {} }, year = 0, limit = 0 }
+  local current = { history = { rows = {}, raids = {}, nights = {} }, year = 0, limit = 0, exporter = true }
   local selected -- the night or the raid picked, or nil for all of them
   local raider, period -- the filters picked: a winner as the rows write it, a choice of History.periods; nil for all
   local paintAll
@@ -577,13 +598,13 @@ function HistoryWindow.new(kit, callbacks, options)
     datesDrop.say(period and period.label or "Any")
     if selected then
       exportButton:SetText(selected.kind == "night" and "Export night" or "Export raid")
-      exportButton:Enable()
+      if HistoryWindow.hasOwn(history, selected) then exportButton:Enable() else exportButton:Disable() end
     else
       exportButton:SetText("Export")
       exportButton:Disable()
     end
     if #history.rows == 0 then
-      emptyLine:SetText(EMPTY)
+      emptyLine:SetText(current.exporter and EMPTY or RAIDER_EMPTY)
     elseif #shownRows == 0 then
       emptyLine:SetText(NOTHING)
     else
@@ -604,7 +625,7 @@ function HistoryWindow.new(kit, callbacks, options)
     paintAll()
   end))
   exportButton:SetScript("OnClick", kit.safe(function()
-    if not selected then return end
+    if not selected or not current.exporter then return end
     closeDropdowns()
     call("export", { kind = selected.kind, key = selected.key, label = selected.label })
   end))
@@ -614,7 +635,10 @@ function HistoryWindow.new(kit, callbacks, options)
     vm = vm or {}
     current = {
       history = vm.history or { rows = {}, raids = {}, nights = {} }, year = vm.year or 0, limit = vm.limit or 0, today = vm.today,
+      exporter = vm.exporter ~= false,
     }
+    exportButton:SetShown(current.exporter)
+    hint:SetText(current.exporter and HINT or RAIDER_HINT)
     if selected then
       local kind, key = selected.kind, selected.key
       selected = nil

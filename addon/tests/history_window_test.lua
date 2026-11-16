@@ -223,7 +223,7 @@ test("an empty history says how awards get there", function()
   scene.window.open(vm(scene, {}))
   eq(#awardLines(scene), 0)
   deep_eq(raidLines(scene), { "All raids / 0 awards / " })
-  is_true(string.find(text(scene, scene.parts.emptyLine), "practice awards never are", 1, true) ~= nil)
+  is_true(string.find(text(scene, scene.parts.emptyLine), "practice ones never", 1, true) ~= nil)
   eq(text(scene, scene.parts.status), "Nothing kept yet (the history keeps up to 10,000 awards).")
 end)
 
@@ -621,5 +621,77 @@ test("the tooltip ends with who voted for whom when the session had votes, the m
   scene.game.fire(scene.parts.awardList.lines[2].frame, "OnEnter")
   eq(findCall(scene, "line", "Votes"), nil)
   deep_eq(scene.ns.UI.HistoryWindow.votesLines({}), {})
+  deep_eq(scene.errors, {})
+end)
+
+-- An award this client only saw in another loot master's session (core/Seen's shape), on Dec 23 unless told.
+local function seenAward(n, options)
+  options = options or {}
+  local at = options.at or (WED + 14 * DAY + n * 60)
+  return {
+    id = "seen-" .. at .. "-ab1-" .. n, at = at, date = os.date("!%Y-%m-%d", at), itemId = 910000 + n,
+    item = options.item or ("Seen Blade " .. n), to = options.to or "Mirabel Quint", place = options.place or "Molten Test Core",
+    seen = true, master = "Bram Tollet", sid = "ab1", n = n, status = options.removed and "removed" or nil,
+  }
+end
+
+test("a raider's history: the awards they saw, the raider's lines, and no Export button", function()
+  local scene = setup()
+  local W = scene.ns.UI.HistoryWindow
+  scene.window.open(vm(scene, {}, { exporter = false }))
+  eq(text(scene, scene.parts.emptyLine), W.RAIDER_EMPTY)
+  eq(text(scene, scene.parts.hint), W.RAIDER_HINT)
+  eq(shown(scene, scene.parts.exportButton), false)
+  scene.window.update(vm(scene, { seenAward(1), seenAward(2, { removed = true }) }, { exporter = false }))
+  local lines = awardLines(scene)
+  eq(#lines, 2)
+  is_true(string.find(lines[1], "Seen Blade 2 | Mirabel Quint | Molten Test Core | Taken back", 1, true) ~= nil)
+  is_true(string.find(lines[2], "Seen Blade 1 | Mirabel Quint | Molten Test Core | Awarded", 1, true) ~= nil)
+  -- a night picked: still no Export, and a press on the hidden button (were it ever shown) asks nothing
+  press(scene, scene.parts.raidList.lines[2].frame)
+  eq(shown(scene, scene.parts.exportButton), false)
+  press(scene, scene.parts.exportButton)
+  deep_eq(scene.calls, {})
+  deep_eq(scene.errors, {})
+end)
+
+test("an award only seen: the tooltip names the loot master and says Awarded (whether it was given only the loot master knows)", function()
+  local scene = setup()
+  scene.window.open(vm(scene, { seenAward(1) }, { exporter = false }))
+  scene.game.fire(scene.parts.awardList.lines[1].frame, "OnEnter")
+  deep_eq(tipWords(scene), {
+    "link item:910001", "line  ",
+    "pair Winner: Mirabel Quint",
+    "pair When: Wed, Dec 23, 2026, 8:06 PM",
+    "pair Raid: Molten Test Core - Wed, Dec 23, 2026, 8:06 PM",
+    "pair Loot master: Bram Tollet",
+    "pair State: Awarded",
+    "show",
+  })
+  eq(scene.ns.UI.HistoryWindow.stateText({ seen = true, removed = true }), "Taken back")
+end)
+
+test("a loot master's history holds their awards and the ones they saw; Export is off for a night they only saw", function()
+  local scene = setup()
+  local W = scene.ns.UI.HistoryWindow
+  local log = twoRaids()
+  log[#log + 1] = seenAward(1) -- the night of Dec 23: seen only
+  log[#log + 1] = seenAward(9, { at = WED + 7 * DAY + 30 * 60 }) -- seen during the loot master's own night of Dec 16
+  scene.window.open(vm(scene, log))
+  eq(text(scene, scene.parts.hint), W.HINT)
+  is_true(shown(scene, scene.parts.exportButton))
+  eq(#awardLines(scene), 7)
+  local export = scene.parts.exportButton
+  press(scene, scene.parts.raidList.lines[2].frame) -- Dec 23, seen only
+  eq(text(scene, export), "Export night")
+  eq(scene.game.state(export).enabled, false)
+  press(scene, scene.parts.raidList.lines[3].frame) -- Dec 16: two of the loot master's own and one seen
+  eq(#awardLines(scene), 3)
+  eq(scene.game.state(export).enabled, true)
+  press(scene, export)
+  eq(scene.calls[1].kind, "night")
+  local history = scene.ns.History.build(log, clock)
+  eq(W.hasOwn(history, history.nights[1]), false) -- Dec 23
+  eq(W.hasOwn(history, history.nights[2]), true) -- Dec 16
   deep_eq(scene.errors, {})
 end)

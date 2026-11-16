@@ -32,6 +32,11 @@
 -- request.choose("night" or "date"); nothing is sent before it. The choice is kept on the session (session.filed) and handed to the
 -- exchange with every award, also one changed after the session ended. masterModel().filed is the line that says it.
 --
+-- Who sees the loot master's tools (the loot owner's decisions 1b and 2a of 2026-11-16): self.audience() says whether this player has
+-- the guild rank the council starts at or a higher one, or a session of their own; the windows hide the loot master's tabs from
+-- everyone else. Every client keeps the awards it hears from other loot masters' sessions (context.seen, core/Seen) for its loot
+-- history: a raider's history is what they witnessed.
+--
 -- How the awards are decided (the loot owner's decision of 2026-11-16): the loot master's "Decided by" setting, council, roll or other,
 -- kept in IntrepidManagerDB.settings.decision until it is changed (through sessions, /reloads and logins). Each award records the
 -- setting of the moment it is made (an award made again records it again); "council" when nothing was ever chosen. It changes
@@ -99,7 +104,8 @@ local RESEND_GAP = 10 -- seconds in which the same raider is not whispered the o
 local function plural(n, one, many) return n == 1 and one or many end
 
 -- options: out (function), db (table), version (the addon version, told in the hello), sid (a session id, for the tests), exchange
--- (game/Exchange: it is told of every award, take-back and delivery, for the awards string).
+-- (game/Exchange: it is told of every award, take-back and delivery, for the awards string), seen (core/Seen: it is told of every award
+-- announced in another loot master's session, for the loot history).
 function CouncilSession.new(context)
   local out = context.out or print
   local db = context.db or {}
@@ -471,14 +477,33 @@ function CouncilSession.new(context)
     fire("onVotes", head.sid, head.n)
   end
 
+  -- An award announced in another loot master's session goes into this client's loot history (core/Seen, context.seen; since 0.0.33),
+  -- with the item as its offer named it. A failure there never reaches the session. The awards of our own sessions are in the awards
+  -- log already (game/Exchange), and a practice sends none.
+  local function noteSeen(sid, n, winner, master)
+    if not context.seen then return end
+    local offer = offers.get(sid, n)
+    local ok, changed = pcall(context.seen.heard, sid, n, winner,
+      { item = offer and offer.item, name = offer and offer.name, master = master })
+    if not ok then
+      local saved = store()
+      saved.seenErrors = (saved.seenErrors or 0) + 1
+      saved.lastSeenError = string.sub(tostring(changed), 1, 120)
+    elseif changed then
+      fire("onSeen", sid, n)
+    end
+  end
+
   -- The loot master awarded an item (or took the award back): the voting window says so, and voting on it is over. On the group chat;
   -- since 0.0.32 also by whisper, from the session's loot master in the group, after the offers to a raider who joined late or came back.
+  -- Since 0.0.33 it also goes into this client's loot history (noteSeen).
   local function handleAwardNews(head, sender, whispered)
     if ownSession(head.sid) then return end
     if whispered and not unitFor(sender) then return end
     local board = boards[head.sid]
     if not board or not board.master or playerKey(board.master) ~= playerKey(sender) then return end
     board.awards[head.n] = head.name
+    noteSeen(head.sid, head.n, head.name, board.master)
     keepOffers()
     fire("onVotes", head.sid, head.n)
   end
@@ -609,6 +634,8 @@ function CouncilSession.new(context)
     frame:RegisterEvent("CHAT_MSG_ADDON")
     frame:RegisterEvent("GROUP_ROSTER_UPDATE")
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    frame:RegisterEvent("PLAYER_GUILD_UPDATE")
+    frame:RegisterEvent("GUILD_ROSTER_UPDATE")
     frame:SetScript("OnEvent", function(_, event, ...)
       -- Never let an error here reach the player mid-raid: count it and keep the last text.
       local good, problem
@@ -616,6 +643,8 @@ function CouncilSession.new(context)
         good, problem = pcall(onMessage, ...)
       elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
         good, problem = pcall(self.rosterChanged)
+      elseif event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE" then
+        good, problem = pcall(self.checkAudience)
       else
         return
       end
@@ -824,6 +853,36 @@ function CouncilSession.new(context)
 
   -- The guild rank the council starts at now (the Settings tab shows it).
   function self.councilRank() return councilRank() end
+
+  -- Who this player is to the windows (the loot owner's decisions 1b and 2a of 2026-11-16): the loot master's tools (the Loot session
+  -- and Raid Desk tabs, Export in the loot history, their commands in /im help) are for the guild rank the council starts at and every
+  -- rank above it; everyone else sees what a raider uses (the History, Group and Settings tabs, the answer and voting windows). A
+  -- session of our own (queued, running or over) keeps them whatever the rank, so it never disappears from under its loot master.
+  -- Hiding is not a lock: the typed commands work for anyone.
+  --   { lootMaster = true or false, byRank = true or false, session = true or false, rank = "Officer Alt" }
+  -- byRank is false outside a guild, while the game has not told the player's rank yet, and when the guild has no rank of that name.
+  function self.audience()
+    local rank = councilRank()
+    local byRank = false
+    local ok, guild, _, mine = pcall(GetGuildInfo, "player")
+    if ok and type(guild) == "string" and guild ~= "" and type(mine) == "number" then
+      local _, ranks = guildRanks({})
+      local threshold = Votes.threshold(ranks, rank)
+      byRank = threshold ~= nil and mine <= threshold
+    end
+    local own = session ~= nil
+    return { lootMaster = byRank or own, byRank = byRank, session = own, rank = rank }
+  end
+
+  -- The guild told something (the player's rank, the roster): hooks.onAudience(audience) when what the windows show changes.
+  local lastLootMaster
+  function self.checkAudience()
+    local audience = self.audience()
+    if audience.lootMaster ~= lastLootMaster then
+      lastLootMaster = audience.lootMaster
+      fire("onAudience", audience)
+    end
+  end
 
   -- What the version window shows (read only): the group, each member with what is known of their version.
   --   { mine = "0.0.15", checked = true, waiting = false, summary = { same = 5, older = 1, newer = 0, other = 0, waiting = 0,

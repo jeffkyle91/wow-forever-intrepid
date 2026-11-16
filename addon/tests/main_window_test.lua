@@ -56,6 +56,13 @@ local function setup(options)
     answers = function() record("answers") return options.answers end,
     voting = function() record("voting") return options.voting end,
   }
+  if options.audience ~= nil then
+    scene.audience = options.audience
+    callbacks.audience = function()
+      record("audience")
+      return scene.audience
+    end
+  end
   if options.failing then callbacks[options.failing] = function() error("boom") end end
   scene.main = ns.UI.MainWindow.new(scene.kit, callbacks, { settings = scene.settings })
   docked.session = ns.UI.SessionPanel.new(scene.kit, {
@@ -92,7 +99,8 @@ test("the tabs and their sentences: five tabs in order, and the Raid Desk's and 
   deep_eq(ids, { "session", "history", "desk", "group", "settings" })
   is_true(string.find(W.TABS[1].note, "For the loot master", 1, true) == 1)
   is_true(string.find(W.TABS[1].note, "answer window opens by itself when a session starts", 1, true) ~= nil)
-  is_true(string.find(W.TABS[2].note, "For the loot master", 1, true) == 1)
+  is_true(string.find(W.TABS[2].note, "Every award you made as loot master", 1, true) == 1)
+  eq(W.TABS[2].raiderNote, "The awards announced in the loot sessions you were in, on this account.")
   is_true(string.find(W.TABS[3].note, "For the loot master", 1, true) == 1)
   is_true(string.find(W.TABS[4].note, "For everyone", 1, true) == 1)
   eq(W.nightLine({}), "No night has been imported yet.")
@@ -437,4 +445,85 @@ test("a callback that fails is reported and the window goes on", function()
   eq(text(scene, scene.parts.desk.night.status), "No night has been imported yet.")
   press(scene, tab(scene, 1).button)
   eq(scene.main.current(), "session")
+end)
+
+-- The x offset of a tab's button from the window's left (its BOTTOMLEFT anchor).
+local function tabX(scene, n) return scene.game.state(tab(scene, n).button).points[1].x end
+
+test("a raider sees History, Group and Settings side by side from the left; the window opens on History and keeps the tab picked", function()
+  local scene = setup({ audience = { lootMaster = false }, settings = { mainTab = "session" } })
+  scene.main.open()
+  deep_eq(scene.main.shownTabs(), { "history", "group", "settings" })
+  eq(scene.main.current(), "history")
+  eq(scene.settings.mainTab, "session") -- (a stand-in: the tab picked stays for when the loot master's tabs come back)
+  for _, n in ipairs({ 1, 3 }) do eq(visible(scene, tab(scene, n).button), false) end
+  local pad = scene.kit.m.pad
+  eq(tabX(scene, 2), pad)
+  is_true(tabX(scene, 4) > tabX(scene, 2))
+  is_true(tabX(scene, 5) > tabX(scene, 4))
+  is_true(visible(scene, scene.docked.history.window.frame))
+  eq(visible(scene, scene.docked.session.frame), false)
+  eq(text(scene, scene.parts.topLine), "The awards announced in the loot sessions you were in, on this account.")
+  -- a tab of the loot master's that something asks for (a docked window opening itself) stays hidden: the window stays on History
+  scene.main.open("desk")
+  eq(scene.main.current(), "history")
+  eq(scene.settings.mainTab, "session")
+  -- a raider's own pick is kept
+  press(scene, tab(scene, 4).button)
+  eq(scene.main.current(), "group")
+  eq(scene.settings.mainTab, "group")
+  is_true(visible(scene, scene.parts.answer))
+  is_true(visible(scene, scene.parts.voting))
+  deep_eq(scene.errors, {})
+end)
+
+test("a loot master sees all five tabs; when the audience changes, the tabs follow and the tab picked comes back", function()
+  local scene = setup({ audience = { lootMaster = true } })
+  scene.main.open()
+  deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
+  eq(scene.main.current(), "session")
+  is_true(string.find(text(scene, scene.parts.topLine), "For the loot master. Raiders need nothing here", 1, true) == 1)
+  press(scene, tab(scene, 2).button)
+  eq(text(scene, scene.parts.topLine), "Every award you made as loot master on this account, and the awards you saw in other loot masters' sessions.")
+  press(scene, tab(scene, 3).button) -- Raid Desk
+  eq(scene.settings.mainTab, "desk")
+  -- the rank is no longer there (another character, a demotion): the window moves to History, and Raid Desk is kept
+  scene.audience = { lootMaster = false }
+  scene.main.refreshTabs()
+  deep_eq(scene.main.shownTabs(), { "history", "group", "settings" })
+  eq(scene.main.current(), "history")
+  is_true(visible(scene, scene.docked.history.window.frame))
+  eq(scene.settings.mainTab, "desk")
+  -- and back: Raid Desk again
+  scene.audience = { lootMaster = true }
+  scene.main.refreshTabs()
+  deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
+  eq(scene.main.current(), "desk")
+  eq(tabX(scene, 1), scene.kit.m.pad)
+  deep_eq(scene.errors, {})
+end)
+
+test("without the audience callback every tab shows (the sample windows); the tab lists and lines in words", function()
+  local scene = setup()
+  scene.main.open()
+  deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
+  eq(called(scene, "audience"), 0)
+  local W = scene.ns.UI.MainWindow
+  eq(#W.visibleTabs({ lootMaster = false }), 3)
+  eq(#W.visibleTabs(nil), 5)
+  eq(W.noteOf(W.TABS[2], { lootMaster = false }), W.TABS[2].raiderNote)
+  eq(W.noteOf(W.TABS[2], { lootMaster = true }), W.TABS[2].note)
+  eq(W.noteOf(W.TABS[4], { lootMaster = false }), W.TABS[4].note)
+end)
+
+test("a raider's window holds together, compact and roomy", function()
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local scene = setup({ density = density, audience = { lootMaster = false } })
+    scene.main.open()
+    for _, n in ipairs({ 2, 4, 5 }) do
+      press(scene, tab(scene, n).button)
+      local problems = Intact.problems(scene.game, scene.main.frame)
+      if #problems > 0 then error(density .. ", tab " .. n .. ": " .. table.concat(problems, "; ")) end
+    end
+  end
 end)

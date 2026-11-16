@@ -6,7 +6,13 @@
 -- addon's own windows, docked in the pages of their tabs: main.dock(id) is what kit.window needs for that. The Raid Desk page, the
 -- council beside the version list, and the Settings page are built here. The line at the top says who a tab is for (a tab meant for
 -- the loot master says so). "Answer window" and "Voting window", bottom right on every tab, open those two windows again (they also
--- open by themselves during a session); when there is nothing to show, the line at the top says so. Everyone sees every tab.
+-- open by themselves during a session); when there is nothing to show, the line at the top says so.
+--
+-- Who sees which tab (the loot owner's decisions 1b and 2a of 2026-11-16): Loot session and Raid Desk are the loot master's tools, shown
+-- only when callbacks.audience() says lootMaster (the guild rank the council starts at or higher, or a session of their own); everyone
+-- sees History, Group and Settings. The tabs that show sit side by side from the left. A raider's window opens on History; the tab
+-- kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
+-- shows (the sample windows).
 --
 -- The window has one size: the largest page (the loot history) plus the line at the top and the bar at the bottom; smaller pages sit
 -- at the top left. The tab picked last is kept in settings.mainTab and the window opens on it.
@@ -15,6 +21,7 @@
 --   local panel = ns.UI.SessionPanel.new(kit, panelCallbacks, { dock = main.dock("session") })   -- and the others
 --   main.ready()                    -- every docked window is in: size the window and build the pages of its own
 --   main.open()                     -- on the last tab; main.open("history") on that one
+--   main.refreshTabs()              -- ask the audience again (the guild told the rank, a session began or ended)
 --
 -- The callbacks (each in pcall):
 --   refresh = { session = fn, history = fn, group = fn }   repaint the docked window of that tab with the data of now: called when the
@@ -29,6 +36,8 @@
 --   minimap(shown)    the box "Show the minimap button" was ticked or cleared
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
 --   voting()          "Voting window": the same
+--   audience()        { lootMaster = true or false }: whether the loot master's tabs show (asked when the window opens, a tab is
+--                     picked, or main.refreshTabs() is called)
 --
 -- options: settings (where the tab picked is kept: IntrepidManagerDB.settings), name (the global name, for Escape and the saved
 -- position; default IntrepidManagerMain).
@@ -44,14 +53,33 @@ ns.UI.MainWindow = MainWindow
 
 local NAME = "IntrepidManagerMain"
 
+-- lootMaster: the tab is one of the loot master's tools. raiderNote: the line at the top for a raider, when it differs.
 MainWindow.TABS = {
-  { id = "session", title = "Loot session",
+  { id = "session", title = "Loot session", lootMaster = true,
     note = "For the loot master. Raiders need nothing here: their answer window opens by itself when a session starts." },
-  { id = "history", title = "History", note = "For the loot master: every award made as loot master on this account." },
-  { id = "desk", title = "Raid Desk", note = "For the loot master: the night from the Raid Desk, and the awards and drops that go back to it." },
+  { id = "history", title = "History",
+    note = "Every award you made as loot master on this account, and the awards you saw in other loot masters' sessions.",
+    raiderNote = "The awards announced in the loot sessions you were in, on this account." },
+  { id = "desk", title = "Raid Desk", lootMaster = true,
+    note = "For the loot master: the night from the Raid Desk, and the awards and drops that go back to it." },
   { id = "group", title = "Group", note = "For everyone: the addon version of each member of your group, and who is on the council." },
   { id = "settings", title = "Settings", note = "For everyone: the minimap button, a key for this window, and the version." },
 }
+
+-- The tabs that show for `audience` ({ lootMaster }; nil: every tab), in order.
+function MainWindow.visibleTabs(audience)
+  local list = {}
+  for _, spec in ipairs(MainWindow.TABS) do
+    if not spec.lootMaster or audience == nil or audience.lootMaster then list[#list + 1] = spec end
+  end
+  return list
+end
+
+-- The line at the top of tab `spec` for `audience`.
+function MainWindow.noteOf(spec, audience)
+  if audience and not audience.lootMaster and spec.raiderNote then return spec.raiderNote end
+  return spec.note
+end
 
 local KEY_LINE = "To open or close this window with a key: Game Menu, Key Bindings, Intrepid Manager (in the AddOns section)."
 local HELP_LINE = "/im help lists every typed command, the test tools included (they have no tab)."
@@ -147,6 +175,9 @@ function MainWindow.new(kit, callbacks, options)
   local tabs, byId, pages, docked = {}, {}, {}, {}
   local current = "session"
   local built = false
+  local audience -- what callbacks.audience() said last (nil: every tab shows)
+  local shown = {} -- id -> true for the tabs that show
+  local fallback = false -- the tab on screen stands in for settings.mainTab, which does not show
   local painters = {} -- id -> function that repaints a page built here
 
   -- the pages: one frame each under the line at the top; only the picked one is shown
@@ -195,9 +226,37 @@ function MainWindow.new(kit, callbacks, options)
   local answerButton = kit.button(body, "Answer window", { width = buttonWidth })
   answerButton:SetPoint("RIGHT", votingButton, "LEFT", -gap, 0)
 
+  -- Ask who this player is (callbacks.audience) and show the tabs for them, side by side from the left. When the tab on screen is no
+  -- longer among them, the first one that is takes its place; settings.mainTab keeps the one picked, and it comes back when it shows
+  -- again.
+  local function layoutTabs()
+    audience = nil
+    if callbacks.audience then audience = ask("audience") or { lootMaster = true } end
+    shown = {}
+    local slot = 0
+    for _, spec in ipairs(MainWindow.visibleTabs(audience)) do shown[spec.id] = true end
+    for _, tab in ipairs(tabs) do
+      if shown[tab.id] then
+        tab.button:ClearAllPoints()
+        tab.button:SetPoint("BOTTOMLEFT", pad + slot * (tabWidth + 2), pad)
+        tab.button:Show()
+        slot = slot + 1
+      else
+        tab.button:Hide()
+      end
+    end
+    if not shown[current] then
+      current = MainWindow.visibleTabs(audience)[1].id
+      fallback = true
+    elseif fallback and byId[settings.mainTab] and shown[settings.mainTab] then
+      current = settings.mainTab
+      fallback = false
+    end
+  end
+
   -- The line at the top: who the tab is for, or (in orange) what a button had to say.
   local function note()
-    topLine:SetText(kit.fit(byId[current].note, (topLine:GetWidth() or minWidth)))
+    topLine:SetText(kit.fit(MainWindow.noteOf(byId[current], audience), (topLine:GetWidth() or minWidth)))
     topLine:SetTextColor(colors.muted[1], colors.muted[2], colors.muted[3])
   end
   function self.say(text)
@@ -386,9 +445,15 @@ function MainWindow.new(kit, callbacks, options)
   -- Pick tab `id`: its page shows, its tab turns gold, the choice is kept, and the page is painted with the data of now (a docked
   -- window by its refresh callback, unless `quiet`: it opened itself and has just painted itself).
   function select(id, quiet)
+    layoutTabs()
     if not byId[id] then id = "session" end
-    current = id
-    settings.mainTab = id
+    if shown[id] then
+      current = id
+      settings.mainTab = id
+      fallback = false
+    else
+      id = current -- (layoutTabs put a tab that shows there; the one kept in settings.mainTab stays)
+    end
     for _, tab in ipairs(tabs) do paintTab(tab) end
     for key, page in pairs(pages) do page:SetShown(key == id) end
     -- a docked window shows with its page, so its OnShow (the panel's second by second repaint) runs when the page comes into view
@@ -413,12 +478,33 @@ function MainWindow.new(kit, callbacks, options)
     select(id or current, quiet)
   end
 
+  -- Ask the audience again: the tabs follow, and when the tab on screen went, the window moves to the first tab that shows.
+  function self.refreshTabs()
+    if not built then return end
+    local before = current
+    layoutTabs()
+    if window.isShown() and current ~= before then
+      local wasFallback, kept = fallback, settings.mainTab
+      select(current)
+      if wasFallback then fallback, settings.mainTab = true, kept end -- (a tab standing in was not picked: settings.mainTab stays)
+    else
+      note()
+    end
+  end
+
   function self.hide() window.hide() end
   function self.isShown() return window.isShown() end
   function self.toggle()
     if window.isShown() then window.hide() else self.open() end
   end
   function self.current() return current end
+  function self.shownTabs()
+    local list = {}
+    for _, tab in ipairs(tabs) do
+      if tab.button:IsShown() then list[#list + 1] = tab.id end
+    end
+    return list
+  end
 
   -- Paint again the page of the tab on screen, when it is one built here (the Raid Desk after an import or an award, for example).
   function self.repaint()

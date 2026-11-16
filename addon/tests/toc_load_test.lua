@@ -22,8 +22,13 @@ local function tocField(field)
   return string.match(read_file("IntrepidManager/IntrepidManager.toc"), "## " .. field .. ": *([^\r\n]*)")
 end
 
+-- The stand-in guild's ranks, highest first. The player is an Officer (the loot master's tools show for Officer Alt and higher)
+-- unless options.raider: then a Member, who sees only what a raider uses.
+local RANK_NAMES = { "Guild Master", "Officer", "Officer Alt", "Member", "Initiate" }
+
 -- The addon loaded, ADDON_LOADED sent; game.say("window") types /im window. options.rejoin: the player of an earlier load (its
--- game.client) in a new game, a /reload; options.clock: the new game's clock.
+-- game.client) in a new game, a /reload; options.clock: the new game's clock; options.raider: the player is a Member; options.name:
+-- the player's name in options.chat (default Jorren Ashvale).
 local function load(options)
   options = options or {}
   -- (the facts run asks the game for many things on purpose that no window calls, so the list is the full one here)
@@ -31,8 +36,18 @@ local function load(options)
   if options.rejoin then
     game.client = options.chat.rejoin(options.rejoin, game)
   elseif options.chat then
-    game.client = options.chat.join(game, "Jorren Ashvale")
+    game.client = options.chat.join(game, options.name or "Jorren Ashvale")
   end
+  local rankIndex = options.raider and 3 or 1
+  if game.client then
+    game.client.guild = game.client.guild or { name = "Test Guild", rank = RANK_NAMES[rankIndex + 1], index = rankIndex }
+  else
+    game.env.GetGuildInfo = function(unit)
+      if unit == "player" then return "Test Guild", RANK_NAMES[rankIndex + 1], rankIndex end
+    end
+  end
+  game.env.GuildControlGetNumRanks = function() return #RANK_NAMES end
+  game.env.GuildControlGetRankName = function(index) return RANK_NAMES[index] end
   if options.loot then options.loot(game) end
   if options.prepare then options.prepare(game) end
   local ns = {}
@@ -592,7 +607,7 @@ local function loadWithMain(options)
   options = options or {}
   local world = FakeChat.new()
   world.join(UI.new(), "Mirelle Dunmore").class = "MAGE"
-  local game = load({ chat = world, prepare = function(g)
+  local game = load({ chat = world, raider = options.raider, prepare = function(g)
     g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
     g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
       Show = function() end, Hide = function() end }
@@ -905,4 +920,94 @@ test("a council rank saved by builds 0.0.26 to 0.0.29 is ignored and cleared: th
   game.say("council rank Initiate")
   eq(game.env.IntrepidManagerDB.settings.councilRank, nil)
   is_true(string.find(game.output(), "It is fixed in the addon.", 1, true) ~= nil)
+end)
+
+-- The tab titles along the bottom of the main window, left to right.
+local function shownTabTitles(game)
+  local list = {}
+  for _, title in ipairs({ "Loot session", "History", "Raid Desk", "Group", "Settings" }) do
+    local button = tabButton(game, title)
+    if button then list[#list + 1] = { title, button:GetLeft() } end
+  end
+  table.sort(list, function(a, b) return a[2] < b[2] end)
+  local titles = {}
+  for i, entry in ipairs(list) do titles[i] = entry[1] end
+  return titles
+end
+
+test("a raider (a Member) gets History, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
+  local game = loadWithMain({ raider = true })
+  game.say("")
+  is_true(game.visible(game.named.IntrepidManagerMain))
+  deep_eq(shownTabTitles(game), { "History", "Group", "Settings" })
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  eq(game.visible(game.named.IntrepidManagerLootSession), false)
+  eq(buttonWith(game, "Export"), nil) -- the loot history's Export is the loot master's
+  game.say("help")
+  local text = game.output()
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words]", 1, true) ~= nil)
+  for _, word in ipairs({ "/im session", "/im award", "/im export", "/im import", "/im selftest", "/im drops" }) do
+    eq(string.find(text, word, 1, true), nil)
+  end
+  eq(string.find(text, "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("an Officer gets all five tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
+  local officer = loadWithMain()
+  officer.say("")
+  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Raid Desk", "Group", "Settings" })
+  officer.say("help")
+  is_true(string.find(officer.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
+  local raider = loadWithMain({ raider = true })
+  raider.say("")
+  deep_eq(shownTabTitles(raider), { "History", "Group", "Settings" })
+  raider.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown of the Fallen]|h|r")
+  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Raid Desk", "Group", "Settings" })
+  raider.say("help")
+  is_true(string.find(raider.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
+  eq(string.find(raider.output(), "error", 1, true), nil)
+  deep_eq(raider.audit(), {})
+end)
+
+test("on the whole addon, a raider's History shows the award a loot master made in a session they were in", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local master = load({ chat = world, name = "Bram Tollet", prepare = prepare })
+  local raider = load({ chat = world, raider = true, prepare = prepare })
+  master.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r")
+  master.say("session start 60 date")
+  world.advance(2)
+  raider.say("respond 1 up")
+  world.advance(1)
+  master.say("award 1 Jorren Ashvale")
+  world.advance(2)
+  local seen = raider.env.IntrepidManagerDB.seen.log
+  eq(#seen, 1)
+  deep_eq({ seen[1].item, seen[1].to, seen[1].master, seen[1].itemId }, { "Crown 401", "Jorren Ashvale", "Bram Tollet", 401 })
+  eq(master.env.IntrepidManagerDB.seen, nil) -- the loot master's own award is in its awards log, never seen
+  raider.say("history")
+  is_true(raider.visible(raider.named.IntrepidManagerHistory))
+  local found = false
+  for _, widget in ipairs(raider.frames) do
+    for _, region in ipairs(raider.state(widget).regions) do
+      local state = raider.state(region)
+      if state.kind == "FontString" and state.text == "Crown 401" and raider.visible(region) then found = true end
+    end
+  end
+  is_true(found)
+  eq(string.find(raider.output(), "error", 1, true), nil)
+  deep_eq(raider.audit(), {})
 end)

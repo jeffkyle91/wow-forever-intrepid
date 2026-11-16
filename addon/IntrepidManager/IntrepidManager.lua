@@ -106,12 +106,38 @@ local function importModel()
   return { current = getExchange().nightText(), sessionOpen = council ~= nil and council.sessionOpen() }
 end
 
--- The view-model of the loot history window (ui/HistoryWindow): every award of the log, in the loot master's local time.
+-- The awards this client saw in other loot masters' sessions (core/Seen), for the loot history: a raider's history is these.
+local seenStore
+local function getSeen()
+  if not seenStore then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    seenStore = ns.Seen.new(IntrepidManagerDB, {
+      now = function() return GetServerTime() end, dateOf = function(at) return date("%Y-%m-%d", at) end,
+      place = function() return ns.Game.Exchange.currentPlace() end,
+    })
+  end
+  return seenStore
+end
+
+-- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
+-- higher, or a session of their own. When the session cannot say, everything shows.
+local function audience()
+  local ok, answer = pcall(function() return council and council.audience() end)
+  if ok and type(answer) == "table" then return answer end
+  return { lootMaster = true }
+end
+
+-- The view-model of the loot history window (ui/HistoryWindow): every award of the log and every award seen, in local time. Export
+-- is the loot master's.
 local function historyModel(search)
   local now = date("*t")
+  local seenLog = {}
+  local ok, list = pcall(function() return getSeen().log() end)
+  if ok and type(list) == "table" then seenLog = list end
   return {
-    history = ns.History.build(getExchange().log(), function(at) return date("*t", at) end),
+    history = ns.History.build(ns.History.merge(getExchange().log(), seenLog), function(at) return date("*t", at) end),
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
+    exporter = audience().lootMaster,
   }
 end
 
@@ -191,7 +217,7 @@ local function getCouncil()
   if not council then
     IntrepidManagerDB = IntrepidManagerDB or {}
     council = ns.Game.CouncilSession.new({
-      out = out, db = IntrepidManagerDB, version = addonVersion(), exchange = getExchange(), sourceOf = itemSource,
+      out = out, db = IntrepidManagerDB, version = addonVersion(), exchange = getExchange(), sourceOf = itemSource, seen = getSeen(),
     })
   end
   return council
@@ -214,6 +240,7 @@ local function mainStandIn(windows, session, err)
   function stand.dock() return nil end
   function stand.ready() end
   function stand.repaint() end
+  function stand.refreshTabs() end
   function stand.open()
     out("the main window could not be made (" .. tostring(err) .. "): /im help lists the typed commands.")
     windows.panel.update(session.masterModel())
@@ -250,6 +277,7 @@ local function getCouncilWindows()
       return { minimapShown = not settings.minimapHidden, version = addonVersion() }
     end,
     minimap = function(shown) setMinimapShown(shown) end,
+    audience = audience,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
     answers = function()
       local model = session.offerModel()
@@ -369,7 +397,15 @@ local function wireCouncilWindows()
     repaintPanel()
     if councilWindows and councilWindows.voting.isShown() then councilWindows.voting.update(session.votingModel()) end
   end
-  hooks.onQueueChanged = repaintPanel
+  -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank.
+  local function refreshTabs()
+    if councilWindows then councilWindows.main.refreshTabs() end
+  end
+  hooks.onQueueChanged = function()
+    refreshTabs()
+    repaintPanel()
+  end
+  hooks.onAudience = refreshTabs
   hooks.onSessionStarted = repaintPanel
   -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
   -- window opens and nothing starts), or the date only. Cancel or Escape starts nothing.
@@ -394,6 +430,10 @@ local function wireCouncilWindows()
   hooks.onAwarded = function()
     repaintPanel()
     repaintExport()
+  end
+  -- An award heard from another loot master's session went into the loot history.
+  hooks.onSeen = function()
+    if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
   end
   hooks.onGiven = hooks.onAwarded
   hooks.onEnd = function()
@@ -620,8 +660,14 @@ local function runFacts(argument)
 end
 
 -- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
--- is also in the main window.
+-- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
+-- a raider uses; the others still work.
+local function raiderHelpText()
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words]"
+end
+
 local function helpText()
+  if not audience().lootMaster then return raiderHelpText() end
   return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
 end
 

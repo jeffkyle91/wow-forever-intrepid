@@ -461,7 +461,7 @@ test("respond and offers say what to do when the words are wrong or nothing is o
   raider.council.offers()
   is_true(said(raider, "nothing is on offer."))
   raider.council.command("whatever")
-  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, date or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>."))
+  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>."))
 end)
 
 test("the windows hear about the queue, the offers, the answers and the end through their hooks", function()
@@ -1223,7 +1223,7 @@ local function ids(choices)
   return list
 end
 
-test("Start with no night loaded asks first and offers nothing; the date only starts it, and its awards carry no raid or phase", function()
+test("Start with no night loaded asks first and offers nothing; Custom starts it under the date's name, with no raid or phase", function()
   local scene = pair({ exchange = true })
   local master, raider = scene.master, scene.raider
   local requests = asking(master)
@@ -1240,15 +1240,17 @@ test("Start with no night loaded asks first and offers nothing; the date only st
   eq(scene.world.sends, sends) -- nothing is offered before a choice
   eq(said(raider, "offers"), false)
   requests[1].choose("date")
+  local day = master.exchange.defaultLabel()
   is_true(said(master, "started: 2 items, 45 seconds."))
-  is_true(said(master, "Filed under: no raid, only the date (no night is loaded)."))
-  deep_eq({ filedLine(master) }, { "Filed under: no raid, only the date (no night is loaded)", false })
+  is_true(said(master, "Filed under: " .. day .. " (no raid)."))
+  deep_eq({ filedLine(master) }, { "Filed under: " .. day .. " (no raid)", false })
   scene.world.advance(1)
   is_true(said(raider, "Jorren Ashvale offers 2 items, 45 seconds to answer."))
   master.council.award(1, "Mirelle Dunmore")
   local record = master.exchange.log()[1]
   eq(record.raid, nil)
   eq(record.phase, nil)
+  eq(record.label, day)
   eq(#requests, 1)
 end)
 
@@ -1305,7 +1307,7 @@ test("an old night: File under starts it under that raid, the chat says so inste
   eq(log[1].status, "removed")
 end)
 
-test("an old night: No raid starts it under the date only, chosen at Start, for every award of the session", function()
+test("an old night: Custom with a name starts it under that name and no raid, for every award of the session", function()
   local scene = pair({ exchange = true })
   local master = scene.master
   loadNight(master, 20, RAID)
@@ -1313,9 +1315,9 @@ test("an old night: No raid starts it under the date only, chosen at Start, for 
   queue(scene, 101)
   master.council.start("60")
   eq(#requests, 1)
-  requests[1].choose("date")
-  is_true(said(master, "Filed under: no raid, only the date (chosen at Start)."))
-  deep_eq({ filedLine(master) }, { "Filed under: no raid, only the date (chosen at Start)", false })
+  requests[1].choose("date", "  Alt run  ")
+  is_true(said(master, "Filed under: Alt run (no raid)."))
+  deep_eq({ filedLine(master) }, { "Filed under: Alt run (no raid)", false })
   master.council.award(1, "Mirelle Dunmore")
   master.council.award(1, "Disenchant")
   master.council.command("end")
@@ -1325,6 +1327,7 @@ test("an old night: No raid starts it under the date only, chosen at Start, for 
   for _, record in ipairs(log) do
     eq(record.raid, nil)
     eq(record.phase, nil)
+    eq(record.label, "Alt run")
   end
 end)
 
@@ -1434,7 +1437,7 @@ test("typed outside a group with no window: the chat says how to choose, and not
   queue(scene, 101)
   master.council.command("start 45")
   eq(master.council.session().state, "building")
-  is_true(said(master, "you are not in a group, so nothing has started. Type /im session start 45 practice for a practice that is not logged, /im session start 45 raid to log the awards under the night loaded, /im session start 45 date to log them under the date only."))
+  is_true(said(master, "you are not in a group, so nothing has started. Type /im session start 45 practice for a practice that is not logged, /im session start 45 raid to log the awards under the night loaded, /im session start 45 custom <name> to log them under a name (no raid)."))
   master.council.command("start 45 practice")
   eq(master.council.masterModel().practice, true)
 end)
@@ -1445,7 +1448,7 @@ test("typed, without a window: the chat says how to choose, and raid or date aft
   loadNight(master, 3 * 24, RAID)
   queue(scene, 101)
   master.council.command("start 90")
-  is_true(said(master, "the night loaded was copied from the Raid Desk 3 days ago, so nothing has started. Type /im session start 90 raid to file the awards under its raid, /im session start 90 date to file them under the date only (no raid), or import a new night first (/im import)."))
+  is_true(said(master, "the night loaded was copied from the Raid Desk 3 days ago, so nothing has started. Type /im session start 90 raid to file the awards under its raid, /im session start 90 custom <name> to file them under a name (no raid), or import a new night first (/im import)."))
   eq(master.council.session().state, "building")
   master.council.command("start 90 raid")
   is_true(said(master, "started: 1 item, 90 seconds."))
@@ -1456,13 +1459,13 @@ test("typed, without a window: the chat says how to choose, and raid or date aft
   queue(other, 101)
   other.master.council.command("start raid")
   is_true(said(other.master, "the night loaded names no raid."))
-  is_true(said(other.master, "the night loaded was copied from the Raid Desk 1 day ago, so nothing has started. Type /im session start date to file them under the date only (no raid), or import a new night first (/im import)."))
-  other.master.council.command("start date")
-  is_true(said(other.master, "Filed under: no raid, only the date (chosen at Start)."))
+  is_true(said(other.master, "the night loaded was copied from the Raid Desk 1 day ago, so nothing has started. Type /im session start custom <name> to file them under a name (no raid), or import a new night first (/im import)."))
+  other.master.council.command("start custom Onyxia pug")
+  is_true(said(other.master, "Filed under: Onyxia pug (no raid)."))
   local none = pair({ exchange = true })
   queue(none, 101)
   none.master.council.command("start")
-  is_true(said(none.master, "no night is loaded, so nothing has started. Type /im session start date"))
+  is_true(said(none.master, "no night is loaded, so nothing has started. Type /im session start custom <name>"))
 end)
 
 test("a window that cannot ask leaves the question to the chat", function()
@@ -1499,7 +1502,7 @@ test("an answer to a question about another night: File under asks again about t
   loadNight(again.master, 3 * 24, RAID, "n-other")
   asked[1].choose("date")
   eq(again.master.council.session().state, "running")
-  deep_eq(again.master.council.session().filed, { how = "date", why = "chosen" })
+  deep_eq(again.master.council.session().filed, { how = "date", why = "chosen", label = again.master.exchange.defaultLabel() })
 end)
 
 -------------------------------------------------------------------------------------------------------------------------------
@@ -1615,4 +1618,135 @@ test("Delete from the loot history: one practice award, then a whole practice; i
   eq(master.council.session().items()[3].winner, nil)
   eq(#master.exchange.practiceLog(), 0)
   eq(#master.exchange.log(), 0)
+end)
+
+-------------------------------------------------------------------------------------------------------------------------------
+-- Given items, names and Delete this session (since 0.0.37)
+-------------------------------------------------------------------------------------------------------------------------------
+
+test("Take back and Change winner in the loot history work on an item the session gave already: the log changes and the item follows", function()
+  -- (0.0.36 sent them through the session, which never takes a given item back: nothing changed, and only the chat said why)
+  local scene = tradingPair({ exchange = true, ids = { 101, 102 } })
+  local master, raider = scene.master, scene.raider
+  master.council.award(1, "Mirelle Dunmore")
+  master.council.trade("Mirelle Dunmore")
+  scene.world.advance(2)
+  scene.trade.accept()
+  scene.world.advance(2)
+  master.council.award(2, "disenchant")
+  master.council.trade("disenchant")
+  local items = master.council.session().items
+  deep_eq({ items()[1].given, items()[2].given }, { true, true })
+  local first, second = master.exchange.log()[1], master.exchange.log()[2]
+  -- Change winner: the award moves (given, as it was), the item says so, and the group hears it
+  eq(master.council.editAward(first.id, "winner", "Bram Tollet"), true)
+  deep_eq({ items()[1].winner, items()[1].given }, { "Bram Tollet", true })
+  deep_eq(tos(master), { "Mirelle Dunmore (removed)", "Disenchant", "Bram Tollet" })
+  eq(master.exchange.log()[3].delivery.state, "received")
+  scene.world.advance(1)
+  eq(raider.council.votingModel().items[1].winner, "Bram Tollet")
+  -- Take back: the award is taken back and the item is neither awarded nor given
+  eq(master.council.editAward(second.id, "takeback"), true)
+  deep_eq({ items()[2].winner, items()[2].given }, { nil, nil })
+  eq(second.status, "removed")
+  scene.world.advance(1)
+  eq(raider.council.votingModel().items[2].winner, nil)
+  eq(said(master, "was given already"), false)
+  -- the item can be awarded again, as one never given
+  master.council.award(2, "Mirelle Dunmore")
+  eq(items()[2].winner, "Mirelle Dunmore")
+  deep_eq(tos(master), { "Mirelle Dunmore (removed)", "Disenchant (removed)", "Bram Tollet", "Mirelle Dunmore" })
+  -- and the corrected award changes again from the history as any other
+  eq(master.council.editAward(master.exchange.log()[3].id, "takeback"), true)
+  deep_eq({ items()[1].winner, items()[1].given }, { nil, nil })
+  eq(master.db.council.exchangeErrors, nil)
+end)
+
+test("Delete in the loot history works on a practice item the session gave already, one award or the whole practice", function()
+  local scene = alone({ exchange = true })
+  local master = scene.master
+  queue(scene, 101, 102, 103)
+  master.council.command("start 30 practice")
+  master.council.award(1, "Jorren Ashvale")
+  master.council.award(2, "Jorren Ashvale")
+  master.council.award(3, "guild bank")
+  master.council.trade("(you)")
+  master.council.trade("guild bank")
+  local items = master.council.session().items
+  deep_eq({ items()[1].given, items()[2].given, items()[3].given }, { true, true, true })
+  local log = master.exchange.practiceLog()
+  eq(master.council.editAward(log[1].id, "delete"), true)
+  deep_eq({ items()[1].winner, items()[1].given }, { nil, nil })
+  eq(master.council.deletePractice(log[1].session), 2)
+  deep_eq({ items()[2].winner, items()[3].winner, items()[3].given }, { nil, nil, nil })
+  eq(#master.exchange.practiceLog(), 0)
+end)
+
+test("Custom typed with a name, and the name the Start question's dialog gives", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  queue(scene, 101)
+  master.council.command("start 30 custom   Onyxia pug run ")
+  eq(master.council.session().filed.label, "Onyxia pug run")
+  master.council.award(1, "Mirelle Dunmore")
+  eq(master.exchange.log()[1].label, "Onyxia pug run")
+  -- "date" is Custom too, under the date unless a name follows
+  local other = pair({ exchange = true })
+  queue(other, 101)
+  other.master.council.command("start 30 date")
+  eq(other.master.council.session().filed.label, other.master.exchange.defaultLabel())
+  local third = pair({ exchange = true })
+  queue(third, 101)
+  third.master.council.command("start 30 date Alt night")
+  eq(third.master.council.session().filed.label, "Alt night")
+  -- the name survives a /reload with the session
+  local saved = third.master.db.live.players["jorren ashvale"].master
+  eq(saved.filed.label, "Alt night")
+end)
+
+test("Rename from the loot history: the awards take the name, and the session in the Loot session tab names its next awards so", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  queue(scene, 101, 102)
+  master.council.command("start 30 custom First name")
+  master.council.award(1, "Mirelle Dunmore")
+  local id = master.exchange.log()[1].id
+  eq(master.council.renameGroup({ id }, "Better name"), 1)
+  eq(master.exchange.log()[1].label, "Better name")
+  eq(filedLine(master), "Filed under: Better name (no raid)")
+  eq(master.db.live.players["jorren ashvale"].master.filed.label, "Better name")
+  master.council.award(2, "Mirelle Dunmore")
+  eq(master.exchange.log()[2].label, "Better name")
+  eq(count_events(master, "onAwarded") >= 3, true)
+  eq(master.council.renameGroup(nil, "x"), 0)
+end)
+
+test("Delete this session: the awards go from the logs, the session's items are taken back first and the group hears it; never mid-trade", function()
+  local scene = tradingPair({ exchange = true, ids = { 101, 102, 103 } })
+  local master, raider = scene.master, scene.raider
+  master.council.award(1, "disenchant")
+  master.council.trade("disenchant")
+  master.council.award(2, "guild bank")
+  master.council.award(3, "Mirelle Dunmore")
+  master.council.trade("Mirelle Dunmore")
+  scene.world.advance(2)
+  local listed = {}
+  for i, record in ipairs(master.exchange.log()) do listed[i] = record.id end
+  -- item 3 is in the trade window: nothing is deleted
+  eq(master.council.deleteGroup(listed), 0)
+  is_true(said(master, "item 3 is in the trade with Mirelle Dunmore: finish or close the trade first."))
+  eq(#master.exchange.log(), 3)
+  scene.trade.accept()
+  scene.world.advance(2)
+  eq(master.council.deleteGroup(listed), 3)
+  is_true(said(master, "3 awards deleted."))
+  eq(#master.exchange.log(), 0)
+  local items = master.council.session().items
+  deep_eq({ items()[1].winner, items()[2].winner, items()[3].winner, items()[3].given }, { nil, nil, nil, nil })
+  scene.world.advance(1)
+  eq(raider.council.votingModel().items[3].winner, nil)
+  -- the items can be awarded again; their numbers are new
+  master.council.award(1, "Mirelle Dunmore")
+  eq(master.exchange.log()[1].id, string.match(listed[1], "^(.*)-%d+$") .. "-4")
+  eq(master.council.deleteGroup(nil), 0)
 end)

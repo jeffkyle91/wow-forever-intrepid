@@ -9,7 +9,8 @@
 -- A raid here is a dungeon or raid of the game and a time, never a raid of the Raid Desk: the awards made in one place, each within
 -- History.GAP of the one before, are one raid ("Molten Core - Wed, Dec 9, 2026, 8:05 PM"). The place is the dungeon or raid the loot
 -- master was in when they awarded (`place` on the award, written by game/Exchange.lua). An award with no place was made outside a
--- dungeon or raid, or before the addon wrote places.
+-- dungeon or raid, or before the addon wrote places. Since 0.0.37 an award may have a `label`, the name the loot master gave it
+-- (Custom at Start, or Rename): it stands in for the place, so the awards of one name are a raid of their own.
 --
 -- A night is an evening of loot, wherever it was: the awards each within History.GAP of the one before, in any place. It holds the
 -- raids of that evening (Molten Core, then Onyxia's Lair); a raid never spans two nights. A night or a raid is what the loot master
@@ -134,9 +135,10 @@ local function rowOf(award, clock)
     pseudo = award.pseudo, place = award.place, removed = award.status == "removed", received = delivery.state == "received",
     encounter = filled(award.encounter), note = filled(award.note), votes = type(award.votes) == "table" and award.votes or nil,
     seen = award.seen == true or nil, master = filled(award.master), practice = award.practice == true or nil,
-    session = award.session, decision = award.decision,
+    session = award.session, decision = award.decision, label = filled(award.label),
   }
-  row.placeText = row.place or History.NO_PLACE
+  -- (a label, the name the loot master gave the awards, stands in for the place: a raid of its own)
+  row.placeText = row.label or row.place or History.NO_PLACE
   row.how = DECISIONS[award.decision] or ""
   local t = type(award.at) == "number" and clock and clock(award.at) or nil
   if t then

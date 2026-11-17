@@ -236,3 +236,31 @@ test("a winner changed from the loot master's History while the session is open 
   scene.world.advance(1)
   eq(seenLines(scene.raider)[2], "Thing 101 > " .. OFFICER .. " (removed) by " .. MASTER)
 end)
+
+test("an item given already, taken back and deleted from the loot master's History: each raider's history follows; the loot master's own seen awards go too", function()
+  local scene = trio({ exchange = true })
+  local master = scene.master
+  master.council.command("add " .. link(101, "Thing 101") .. " " .. link(102, "Thing 102"))
+  master.council.command("start 60 custom Alt run")
+  scene.world.advance(1)
+  master.council.award(1, "disenchant")
+  master.council.trade("disenchant")
+  master.council.award(2, RAIDER)
+  scene.world.advance(1)
+  eq(master.council.session().items()[1].given, true)
+  eq(master.council.editAward(master.exchange.log()[1].id, "takeback"), true)
+  scene.world.advance(1)
+  deep_eq(seenLines(scene.raider)[1], "Thing 101 > Disenchant (removed) by " .. MASTER)
+  -- Delete this session: the item still awarded is taken back first, so the raiders hear it
+  local ids = {}
+  for i, record in ipairs(master.exchange.log()) do ids[i] = record.id end
+  master.seen.heard("zz9", 1, OFFICER, { item = link(103, "Thing 103"), name = "Thing 103", master = OFFICER })
+  ids[#ids + 1] = master.seen.log()[1].id
+  eq(master.council.deleteGroup(ids), 3)
+  scene.world.advance(1)
+  deep_eq(seenLines(scene.raider), {
+    "Thing 101 > Disenchant (removed) by " .. MASTER, "Thing 102 > " .. RAIDER .. " (removed) by " .. MASTER,
+  })
+  eq(#master.seen.log(), 0)
+  eq(#master.exchange.log(), 0)
+end)

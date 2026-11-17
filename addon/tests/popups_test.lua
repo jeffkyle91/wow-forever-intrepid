@@ -157,7 +157,7 @@ local function question(name)
     lines = { "Every award of this session follows your choice." },
     choices = {
       { id = "night", before = "File under ", name = name or "Molten Core", after = ", Wed, Dec 9" },
-      { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },
+      { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" },
     },
   }
 end
@@ -185,7 +185,7 @@ test("asking shows the title, the warning, the line, a button for each answer in
   eq(game.state(parts.texts[3]).shown, false)
   eq(text(game, parts.buttons[1]), "File under Molten Core, Wed, Dec 9")
   eq(text(game, parts.buttons[2]), "Import a new night")
-  eq(text(game, parts.buttons[3]), "No raid (date only)")
+  eq(text(game, parts.buttons[3]), "Custom")
   eq(game.state(parts.buttons[4]).shown, false)
   eq(text(game, parts.cancelButton), "Cancel")
   local layout = Layout.new(game)
@@ -196,7 +196,7 @@ test("asking shows the title, the warning, the line, a button for each answer in
   -- two answers: the third button goes, and the dialog is shorter
   local tall = game.state(choice.window.frame).height
   choice.ask({ title = "t", warnings = { "No night is loaded." }, choices = { { id = "import", label = "Import a new night" },
-    { id = "date", label = "No raid (date only)" } } }, function() end)
+    { id = "date", label = "Custom" } } }, function() end)
   eq(game.state(parts.buttons[3]).shown, false)
   eq(text(game, parts.buttons[1]), "Import a new night")
   eq(game.state(parts.texts[2]).shown, false)
@@ -252,6 +252,117 @@ test("a long raid name is cut on its button, never the day; Enter does nothing; 
       eq(game.state(frame).scripts.OnEnterPressed, nil)
       eq(game.state(frame).scripts.OnKeyDown, nil)
     end
+  end
+end)
+
+test("the question's closed callback: once whenever it closes, answered or not, before the answer", function()
+  local game, ns, kit = setup()
+  local choice = ns.UI.Confirm.newChoice(kit)
+  local said = {}
+  local function ask()
+    choice.ask(question(), function(id) said[#said + 1] = "answer " .. id end, function() said[#said + 1] = "closed" end)
+  end
+  ask()
+  game.fire(choice.parts.buttons[2], "OnClick")
+  ask()
+  game.fire(choice.parts.cancelButton, "OnClick")
+  ask()
+  choice.window.frame:Hide() -- Escape
+  ask()
+  ask() -- (asked again while open: the first is closed unanswered)
+  deep_eq(said, { "closed", "answer import", "closed", "closed", "closed" })
+  eq(choice.isShown(), true)
+  deep_eq(game.audit(), {})
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- The question answered in a box (Confirm.newText): Custom's name, Rename, Delete this session
+---------------------------------------------------------------------------------------------------------------
+
+test("a name: the box starts with it selected and focused; the button acts on anything not blank, trimmed; Enter presses it", function()
+  local game, ns, kit = setup()
+  local box = ns.UI.Confirm.newText(kit)
+  eq(box.isShown(), false)
+  eq(game.state(box.window.frame).strata, "FULLSCREEN_DIALOG")
+  deep_eq(game.env.UISpecialFrames, { "IntrepidManagerText" })
+  local parts = box.parts
+  local answers, closed = {}, 0
+  local function ask(spec)
+    box.ask(spec, function(words) answers[#answers + 1] = words end, function() closed = closed + 1 end)
+  end
+  ask({ title = "Custom", text = "Wed, Dec 9", maxLetters = 60, confirm = "Start" })
+  is_true(box.isShown())
+  eq(game.state(box.window.title).text, "Custom")
+  eq(parts.box:GetText(), "Wed, Dec 9")
+  eq(parts.box:HasFocus(), true)
+  eq(game.counts.HighlightText, 1)
+  eq(game.state(parts.box).maxLetters, 60)
+  eq(text(game, parts.confirmButton), "Start")
+  eq(game.state(parts.confirmButton).enabled, true)
+  game.paste(parts.box, "   ")
+  eq(game.state(parts.confirmButton).enabled, false)
+  game.fire(parts.confirmButton, "OnClick") -- (off: nothing)
+  game.fire(parts.box, "OnEnterPressed")
+  deep_eq(answers, {})
+  eq(box.isShown(), true)
+  game.paste(parts.box, "  Alt run ")
+  game.fire(parts.box, "OnEnterPressed")
+  deep_eq(answers, { "Alt run" })
+  eq(box.isShown(), false)
+  eq(closed, 1)
+  -- Cancel, Escape in the box, and the window's Escape answer nothing
+  ask({ title = "Rename", text = "Molten Core", confirm = "Rename" })
+  game.fire(parts.cancelButton, "OnClick")
+  ask({ title = "Rename", text = "Molten Core", confirm = "Rename" })
+  game.fire(parts.box, "OnEscapePressed")
+  ask({ title = "Rename", text = "Molten Core", confirm = "Rename" })
+  box.window.frame:Hide()
+  deep_eq(answers, { "Alt run" })
+  eq(closed, 4)
+  deep_eq(game.audit(), {})
+end)
+
+test("Delete this session: the button acts only when the words asked for are typed (any case, spaces at the ends aside)", function()
+  local game, ns, kit = setup()
+  local box = ns.UI.Confirm.newText(kit)
+  local parts = box.parts
+  local answers = {}
+  box.ask({ title = "Delete this session?", warnings = { "Wed, Dec 9: 8 awards" }, lines = { "Type delete this session" },
+    text = "", maxLetters = 40, match = "delete this session", confirm = "Delete" }, function(words) answers[#answers + 1] = words end)
+  eq(text(game, parts.texts[1]), "Wed, Dec 9: 8 awards")
+  deep_eq(game.state(parts.texts[1]).textColor, { 1, 0.62, 0.24 })
+  eq(text(game, parts.texts[2]), "Type delete this session")
+  eq(parts.box:GetText(), "")
+  eq(game.state(parts.confirmButton).enabled, false)
+  for _, typed in ipairs({ "delete", "delete this", "delete this sessions", "yes" }) do
+    game.paste(parts.box, typed)
+    eq(game.state(parts.confirmButton).enabled, false)
+    game.fire(parts.box, "OnEnterPressed")
+  end
+  deep_eq(answers, {})
+  game.paste(parts.box, "  Delete This Session ")
+  eq(game.state(parts.confirmButton).enabled, true)
+  game.fire(parts.confirmButton, "OnClick")
+  deep_eq(answers, { "Delete This Session" })
+  eq(box.isShown(), false)
+  -- asked again, the box starts empty and the button off
+  box.ask({ title = "Delete this session?", text = "", match = "delete this session", confirm = "Delete" }, function() end)
+  eq(parts.box:GetText(), "")
+  eq(game.state(parts.confirmButton).enabled, false)
+end)
+
+test("the box question holds together in both densities, with and without lines", function()
+  for _, options in ipairs({ {}, { density = "roomy" } }) do
+    local game, ns, kit = setup(options)
+    local box = ns.UI.Confirm.newText(kit)
+    box.ask({ title = "Custom", text = "Wed, Dec 9", confirm = "Start" }, function() end)
+    deep_eq(Intact.problems(game, box.window.frame), {})
+    box.ask({ title = "Delete this session?", warnings = { "Molten Core - Wed, Dec 9, 2026, 8:05 PM: 24 awards" },
+      lines = { "Type delete this session" }, text = "", match = "delete this session", confirm = "Delete" }, function() end)
+    deep_eq(Intact.problems(game, box.window.frame), {})
+    local layout = Layout.new(game)
+    is_true(layout.rect(box.parts.box).top < layout.rect(box.parts.texts[2]).bottom)
+    is_true(layout.rect(box.parts.confirmButton).top < layout.rect(box.parts.box).bottom)
   end
 end)
 

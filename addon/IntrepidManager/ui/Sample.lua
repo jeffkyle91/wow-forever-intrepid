@@ -224,7 +224,7 @@ function Sample.filingQuestion()
     lines = {},
     choices = {
       { id = "night", before = "File under ", name = "Molten Test Core", after = ", Sun, Dec 6" },
-      { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },
+      { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" },
     },
   }, { before = "Filed under: ", name = "Molten Test Core", after = ", Sun, Dec 6 (night copied 3 days ago)" }
 end
@@ -236,7 +236,7 @@ function Sample.soloQuestion()
     choices = {
       { id = "practice", label = "Practice" },
       { id = "night", before = "Log it under ", name = "Molten Test Core", after = ", Wed, Dec 9" },
-      { id = "date", label = "Log it under the date only" },
+      { id = "date", label = "Custom" },
     },
   }
 end

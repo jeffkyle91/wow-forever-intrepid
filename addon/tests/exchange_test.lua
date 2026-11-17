@@ -492,7 +492,7 @@ test("the question of Start: the night's age or that there is none, then File un
   local empty = engine()
   deep_eq(empty.filingQuestion(), {
     title = "File this session under", warnings = { "No night is loaded." }, lines = {},
-    choices = { { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" } },
+    choices = { { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" } },
   })
   local exchange, db, clock = imported()
   clock.t = clock.t + 3 * 86400
@@ -500,12 +500,12 @@ test("the question of Start: the night's age or that there is none, then File un
   deep_eq(question.warnings, { "The night loaded was copied 3 days ago." })
   deep_eq(question.choices, {
     { id = "night", before = "File under ", name = "Synthetic Test Night", after = ", Wed, Dec 9" },
-    { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" },
+    { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" },
   })
   db.night.raid.name = nil
   deep_eq(exchange.filingQuestion().choices[1], { id = "night", label = "File under the raid of Wed, Dec 9" })
   db.night.raid = nil
-  deep_eq(exchange.filingQuestion().choices, { { id = "import", label = "Import a new night" }, { id = "date", label = "No raid (date only)" } })
+  deep_eq(exchange.filingQuestion().choices, { { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" } })
 end)
 
 test("every award of a session follows its choice, also one changed after a new night was loaded; the awards string is unchanged", function()
@@ -744,7 +744,7 @@ test("Decided by and Take back from the loot history are new revisions; a taken-
   is_true(valid(award))
 end)
 
-test("Delete removes practice awards only; an award of the awards log is never deleted", function()
+test("a practice award's Delete removes practice awards only: an award of the awards log stays", function()
   local exchange, _, clock = imported()
   exchange.beginSession("s1")
   local logged = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore", nil, exchange.fileUnder("night"))
@@ -793,16 +793,135 @@ test("what Start asks outside a group and what Log it asks, for each night the a
   local old = { loaded = true, ask = true, old = true, phase = 2, copied = now - 3 * 86400, raid = fresh.raid }
   local noRaid = { loaded = true, ask = false, old = false, phase = 2 }
   deep_eq(E.logQuestion(none, now).warnings, { "No night is loaded." })
-  deep_eq(asked(E.logQuestion(none, now)), { "Import a new night", "Log it under the date only" })
-  deep_eq(asked(E.logQuestion(fresh, now)), { "Log it under Molten Test Core, Wed, Dec 9", "Log it under the date only" })
+  deep_eq(asked(E.logQuestion(none, now)), { "Import a new night", "Custom" })
+  deep_eq(asked(E.logQuestion(fresh, now)), { "Log it under Molten Test Core, Wed, Dec 9", "Custom" })
   deep_eq(E.logQuestion(fresh, now).warnings, {})
   deep_eq(E.logQuestion(old, now).warnings, { "The night loaded was copied 3 days ago." })
   deep_eq(asked(E.logQuestion(old, now)),
-    { "Log it under Molten Test Core, Wed, Dec 9", "Import a new night", "Log it under the date only" })
-  deep_eq(asked(E.logQuestion(noRaid, now)), { "Log it under phase 2 (no raid)", "Log it under the date only" })
+    { "Log it under Molten Test Core, Wed, Dec 9", "Import a new night", "Custom" })
+  deep_eq(asked(E.logQuestion(noRaid, now)), { "Log it under phase 2 (no raid)", "Custom" })
   local solo = E.soloQuestion(old, now)
   eq(solo.title, "You are not in a group")
   eq(E.logQuestion(old, now).title, "Log this practice")
-  deep_eq(asked(solo), { "Practice", "Log it under Molten Test Core, Wed, Dec 9", "Import a new night", "Log it under the date only" })
+  deep_eq(asked(solo), { "Practice", "Log it under Molten Test Core, Wed, Dec 9", "Import a new night", "Custom" })
   is_true(#solo.choices <= 4)
+end)
+
+-------------------------------------------------------------------------------------------------------------------------------
+-- Labels and Delete this session (since 0.0.37)
+-------------------------------------------------------------------------------------------------------------------------------
+
+test("a label is trimmed, its middle dots made hyphens and cut to 60 characters; a blank one is none", function()
+  local E = ns.Game.Exchange
+  eq(E.cleanLabel("  Alt run  "), "Alt run")
+  eq(E.cleanLabel("Molten Core \194\183 Lucifron"), "Molten Core - Lucifron")
+  eq(E.cleanLabel(string.rep("x", 59) .. " yz"), string.rep("x", 59)) -- (the space left at the end of the cut goes too)
+  eq(#E.cleanLabel(string.rep("\195\134", 70)), 120) -- 60 characters of two bytes each
+  eq(E.cleanLabel("   "), nil)
+  eq(E.cleanLabel(nil), nil)
+  eq(E.cleanLabel(42), nil)
+end)
+
+test("Custom: the session's label goes on each of its awards and into the export; the name starts as the date", function()
+  local exchange, _, clock = imported()
+  eq(exchange.defaultLabel(), "Wed, Dec 9")
+  local filed = exchange.fileUnder("date", " Alt run ")
+  deep_eq(filed, { how = "date", why = "chosen", label = "Alt run" })
+  deep_eq(exchange.filedParts(filed), { before = "Filed under: ", name = "Alt run", after = " (no raid)" })
+  exchange.beginSession("s1")
+  local award = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore", nil, filed)
+  deep_eq({ award.label, award.raid, award.phase }, { "Alt run", nil, nil })
+  is_true(valid(award))
+  local text = exchange.exportModel(true).text
+  is_true(string.find(text, '"zoneId":991,"label":"Alt run","delivery"', 1, true) ~= nil) -- (in the spec's order)
+  -- a night's raid with a name too, and none for a session filed without one
+  local named = exchange.fileUnder("night", "MC alt run")
+  eq(named.label, "MC alt run")
+  eq(named.raid, "raid-20261209")
+  eq(exchange.fileUnder("night").label, nil)
+  clock.t = clock.t + 60
+  exchange.beginSession("s2")
+  eq(exchange.awarded("s2", entry(1, 900002, "Ring"), "Bram Tollet", nil, exchange.fileUnder("night")).label, nil)
+  -- with no night loaded, Custom still names it
+  local bare = engine()
+  deep_eq(bare.fileUnder("date", "Test night"), { how = "date", why = "none", label = "Test night" })
+  -- a practice logged under Custom takes the name
+  exchange.beginSession("p1", true)
+  local practice = exchange.awarded("p1", entry(1, 900003, "Cloak"), "Bram Tollet")
+  eq(practice.label, nil)
+  eq(exchange.logPractice(practice.session, exchange.fileUnder("date", "Practice night")), 1)
+  eq(practice.label, "Practice night")
+end)
+
+test("Rename: the awards' label changes, a new revision in the awards log only; the session's next awards take it, and none takes it away", function()
+  local exchange, db, clock = imported()
+  exchange.beginSession("s1")
+  local filed = exchange.fileUnder("date", "First name")
+  local one = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore", nil, filed)
+  local two = exchange.awarded("s1", entry(2, 900002, "Ring"), "Bram Tollet", nil, filed)
+  exchange.unawarded("s1", entry(2, 900002, "Ring"))
+  clock.t = clock.t + 60 -- (another session: another start time, another id)
+  exchange.beginSession("p1", true)
+  local practice = exchange.awarded("p1", entry(1, 900003, "Cloak"), "Bram Tollet")
+  local revs = { one.rev, two.rev, practice.rev }
+  clock.t = clock.t + 600
+  eq(exchange.rename({ one.id, two.id, practice.id, "s-not-there-1", 7 }, "  Alt run "), 3)
+  deep_eq(field({ one, two, practice }, "label"), { "Alt run", "Alt run", "Alt run" })
+  is_true(one.rev > revs[1] and two.rev > revs[2]) -- (a taken-back award too: it says what it was called)
+  eq(practice.rev, revs[3])
+  eq(two.status, "removed")
+  is_true(valid(one) and valid(two))
+  eq(exchange.rename({ one.id }, "Alt run"), 0) -- the same name: nothing changes
+  -- the session's next award takes the new name, not the one Custom gave it
+  local three = exchange.awarded("s1", entry(3, 900004, "Gloves"), "Bram Tollet", nil, filed)
+  eq(three.label, "Alt run")
+  eq(exchange.awarded("p1", entry(2, 900005, "Helm"), "Bram Tollet").label, "Alt run")
+  -- after a /reload too
+  local state = exchange.sessionState("s1")
+  eq(state.label, "Alt run")
+  local again = engine({ db = db, seed = 3 })
+  eq(again.restoreSession("s1", state), true)
+  eq(again.awarded("s1", entry(4, 900006, "Boots"), "Bram Tollet", nil, filed).label, "Alt run")
+  -- a blank name takes it away: the place shows again, and the next awards have none (not even Custom's)
+  eq(again.rename({ one.id }, " "), 1)
+  eq(one.label, nil)
+  eq(again.sessionState("s1").label, false)
+  eq(again.awarded("s1", entry(5, 900007, "Belt"), "Bram Tollet", nil, filed).label, nil)
+  local third = engine({ db = db, seed = 5 })
+  eq(third.restoreSession("s1", again.sessionState("s1")), true)
+  eq(third.awarded("s1", entry(6, 900008, "Bracers"), "Bram Tollet", nil, filed).label, nil)
+end)
+
+test("Delete this session: awards of either log go, their items' slots too, and their numbers are never used again", function()
+  local exchange, db, clock = imported()
+  exchange.beginSession("s1")
+  local filed = exchange.fileUnder("night")
+  local one = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore", nil, filed)
+  local two = exchange.awarded("s1", entry(2, 900002, "Ring"), "Bram Tollet", nil, filed)
+  local kept = exchange.awarded("s1", entry(3, 900003, "Cloak"), "Bram Tollet", nil, filed)
+  clock.t = clock.t + 60
+  exchange.beginSession("p1", true)
+  local practice = exchange.awarded("p1", entry(1, 900004, "Helm"), "Bram Tollet")
+  eq(exchange.deleteAwards({ one.id, two.id, practice.id, "s-not-there-1" }), 3)
+  deep_eq(field(exchange.log(), "item"), { "Cloak" })
+  eq(#exchange.practiceLog(), 0)
+  deep_eq({ exchange.slotOf(one.id) }, {})
+  deep_eq({ exchange.slotOf(kept.id) }, { "s1", 3 })
+  eq(exchange.find(one.id), nil)
+  deep_eq(db.awards.deleted, { [one.session] = 2, [practice.session] = 1 })
+  -- the item awarded again is a new award, and Change winner never takes a deleted number
+  eq(exchange.awarded("s1", entry(1, 900001, "Blade"), "Bram Tollet", nil, filed).id, one.session .. "-4")
+  eq(exchange.reassign(kept.id, "Mirelle Dunmore").id, one.session .. "-5")
+  exchange.deleteAwards({ one.session .. "-4", one.session .. "-5", kept.id })
+  eq(#exchange.log(), 0)
+  eq(db.awards.deleted[one.session], 5)
+  -- a session found again after a /reload goes on past them, with every award of it gone
+  local again = engine({ db = db, seed = 3 })
+  local state = exchange.sessionState("s1")
+  state.next = 1
+  eq(again.restoreSession("s1", state), true)
+  eq(again.awarded("s1", entry(2, 900002, "Ring"), "Bram Tollet", nil, filed).id, one.session .. "-6")
+  -- nothing asked, nothing deleted
+  eq(exchange.deleteAwards(nil), 0)
+  eq(exchange.deleteAwards({}), 0)
 end)

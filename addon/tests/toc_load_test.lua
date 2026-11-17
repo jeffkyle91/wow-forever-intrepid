@@ -242,11 +242,17 @@ test("the council windows work through the slash commands on the whole addon: pi
   eq(game.visible(picker), false)
   is_true(string.find(game.output(), "queued 1. ", 1, true) ~= nil)
   game.fire(buttonWith(game, "Start session"), "OnClick", "LeftButton")
-  -- no night is loaded: the question first, then the date only
+  -- no night is loaded: the question first, then Custom, whose name starts as the date (Start keeps it)
   is_true(game.visible(game.named.IntrepidManagerChoice))
   eq(string.find(game.output(), "started:", 1, true), nil)
-  game.fire(buttonWith(game, "No raid (date only)"), "OnClick", "LeftButton")
+  game.fire(buttonWith(game, "Custom"), "OnClick", "LeftButton")
+  local named = game.named.IntrepidManagerText
+  is_true(game.visible(named))
+  eq(string.find(game.output(), "started:", 1, true), nil)
+  game.fire(buttonWith(game, "Start"), "OnClick", "LeftButton")
+  eq(game.visible(named), false)
   is_true(string.find(game.output(), "started: 1 item, 60 seconds.", 1, true) ~= nil)
+  is_true(string.match(game.output(), "Filed under: %a%a%a, %a%a%a %d+ %(no raid%)%.") ~= nil) -- (the date: "Wed, Dec 9")
   local offers = game.named.IntrepidManagerOffers
   is_true(game.visible(offers)) -- the loot master is offered too
   game.fire(buttonWith(game, "Upgrade"), "OnClick", "LeftButton")
@@ -446,7 +452,7 @@ test("on the whole addon Start with an old night asks above the main window: Can
   for _, text in ipairs({ "File this session under", "The night loaded was copied 3 days ago." }) do
     is_true(string.find(texts, text, 1, true) ~= nil)
   end
-  for _, label in ipairs({ "File under Molten Core, Sun, Dec 6", "Import a new night", "No raid (date only)", "Cancel" }) do
+  for _, label in ipairs({ "File under Molten Core, Sun, Dec 6", "Import a new night", "Custom", "Cancel" }) do
     is_true(buttonWith(game, label) ~= nil)
   end
   game.fire(buttonWith(game, "Cancel"), "OnClick", "LeftButton")
@@ -513,7 +519,7 @@ test("on the whole addon a /reload in a session brings it back at login: the mai
   is_true(again.visible(again.named.IntrepidManagerOffers)) -- and the loot master's own answer window
   local texts = table.concat(shownTexts(again, again.named.IntrepidManagerLootSession), "|")
   is_true(string.find(texts, "Crown of the Fallen", 1, true) ~= nil)
-  is_true(string.find(texts, "Filed under: no raid, only the date (no night is loaded)", 1, true) ~= nil)
+  is_true(string.match(texts, "Filed under: %a%a%a, %a%a%a %d+ %(no raid%)") ~= nil)
   -- the open offers go to the group again a moment later
   world.advance(4)
   is_true(string.find(again.output(), "the open offers went to the group again", 1, true) ~= nil)
@@ -876,8 +882,9 @@ test("if the game refuses the main window, the windows open on their own as in 0
   game.say("session start 30") -- no night: the question opens on its own, above the loot session window
   local choice = game.named.IntrepidManagerChoice
   is_true(game.visible(choice))
-  game.fire(buttonWith(game, "No raid (date only)"), "OnClick", "LeftButton")
+  game.fire(buttonWith(game, "Custom"), "OnClick", "LeftButton")
   eq(game.visible(choice), false)
+  game.fire(buttonWith(game, "Start"), "OnClick", "LeftButton")
   is_true(game.visible(game.named.IntrepidManagerOffers))
 end)
 
@@ -1050,7 +1057,7 @@ test("on the whole addon, outside a group: a practice, logged from History, its 
   game.fire(buttonWith(game, "Start session"), "OnClick", "LeftButton")
   local choice = game.named.IntrepidManagerChoice
   is_true(game.visible(choice))
-  for _, label in ipairs({ "Practice", "Log it under Molten Core, Wed, Dec 9", "Log it under the date only", "Cancel" }) do
+  for _, label in ipairs({ "Practice", "Log it under Molten Core, Wed, Dec 9", "Custom", "Cancel" }) do
     is_true(buttonWith(game, label) ~= nil)
   end
   game.fire(buttonWith(game, "Practice"), "OnClick", "LeftButton")
@@ -1096,6 +1103,126 @@ test("on the whole addon, outside a group: a practice, logged from History, its 
   eq(db.awards.log[2].status, nil)
   game.fire(buttonWith(game, "Take back"), "OnClick", "LeftButton")
   eq(db.awards.log[2].status, "removed")
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+-- The visible text that matches `pattern`, and its frame.
+local function onScreenMatch(game, pattern)
+  for _, widget in ipairs(game.frames) do
+    for _, region in ipairs(game.state(widget).regions) do
+      local state = game.state(region)
+      if state.kind == "FontString" and type(state.text) == "string" and string.match(state.text, pattern) and game.visible(region) then
+        return region, widget
+      end
+    end
+  end
+end
+
+-- The edit box inside `window`.
+local function editBoxIn(game, window)
+  for _, widget in ipairs(game.frames) do
+    local mine = game.state(widget)
+    if mine.kind == "EditBox" then
+      local up = mine.parent
+      while up do
+        if up == window then return widget end
+        up = game.state(up).parent
+      end
+    end
+  end
+end
+
+-- The award line of the loot history that shows `item`.
+local function historyLine(game, item)
+  for _, widget in ipairs(game.frames) do
+    local mine = game.state(widget)
+    if mine.kind == "Button" and game.visible(widget) then
+      for _, region in ipairs(mine.regions) do
+        if game.state(region).text == item and game.state(region).kind == "FontString" then return widget end
+      end
+    end
+  end
+end
+
+test("on the whole addon: Custom names a session, an item given is taken back from History, the session renamed, then deleted", function()
+  local world = FakeChat.new()
+  local game = load({ chat = world, prepare = function(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    local base = g.clock
+    g.env.GetServerTime = function() return 1796867000 + math.floor(g.clock - base) end
+  end })
+  game.client.inGroup = false
+  game.say("")
+  game.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r |cffa335ee|Hitem:402::::::::70:::::|h[Crown 402]|h|r")
+  -- Start: alone, no night: Practice, Import a new night or Custom; Custom asks the name
+  game.fire(buttonWith(game, "Start session"), "OnClick", "LeftButton")
+  for _, label in ipairs({ "Practice", "Import a new night", "Custom", "Cancel" }) do is_true(buttonWith(game, label) ~= nil) end
+  game.fire(buttonWith(game, "Custom"), "OnClick", "LeftButton")
+  local named = game.named.IntrepidManagerText
+  is_true(game.visible(named))
+  local box = editBoxIn(game, named)
+  is_true(string.match(box:GetText(), "^%a%a%a, %a%a%a %d+$") ~= nil) -- (today: "Wed, Dec 9")
+  game.paste(box, "Alt run")
+  game.fire(buttonWith(game, "Start"), "OnClick", "LeftButton")
+  is_true(string.find(game.output(), "Filed under: Alt run (no raid).", 1, true) ~= nil)
+  -- both items awarded and given: one kept, one to the guild bank
+  game.say("award 1 Jorren Ashvale")
+  game.say("award 2 guild bank")
+  game.say("trade Jorren Ashvale") -- (one's own name: the items awarded to (you), kept)
+  game.say("trade guild bank")
+  local db = game.env.IntrepidManagerDB
+  deep_eq({ db.awards.log[1].label, db.awards.log[1].delivery.state, db.awards.log[2].delivery.state }, { "Alt run", "received", "received" })
+  -- History: Take back on the item given (0.0.36 refused it), after a yes; the line is marked meanwhile
+  game.say("history")
+  local line = historyLine(game, "Crown 401")
+  game.fire(line, "OnClick", "RightButton")
+  game.fire(select(2, onScreen(game, "Take back")), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Take back this award?") ~= nil)
+  game.fire(buttonWith(game, "Take back"), "OnClick", "LeftButton")
+  eq(db.awards.log[1].status, "removed")
+  eq(string.find(game.output(), "was given already", 1, true), nil)
+  local saved
+  for _, player in pairs(db.live.players) do saved = player.master end
+  deep_eq({ saved.items[1].winner, saved.items[1].given }, { nil, nil })
+  is_true(onScreen(game, "Taken back") ~= nil)
+  -- Rename: a right click on the night on the left (its one raid)
+  local _, night = onScreenMatch(game, "^Alt run, ")
+  game.fire(night, "OnClick", "RightButton")
+  game.fire(select(2, onScreen(game, "Rename")), "OnClick", "LeftButton")
+  box = editBoxIn(game, named)
+  eq(box:GetText(), "Alt run")
+  game.paste(box, "Alt run with Bram")
+  game.fire(buttonWith(game, "Rename"), "OnClick", "LeftButton")
+  deep_eq({ db.awards.log[1].label, db.awards.log[2].label }, { "Alt run with Bram", "Alt run with Bram" })
+  is_true(onScreenMatch(game, "^Alt run with Bram, ") ~= nil)
+  -- Delete this session: only once the words are typed
+  _, night = onScreenMatch(game, "^Alt run with Bram, ")
+  game.fire(night, "OnClick", "RightButton")
+  game.fire(select(2, onScreen(game, "Delete this session")), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Delete this session?") ~= nil)
+  is_true(onScreen(game, "Alt run with Bram: 2 awards") ~= nil)
+  box = editBoxIn(game, named)
+  game.paste(box, "delete")
+  local delete = buttonWith(game, "Delete")
+  eq(game.state(delete).enabled, false)
+  game.fire(delete, "OnClick", "LeftButton")
+  eq(#db.awards.log, 2)
+  game.paste(box, "delete this session")
+  eq(game.state(delete).enabled, true)
+  game.fire(delete, "OnClick", "LeftButton")
+  eq(#db.awards.log, 0)
+  is_true(string.find(game.output(), "2 awards deleted.", 1, true) ~= nil)
+  is_true(onScreen(game, "No awards yet.") ~= nil)
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)

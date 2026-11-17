@@ -395,3 +395,23 @@ test("the practice log merges in after the awards and the awards seen: its rows 
   eq(#History.build(merged, clock).nights, 1)
   eq(#History.merge(nil, nil, nil), 0)
 end)
+
+test("a label stands in for the place: the awards of one name are a raid of their own, and the search finds the name", function()
+  local log = {
+    award(1, { place = "Molten Test Core" }),
+    award(2, { at = WED + 600, place = "Molten Test Core" }),
+    award(3, { at = WED + 1200 }),
+  }
+  log[2].label = "MC alt run"
+  log[3].label = "MC alt run"
+  local history = History.build(log, clock)
+  local raids = {}
+  for i, raid in ipairs(history.raids) do raids[i] = raid.placeText .. " " .. raid.count end
+  deep_eq(raids, { "MC alt run 2", "Molten Test Core 1" })
+  deep_eq({ history.rows[1].label, history.rows[1].placeText, history.rows[3].label }, { "MC alt run", "MC alt run", nil })
+  eq(#History.search(history, "alt run"), 2)
+  -- a blank label is none
+  local blank = award(4, { place = "Onyx Test Lair" })
+  blank.label = ""
+  eq(History.build({ blank }, clock).rows[1].placeText, "Onyx Test Lair")
+end)

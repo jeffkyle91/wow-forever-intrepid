@@ -529,3 +529,21 @@ test("the saved items of a session come back checked and copied, or not at all",
     eq(Council.cleanItems(broken), nil)
   end
 end)
+
+test("a correction from the loot history changes even a given item: a new winner keeps it given, none takes it back and ungives it", function()
+  local session = awarding()
+  session.award(1, "Mirelle Dunmore")
+  session.give(1)
+  eq(select(2, session.award(1, "Tavian Holt")), "Item 1 was given already.") -- (the session's own Award still cannot)
+  eq(session.correct(1, "Tavian Holt"), true)
+  deep_eq({ session.items()[1].winner, session.items()[1].given }, { "Tavian Holt", true })
+  eq(session.correct(1, nil), true)
+  deep_eq({ session.items()[1].winner, session.items()[1].given }, { nil, nil })
+  eq(session.award(1, "Mirelle Dunmore"), true) -- awarded again as one never given
+  eq(select(2, session.correct(9, "Tavian Holt")), "There is no item 9.")
+  eq(select(2, session.correct(1, "")), "No name.")
+  local Council = load()
+  local building = Council.newSession({ now = clock(0).now, id = "b" })
+  building.add(ITEM)
+  eq(select(2, building.correct(1, "Tavian Holt")), "Start the session first.")
+end)

@@ -251,35 +251,74 @@ local function historyNames()
   return list
 end
 
+-- "1 award", "8 awards".
+local function awardsText(count)
+  return count == 1 and "1 award" or (string.format("%.0f", count) .. " awards")
+end
+
+-- Custom's name (ui/Confirm's text question), starting as today's date: then `chosen(name)`. `closed()` when it closes either way.
+local function askLabel(windows, title, confirm, chosen, closed)
+  local okLabel, label = pcall(function() return getExchange().defaultLabel() end)
+  windows.text.ask({ title = title, text = okLabel and label or "", maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = confirm },
+    chosen, closed)
+end
+
 -- A choice from an award's menu in the loot history (ui/HistoryWindow's edit): Change winner and Decided by at once, Take back and
--- Delete after a yes, Log this practice after asking where (the night loaded, the date only, or a new night first).
-local function historyEdit(windows, action, row, value)
+-- Delete after a yes, Log this practice after asking where (the night loaded, Custom, or a new night first). `done()` when the
+-- question closes (the window's mark goes).
+local function historyEdit(windows, action, row, value, done)
   local session = getCouncil()
   local what = tostring(row.item) .. " - " .. tostring(row.to)
   if action == "winner" or action == "decision" then
     session.editAward(row.id, action, value)
+    if done then done() end
   elseif action == "takeback" then
     windows.choice.ask({ title = "Take back this award?", lines = { what }, choices = { { id = "yes", label = "Take back" } } },
-      function() session.editAward(row.id, "takeback") end)
+      function() session.editAward(row.id, "takeback") end, done)
   elseif action == "delete" then
     windows.choice.ask({ title = "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
-      function() session.editAward(row.id, "delete") end)
+      function() session.editAward(row.id, "delete") end, done)
   elseif action == "deleteAll" then
     local count = 0
     for _, other in ipairs(historyModel().history.rows) do
       if other.practice and other.session == row.session then count = count + 1 end
     end
-    local awards = count == 1 and "1 award" or (string.format("%.0f", count) .. " awards")
+    local awards = awardsText(count)
     windows.choice.ask({ title = "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
-      function() session.deletePractice(row.session) end)
+      function() session.deletePractice(row.session) end, done)
   elseif action == "log" then
     windows.choice.ask(getExchange().logQuestion(), function(id)
       if id == "import" then
         windows.import.open(importModel())
+      elseif id == "date" then
+        askLabel(windows, "Custom", "Log it", function(name) session.logPractice(row.session, "date", name) end)
       else
         session.logPractice(row.session, id)
       end
-    end)
+    end, done)
+  elseif done then
+    done()
+  end
+end
+
+-- The words Delete this session asks to have typed.
+local DELETE_WORDS = "delete this session"
+
+-- A choice from the menu of a night or a raid in the loot history (ui/HistoryWindow's group): Rename asks the name, Delete this
+-- session asks for the words typed. `pick` = { kind, key, name, ids, count }.
+local function historyGroup(windows, action, pick, done)
+  local session = getCouncil()
+  if action == "rename" then
+    windows.text.ask({ title = "Rename", lines = { awardsText(pick.count) }, text = pick.name or "",
+      maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = "Rename" },
+      function(name) session.renameGroup(pick.ids, name) end, done)
+  elseif action == "deleteGroup" then
+    windows.text.ask({
+      title = "Delete this session?", warnings = { tostring(pick.name) .. ": " .. awardsText(pick.count) },
+      lines = { "Type " .. DELETE_WORDS }, text = "", maxLetters = 40, match = DELETE_WORDS, confirm = "Delete",
+    }, function() session.deleteGroup(pick.ids) end, done)
+  elseif done then
+    done()
   end
 end
 
@@ -410,7 +449,8 @@ local function getCouncilWindows()
       windows.export.open(exportModel())
     end,
     names = historyNames,
-    edit = function(action, row, value) historyEdit(windows, action, row, value) end,
+    edit = function(action, row, value, done) historyEdit(windows, action, row, value, done) end,
+    group = function(action, pick, done) historyGroup(windows, action, pick, done) end,
   }, { dock = windows.main.dock("history") })
   windows.drops = ns.UI.DropsWindow.new(kit, {
     journal = function(on)
@@ -420,6 +460,8 @@ local function getCouncilWindows()
   })
   -- The question at the start of a session with no night loaded or an old one: what its awards are filed under (ui/Confirm's choice).
   windows.choice = ns.UI.Confirm.newChoice(kit)
+  -- The question answered in a box: Custom's name, Rename, and the words Delete this session asks for.
+  windows.text = ns.UI.Confirm.newText(kit)
   windows.offers = ns.UI.ResponseFrame.new(kit, {
     model = session.offerModel,
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
@@ -470,12 +512,14 @@ local function wireCouncilWindows()
   hooks.onAudience = refreshTabs
   hooks.onSessionStarted = repaintPanel
   -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
-  -- window opens and nothing starts), or the date only. Cancel or Escape starts nothing.
+  -- window opens and nothing starts), or Custom (no raid: a name, which starts as the date). Cancel or Escape starts nothing.
   hooks.onFilingChoice = function(request)
     local windows = getCouncilWindows()
     windows.choice.ask(request.question, function(id)
       if id == "import" then
         windows.import.open(importModel())
+      elseif id == "date" then
+        askLabel(windows, "Custom", "Start", function(name) request.choose("date", name) end)
       else
         request.choose(id)
       end

@@ -125,3 +125,21 @@ test("the loot history merges both logs: seen rows carry seen and the loot maste
   eq(#raider.rows, 1)
   eq(#History.search(raider, "cloak mirelle", nil), 1)
 end)
+
+test("the loot master's Delete this session and Rename reach the awards seen too: deleted, or named (60 characters at most)", function()
+  local scene = make()
+  scene.seen.heard("ab121", 1, "Mirelle Dunmore", offer(101, "Cloak of Fixtures"))
+  scene.at = AT + 60
+  scene.seen.heard("ab121", 2, "Bram Tollet", offer(102, "Ring of Stand-ins"))
+  local first, second = scene.seen.log()[1], scene.seen.log()[2]
+  eq(scene.seen.rename({ first.id, "seen-not-there" }, "  Alt run  "), 1)
+  eq(first.label, "Alt run")
+  eq(scene.seen.rename({ first.id }, "Alt run"), 0)
+  eq(scene.seen.rename({ second.id }, string.rep("x", 70)), 1)
+  eq(second.label, string.rep("x", 60))
+  eq(scene.seen.rename({ first.id }, " "), 1)
+  eq(first.label, nil)
+  eq(scene.seen.delete({ first.id, 42 }), 1)
+  deep_eq({ #scene.seen.log(), scene.seen.log()[1].item }, { 1, "Ring of Stand-ins" })
+  eq(scene.seen.delete(nil), 0)
+end)

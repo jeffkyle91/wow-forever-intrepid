@@ -1340,13 +1340,19 @@ function CouncilSession.new(context)
     end
   end
 
-  -- The words of /im session start that answer the question of what the awards are filed under: "raid" (the night loaded) or "date",
-  -- and outside a group "practice" (not logged).
-  local CHOICE_WORDS = { raid = "night", night = "night", date = "date", practice = "practice" }
+  -- The words of /im session start that answer the question of what the awards are filed under: "raid" (the night loaded) or "date"
+  -- (or "custom": Custom, its name the words after it, else the date), and outside a group "practice" (not logged).
+  local CHOICE_WORDS = { raid = "night", night = "night", date = "date", custom = "date", practice = "practice" }
   local function choiceOf(argument)
     for word in string.gmatch(string.lower(argument or ""), "%a+") do
       if CHOICE_WORDS[word] then return CHOICE_WORDS[word] end
     end
+  end
+  -- The name typed after "date" or "custom" in /im session start, or nil.
+  local function labelOf(argument)
+    local rest = string.match(" " .. (argument or ""), "[%s][Cc][Uu][Ss][Tt][Oo][Mm]%s+(.-)%s*$")
+      or string.match(" " .. (argument or ""), "[%s][Dd][Aa][Tt][Ee]%s+(.-)%s*$")
+    if rest and rest ~= "" then return rest end
   end
 
   -- What the exchange says a session started now would be filed under (Exchange's filing()), or nil when it cannot say: then the
@@ -1368,7 +1374,8 @@ function CouncilSession.new(context)
     local okQuestion, question = pcall(solo and context.exchange.soloQuestion or context.exchange.filingQuestion)
     local request = {
       filing = filing, question = okQuestion and question or nil,
-      choose = function(choice) self.start(argument, choice, filing.night or false) end,
+      -- (label: the name Custom gave the session, for "date")
+      choose = function(choice, label) self.start(argument, choice, filing.night or false, label) end,
     }
     trace("ask", nil, solo and "solo" or (filing.loaded and "old" or "none"))
     if request.question and self.hooks.onFilingChoice and pcall(self.hooks.onFilingChoice, request) then return end
@@ -1377,16 +1384,17 @@ function CouncilSession.new(context)
     if solo then
       return say("you are not in a group, so nothing has started. Type " .. typed .. " practice for a practice that is not logged, "
         .. ((filing.raid or (filing.loaded and not filing.ask)) and (typed .. " raid to log the awards under the night loaded, ") or "")
-        .. typed .. " date to log them under the date only.")
+        .. typed .. " custom <name> to log them under a name (no raid).")
     end
     local why = filing.loaded and ("the night loaded was copied from the Raid Desk " .. ns.Night.ago(filing.age or 0)) or "no night is loaded"
     say(why .. ", so nothing has started. Type " .. (filing.raid and (typed .. " raid to file the awards under its raid, ") or "")
-      .. typed .. " date to file them under the date only (no raid), or import a new night first (/im import).")
+      .. typed .. " custom <name> to file them under a name (no raid), or import a new night first (/im import).")
   end
 
-  -- Start the session (the Start button and /im session start [seconds] [raid or date]). `choice` answers what its awards are filed
-  -- under ("night": the night loaded, "date": the date only); `asked` is the night the question was about (false: none).
-  function self.start(argument, choice, asked)
+  -- Start the session (the Start button and /im session start [seconds] [raid, custom <name> or practice]). `choice` answers what its
+  -- awards are filed under ("night": the night loaded, "date": Custom, under `label` or the date); `asked` is the night the question
+  -- was about (false: none).
+  function self.start(argument, choice, asked, label)
     if session and session.state == "running" then return say("a session is running already. Type /im session end to end it.") end
     if not session or session.count() == 0 or session.state ~= "building" then
       return say("queue items first: /im session add [item] or /im session bags.")
@@ -1424,7 +1432,15 @@ function CouncilSession.new(context)
         choice = nil
       end
       if (filing.ask or solo) and not choice then return askFiling(argument, filing, solo) end
-      local okFiled, made = pcall(context.exchange.fileUnder, choice or "night")
+      -- Custom's name: the dialog's, else the one typed, else the date
+      if choice == "date" then
+        label = label or labelOf(argument)
+        if not label and context.exchange.defaultLabel then
+          local okLabel, made = pcall(context.exchange.defaultLabel)
+          if okLabel then label = made end
+        end
+      end
+      local okFiled, made = pcall(context.exchange.fileUnder, choice or "night", choice == "date" and label or nil)
       if okFiled and type(made) == "table" then filed = made end
     end
     local started, why = session.start(seconds)
@@ -1633,10 +1649,21 @@ function CouncilSession.new(context)
     if okSlot and session and key == session.id and n then return session.item(n), n end
   end
 
+  -- Item n of the session in the Loot session tab follows a change the loot history made in the log: its award is now `name` (as
+  -- picked: SELF, a full name, "Disenchant" or "Guild bank"), or nil when it was taken back or deleted. It may have been given
+  -- already (the session itself never takes a given item back: core/Council's correct). The group hears it, as an award.
+  local function corrected(n, name)
+    local ok = session.correct(n, name)
+    if not ok then return end
+    trace(name and "correct" or "uncorrect", n, nil)
+    tellAward(n, name and realName(name) or nil)
+  end
+
   -- A change to one of the loot master's awards from the loot history: action "winner" (value: the new winner's full name, or
   -- "Disenchant" or "Guild bank"), "decision" (value: "council", "roll" or "other"), "takeback", or "delete" (a practice award). The
   -- award an item of the session in the Loot session tab has now changes through that session, as its Award button would (the
-  -- window, the group and the raiders' histories follow); any other in the exchange alone. Returns true when something changed.
+  -- window, the group and the raiders' histories follow); once the item was given, the log changes as for any other award and the
+  -- session's item follows it (corrected). Any other award changes in the exchange alone. Returns true when something changed.
   function self.editAward(id, action, value)
     local ex = context.exchange
     if not ex then return false end
@@ -1650,11 +1677,12 @@ function CouncilSession.new(context)
       return false
     end
     local entry, n = liveItem(id)
+    local follow -- (after the change: what the session's given item follows, or false for taken back)
     local ok, done, why
     if action == "winner" then
       local name = pickedName(value)
       if not name then return false end
-      if entry then
+      if entry and not entry.given then
         if lockedLine(entry) then
           say(lockedLine(entry))
           return false
@@ -1662,23 +1690,27 @@ function CouncilSession.new(context)
         awardTo(n, entry, name)
         return entry.winner == name
       end
+      if entry then follow = name end
       ok, done, why = pcall(ex.reassign, id, realName(name))
     elseif action == "decision" then
       ok, done, why = pcall(ex.decide, id, value)
     elseif action == "takeback" then
-      if entry then
+      if entry and not entry.given then
         self.unaward(n)
         return entry.winner == nil
       end
+      if entry then follow = false end
       ok, done, why = pcall(ex.takeBack, id)
     elseif action == "delete" then
       if which ~= "practice" then
         say("only a practice award can be deleted.")
         return false
       end
-      if entry and entry.winner then
+      if entry and entry.winner and not entry.given then
         self.unaward(n)
         if entry.winner then return false end
+      elseif entry and entry.winner then
+        follow = false
       end
       ok, done = pcall(ex.deletePractice, { id })
       done = ok and done == 1
@@ -1693,6 +1725,7 @@ function CouncilSession.new(context)
       if why then say(why .. ".") end
       return false
     end
+    if follow ~= nil then corrected(n, follow or nil) end
     touched("exchange")
     fire("onAwarded")
     return true
@@ -1709,7 +1742,9 @@ function CouncilSession.new(context)
     for _, record in ipairs(entries) do
       if record.session == sessionId then
         local entry, n = liveItem(record.id)
-        if entry and entry.winner then self.unaward(n) end
+        if entry and entry.winner then
+          if entry.given then corrected(n, nil) else self.unaward(n) end
+        end
         if not (entry and entry.winner) then ids[#ids + 1] = record.id end
       end
     end
@@ -1725,12 +1760,12 @@ function CouncilSession.new(context)
   end
 
   -- The standing awards of practice `sessionId` logged after all (the loot history's Log it), filed under `choice` ("night": the
-  -- night loaded now, "date": the date only). When it is the session in the Loot session tab, its next awards are logged too.
-  -- Returns how many were logged.
-  function self.logPractice(sessionId, choice)
+  -- night loaded now, "date": Custom, with `label` its name). When it is the session in the Loot session tab, its next awards are
+  -- logged too. Returns how many were logged.
+  function self.logPractice(sessionId, choice, label)
     local ex = context.exchange
     if not ex or (choice ~= "night" and choice ~= "date") then return 0 end
-    local okFiled, filed = pcall(ex.fileUnder, choice)
+    local okFiled, filed = pcall(ex.fileUnder, choice, label)
     if not okFiled or type(filed) ~= "table" then return 0 end
     local ok, count = pcall(ex.logPractice, sessionId, filed)
     if not ok then
@@ -1753,6 +1788,70 @@ function CouncilSession.new(context)
     return count
   end
 
+  -- The awards `ids` (a list: a raid or a night of the loot history, after the loot master typed "delete this session") deleted
+  -- from this client: the loot master's own from game/Exchange's logs, the ones seen in other sessions from core/Seen's. An item of
+  -- the session in the Loot session tab whose award goes is taken back on it first (the group hears it); nothing is deleted while
+  -- one of them is in a trade. Returns how many were deleted.
+  function self.deleteGroup(ids)
+    if type(ids) ~= "table" then return 0 end
+    local ex = context.exchange
+    local live = {}
+    if ex then
+      for _, id in ipairs(ids) do
+        local entry, n = liveItem(id)
+        if entry and entry.winner then
+          if tradeEngine and tradeEngine.holds(entry.item) then
+            say("item " .. n .. " is in the trade with " .. entry.winner .. ": finish or close the trade first.")
+            return 0
+          end
+          live[#live + 1] = n
+        end
+      end
+    end
+    for _, n in ipairs(live) do corrected(n, nil) end
+    local count = 0
+    if ex then
+      local ok, gone = pcall(ex.deleteAwards, ids)
+      if ok then count = count + gone else exchangeFailed(gone) end
+    end
+    if context.seen and context.seen.delete then
+      local ok, gone = pcall(context.seen.delete, ids)
+      if ok and type(gone) == "number" then count = count + gone end
+    end
+    touched("exchange")
+    say(count .. plural(count, " award", " awards") .. " deleted.")
+    fire("onAwarded")
+    return count
+  end
+
+  -- The awards `ids` (a list: a raid of the loot history) named `label` (blank: no name), the loot master's own and the ones seen.
+  -- The session in the Loot session tab, when its awards are among them, names its next awards so too. Returns how many changed.
+  function self.renameGroup(ids, label)
+    if type(ids) ~= "table" then return 0 end
+    local ex = context.exchange
+    local count = 0
+    if ex then
+      local ok, changed = pcall(ex.rename, ids, label)
+      if ok then count = count + changed else exchangeFailed(changed) end
+    end
+    if context.seen and context.seen.rename then
+      local ok, changed = pcall(context.seen.rename, ids, label)
+      if ok and type(changed) == "number" then count = count + changed end
+    end
+    -- (the Loot session tab's line says the new name)
+    local state = session and type(session.filed) == "table" and exchangeState(session.id)
+    if state and state.label ~= nil then
+      local filed = {}
+      for key, value in pairs(session.filed) do filed[key] = value end
+      filed.label = state.label or nil
+      session.filed = filed
+      if masterLive and masterLive.id == session.id then masterLive.filed = filed end
+    end
+    touched("exchange")
+    fire("onAwarded")
+    return count
+  end
+
   -- Say who has won what.
   function self.owed()
     if not session then return say("there is no session.") end
@@ -1771,6 +1870,7 @@ function CouncilSession.new(context)
   function self.trade(who)
     local current = session
     if not current then return say("there is no session to give items from.") end
+    if type(who) == "string" and isMe(who) then who = SELF end -- (/im trade with one's own name: the items awarded to (you))
     local key = playerKey(who)
     local name
     for _, entry in ipairs(current.items()) do
@@ -2303,13 +2403,15 @@ function CouncilSession.new(context)
   local function cleanFiled(filed)
     if filed == nil then return {} end
     if type(filed) ~= "table" then return nil end
+    -- (the name Custom or a rename gave the session: up to 60 characters, as game/Exchange cuts it)
+    if filed.label ~= nil and not isText(filed.label, 60) then return nil end
     if filed.how == "date" then
       if filed.why ~= "none" and filed.why ~= "chosen" then return nil end
-      return { value = { how = "date", why = filed.why } }
+      return { value = { how = "date", why = filed.why, label = filed.label } }
     end
     if filed.how ~= "night" then return nil end
     local copy = { how = "night" }
-    for _, field in ipairs({ "night", "raid", "name", "date" }) do
+    for _, field in ipairs({ "night", "raid", "name", "date", "label" }) do
       -- (the night's and the raid's ids, the raid's name, up to 120 characters as the night reader takes it, and its date)
       if filed[field] ~= nil and not isText(filed[field], 200) then return nil end
       copy[field] = filed[field]
@@ -2670,7 +2772,7 @@ function CouncilSession.new(context)
     else
       text = "no session"
     end
-    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, date or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
+    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
   end
 
   -- What follows /im session.

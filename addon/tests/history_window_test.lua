@@ -30,11 +30,18 @@ local function setup(options)
   scene.kit = ns.UI.Kit.new({
     density = options.density, chrome = options.chrome, onError = function(err) scene.errors[#scene.errors + 1] = tostring(err) end,
   })
-  scene.calls, scene.edits = {}, {}
+  scene.calls, scene.edits, scene.groups = {}, {}, {}
   scene.names = { "Bram Tollet", "Jorren Ashvale", "Mirabel Quint", "Disenchant", "Guild bank" }
   scene.window = ns.UI.HistoryWindow.new(scene.kit, {
     export = function(pick) scene.calls[#scene.calls + 1] = pick end,
-    edit = function(action, row, value) scene.edits[#scene.edits + 1] = { action, row.id, value } end,
+    edit = function(action, row, value, done)
+      scene.edits[#scene.edits + 1] = { action, row.id, value }
+      scene.done = done
+    end,
+    group = function(action, pick, done)
+      scene.groups[#scene.groups + 1] = { action, pick }
+      scene.done = done
+    end,
     names = function() return scene.names end,
   })
   scene.parts = scene.window.parts
@@ -850,4 +857,155 @@ test("Change winner: the names the engine gives with a find box, the winner now 
   press(scene, scene.parts.pickerList.lines[4].frame)
   deep_eq(scene.edits[2], { "winner", "s-tpt2u0-q4tz-5", "Disenchant" })
   deep_eq(scene.errors, {})
+end)
+
+-------------------------------------------------------------------------------------------------------------------------------
+-- The mark, and the menu of a night or a raid (since 0.0.37)
+-------------------------------------------------------------------------------------------------------------------------------
+
+-- The award lines marked on screen, by their item.
+local function markedLines(scene)
+  local list = {}
+  for _, line in ipairs(scene.parts.awardList.lines) do
+    if shown(scene, line.frame) and shown(scene, line.marked) then list[#list + 1] = text(scene, line.item) end
+  end
+  return list
+end
+
+test("the award right-clicked is marked until its menu, its name list or the engine's question closes", function()
+  local scene = setup()
+  scene.window.open(vm(scene, withPractice()))
+  deep_eq(markedLines(scene), {})
+  rightClick(scene, 3) -- Ring of Stand-ins
+  deep_eq(markedLines(scene), { "Ring of Stand-ins" })
+  eq(scene.window.marked(), "s-tpt2u0-q4tz-5")
+  -- a click elsewhere: the menu and the mark go
+  press(scene, scene.parts.catcher)
+  deep_eq(markedLines(scene), {})
+  -- Decided by: done at once
+  rightClick(scene, 3)
+  press(scene, scene.parts.menuLines[4].frame)
+  deep_eq(markedLines(scene), {})
+  -- Change winner: marked while the names are listed, then not
+  rightClick(scene, 3)
+  press(scene, scene.parts.menuLines[1].frame)
+  deep_eq(markedLines(scene), { "Ring of Stand-ins" })
+  press(scene, scene.parts.pickerList.lines[1].frame)
+  deep_eq(markedLines(scene), {})
+  rightClick(scene, 3)
+  press(scene, scene.parts.menuLines[1].frame)
+  press(scene, scene.parts.catcher)
+  deep_eq(markedLines(scene), {})
+  -- Take back: the engine asks first, and the mark stays until its question closes
+  rightClick(scene, 3)
+  press(scene, scene.parts.menuLines[6].frame)
+  eq(shown(scene, scene.parts.menu), false)
+  deep_eq(scene.edits[#scene.edits], { "takeback", "s-tpt2u0-q4tz-5" })
+  deep_eq(markedLines(scene), { "Ring of Stand-ins" })
+  scene.window.update(vm(scene, withPractice())) -- (a repaint keeps it)
+  deep_eq(markedLines(scene), { "Ring of Stand-ins" })
+  scene.done()
+  deep_eq(markedLines(scene), {})
+  -- another right click moves it; a left click on a line takes it away
+  rightClick(scene, 3)
+  rightClick(scene, 2) -- (the catcher is over the window: this closes the menu first in the game; here it opens the next)
+  deep_eq(markedLines(scene), { "Practice Sword" })
+  scene.game.fire(scene.parts.awardList.lines[4].frame, "OnClick", "LeftButton")
+  deep_eq(markedLines(scene), {})
+  deep_eq(scene.errors, {})
+end)
+
+-- Molten Test Core, then Onyx Test Lair on Dec 9 (a night of two raids), and Onyx Test Lair a week later.
+local function twoRaidNight()
+  local log = twoRaids()
+  log[#log + 1] = award(8, { place = "Onyx Test Lair", at = WED + 2 * HOUR, item = "Belt of Invented Names", to = "Bram Tollet" })
+  return log
+end
+
+-- The lines on the left on screen, "day | place" each, and the one picked starred.
+local function leftLines(scene)
+  local list = {}
+  for _, line in ipairs(scene.parts.raidList.lines) do
+    if shown(scene, line.frame) then
+      list[#list + 1] = text(scene, line.day) .. (shown(scene, line.selected) and " *" or "")
+    end
+  end
+  return list
+end
+
+local function rightClickLeft(scene, index) scene.game.fire(scene.parts.raidList.lines[index].frame, "OnClick", "RightButton") end
+
+test("the menu of a night or a raid: Rename for a raid or a night of one raid, Delete this session for each; none for All raids", function()
+  local W = setup().ns.UI.HistoryWindow
+  local history = setup().ns.History.build(twoRaidNight(), clock)
+  local function words(entries)
+    if not entries then return nil end
+    local list = {}
+    for _, entry in ipairs(entries) do list[#list + 1] = entry.text end
+    return list
+  end
+  deep_eq(words(W.groupMenu({ night = history.nights[1] })), { "Rename", "Delete this session" }) -- (one raid)
+  deep_eq(words(W.groupMenu({ night = history.nights[2] })), { "Delete this session" }) -- (two raids)
+  deep_eq(words(W.groupMenu({ raid = history.raids[2] })), { "Rename", "Delete this session" })
+  eq(W.groupMenu({ all = true }), nil)
+  eq(W.renamed({ night = history.nights[1] }), history.nights[1].raids[1])
+  eq(W.renamed({ night = history.nights[2] }), nil)
+end)
+
+test("a right click on a night or a raid picks it and opens its menu; a choice hands the engine its awards and its name", function()
+  local scene = setup()
+  scene.window.open(vm(scene, twoRaidNight()))
+  deep_eq(leftLines(scene), { "All raids *", "Wed, Dec 16, 2026", "Wed, Dec 9, 2026", "Molten Test Core", "Onyx Test Lair" })
+  -- the night of two raids: picked, and only Delete this session
+  rightClickLeft(scene, 3)
+  deep_eq(leftLines(scene), { "All raids", "Wed, Dec 16, 2026", "Wed, Dec 9, 2026 *", "Molten Test Core", "Onyx Test Lair" })
+  is_true(shown(scene, scene.parts.menu))
+  deep_eq(menuLines(scene), { "Delete this session" })
+  eq(#awardLines(scene), 4)
+  press(scene, scene.parts.menuLines[1].frame)
+  eq(shown(scene, scene.parts.menu), false)
+  local action, pick = scene.groups[1][1], scene.groups[1][2]
+  eq(action, "deleteGroup")
+  deep_eq({ pick.kind, pick.count, #pick.ids, pick.name }, { "night", 4, 4, "Wed, Dec 9, 2026: Molten Test Core, Onyx Test Lair" })
+  local ids = {}
+  for _, id in ipairs(pick.ids) do ids[id] = true end
+  deep_eq(ids, { ["s-tpt2u0-q4tz-1"] = true, ["s-tpt2u0-q4tz-2"] = true, ["s-tpt2u0-q4tz-3"] = true, ["s-tpt2u0-q4tz-8"] = true })
+  -- a raid: Rename, with the name it has now; its awards, whatever the filters
+  typeSearch(scene, "helm")
+  rightClickLeft(scene, 3)
+  deep_eq(menuLines(scene), { "Rename", "Delete this session" })
+  press(scene, scene.parts.menuLines[1].frame)
+  pick = scene.groups[2][2]
+  deep_eq({ scene.groups[2][1], pick.kind, pick.name, pick.count }, { "rename", "raid", "Molten Test Core", 3 })
+  typeSearch(scene, "")
+  -- a night of one raid names that raid
+  rightClickLeft(scene, 2)
+  press(scene, scene.parts.menuLines[1].frame)
+  deep_eq({ scene.groups[3][1], scene.groups[3][2].name, scene.groups[3][2].count }, { "rename", "Onyx Test Lair", 2 })
+  -- All raids: picked, no menu; a click elsewhere closes a menu and tells nothing
+  rightClickLeft(scene, 1)
+  eq(shown(scene, scene.parts.menu), false)
+  rightClickLeft(scene, 2)
+  press(scene, scene.parts.catcher)
+  eq(#scene.groups, 3)
+  -- a raider: picked, no menu
+  local raider = setup()
+  raider.window.open(vm(raider, twoRaidNight(), { exporter = false }))
+  rightClickLeft(raider, 2)
+  eq(shown(raider, raider.parts.menu), false)
+  deep_eq(leftLines(raider)[2], "Wed, Dec 16, 2026 *")
+  deep_eq(scene.errors, {})
+end)
+
+test("a raid renamed stays picked: the raid that begins with the same award is the one", function()
+  local scene = setup()
+  local log = twoRaidNight()
+  scene.window.open(vm(scene, log))
+  press(scene, scene.parts.raidList.lines[4].frame) -- Molten Test Core
+  for i = 1, 3 do log[i].label = "MC alt run" end
+  scene.window.update(vm(scene, log))
+  local _, _, selected = scene.window.shown()
+  eq(selected.placeText, "MC alt run")
+  deep_eq(leftLines(scene), { "All raids", "Wed, Dec 16, 2026", "Wed, Dec 9, 2026", "MC alt run *", "Onyx Test Lair" })
+  eq(#awardLines(scene), 3)
 end)

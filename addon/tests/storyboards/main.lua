@@ -113,7 +113,17 @@ return function(story)
     for _, item in ipairs(model.items) do item.counts, item.winner, item.voted, item.asked = { b = 0, u = 0, o = 0, p = 0, total = 0 }, nil, nil, nil end
   end)
   choiceNs.UI.Confirm.newChoice(choiceKit).ask(choiceNs.UI.Sample.soloQuestion(), function() end)
-  story.snap("Start outside a group asks first: Practice, or Log it under tonight's raid or the date")
+  story.snap("Start outside a group asks first: Practice, Log it under tonight's raid, or Custom")
+
+  -- Custom: the name, which starts as the date (what IntrepidManager.lua asks)
+  _, _, choiceNs, choiceKit = open(nil, function(model, _, rows)
+    for n in pairs(rows) do rows[n] = nil end
+    model.state, model.remaining, model.answers, model.expected, model.councilSize, model.group = "building", nil, nil, nil, nil, 0
+    model.filed, model.filedWarn = nil, false
+    for _, item in ipairs(model.items) do item.counts, item.winner, item.voted, item.asked = { b = 0, u = 0, o = 0, p = 0, total = 0 }, nil, nil, nil end
+  end)
+  choiceNs.UI.Confirm.newText(choiceKit).ask({ title = "Custom", text = "Wed, Dec 9", maxLetters = 60, confirm = "Start" }, function() end)
+  story.snap("Custom: the session's name, which starts as the date; it goes on each award, to the Raid Desk too")
 
   open({ density = "roomy" })
   story.snap("The same window roomy")

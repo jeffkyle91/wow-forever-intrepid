@@ -1019,3 +1019,17 @@ test("when the exchange's part of the saved session is missing or does not read,
   eq(exported, 6)
   eq(master.db.council.errorCount, nil)
 end)
+
+test("a session named by Custom, then renamed from the loot history, comes back after a /reload with its new name for its next awards", function()
+  local scene = group({ alone = true })
+  local master = scene.master
+  start(scene, "60 custom First name", 101, 102)
+  master.council.award(1, MASTER)
+  eq(master.exchange.log()[1].label, "First name")
+  eq(master.council.renameGroup({ master.exchange.log()[1].id }, "Second name"), 1)
+  reload(scene, master)
+  eq(master.council.session().filed.label, "Second name")
+  master.council.award(2, "guild bank")
+  eq(master.exchange.log()[2].label, "Second name")
+  eq(master.db.council.exchangeErrors, nil)
+end)

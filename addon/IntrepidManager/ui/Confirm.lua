@@ -98,12 +98,13 @@ end
 -- A question with a few answers, one button each, then Cancel (the start of a loot session asks what its awards are filed under).
 -- Above everything else, the main window included. Escape or Cancel closes it and answers nothing.
 --
--- choice.ask(spec, onChoice)
+-- choice.ask(spec, onChoice, onClosed)
 --   spec.title     the title
 --   spec.warnings  one line each, in the warning color; spec.lines one line each, in the muted color
 --   spec.choices   { { id, label } or { id, before, name, after }, ... }: a button each, in order (at most Confirm.MAX_CHOICES);
 --                  a label in three parts has its `name` (text from the Raid Desk) cut first when it is too long for the button
 --   onChoice(id)   the id of the button pressed, once the dialog has closed
+--   onClosed()     whenever it closes, answered or not (before onChoice)
 local CHOICE_NAME = "IntrepidManagerChoice"
 Confirm.MAX_CHOICES = 4
 
@@ -116,7 +117,7 @@ function Confirm.newChoice(kit)
   local inner = width - 10 - m.pad * 2
   local texts, buttons = {}, {}
   for i = 1, MAX_LINES do texts[i] = kit.label(body, "", { width = inner }) end
-  local onChoice
+  local onChoice, onClosed
   for i = 1, Confirm.MAX_CHOICES do
     local button = kit.button(body, "", { width = inner })
     button:SetScript("OnClick", kit.safe(function()
@@ -132,11 +133,21 @@ function Confirm.newChoice(kit)
     onChoice = nil
     window.hide()
   end)
-  window.frame:HookScript("OnHide", function() onChoice = nil end)
+  window.frame:HookScript("OnHide", function()
+    onChoice = nil
+    local closed = onClosed
+    onClosed = nil
+    if closed then closed() end
+  end)
   window.frame:Hide()
 
-  function self.ask(spec, chosen)
+  function self.ask(spec, chosen, closed)
     spec = spec or {}
+    -- (a question still open is answered with nothing first)
+    if window.isShown() then
+      onChoice = nil
+      window.hide()
+    end
     window.setTitle(spec.title or "")
     local lines = {}
     for _, line in ipairs(spec.warnings or {}) do lines[#lines + 1] = { line, colors.warn } end
@@ -175,7 +186,7 @@ function Confirm.newChoice(kit)
     cancelButton:ClearAllPoints()
     cancelButton:SetPoint("TOPRIGHT", -m.pad, -(y + m.gap))
     window.frame:SetHeight(24 + y + m.gap + m.button + m.pad + 6)
-    onChoice = chosen
+    onChoice, onClosed = chosen, closed
     window.show()
     window.frame:Raise()
   end
@@ -184,5 +195,117 @@ function Confirm.newChoice(kit)
   function self.isShown() return window.isShown() end
   self.window = window
   self.parts = { texts = texts, buttons = buttons, cancelButton = cancelButton }
+  return self
+end
+
+-- A question answered in a box, then one button and Cancel: the name Custom and Rename give, and the words Delete this session
+-- asks for. Above everything else. The button acts only when the box holds what it needs; Enter in the box presses it; Escape or
+-- Cancel closes it and answers nothing.
+--
+-- text.ask(spec, onDone, onClosed)
+--   spec.title, spec.warnings, spec.lines   as choice.ask's
+--   spec.text        what the box holds at first (selected, so typing replaces it)
+--   spec.maxLetters  how long it can be
+--   spec.confirm     the button's label
+--   spec.match       the words the box must hold for the button to act (any case, spaces at the ends aside); without it, anything
+--                    not blank
+--   onDone(text)     the box's text, once the dialog has closed
+--   onClosed()       whenever it closes, answered or not (before onDone)
+local TEXT_NAME = "IntrepidManagerText"
+
+function Confirm.newText(kit)
+  local m, colors = kit.m, kit.colors
+  local self = {}
+  local width = m.popupWidth
+  local window = kit.window({ name = TEXT_NAME, title = "", width = width, height = 160, strata = "FULLSCREEN_DIALOG" })
+  local body = window.body
+  local inner = width - 10 - m.pad * 2
+  local texts = {}
+  for i = 1, MAX_LINES do texts[i] = kit.label(body, "", { width = inner }) end
+  local box = kit.input(body, { width = inner - 8 })
+  local confirmButton = kit.button(body, "", { primary = true, width = 120 })
+  local cancelButton = kit.button(body, "Cancel", { width = 90 })
+  local onDone, onClosed, need
+
+  local function trimmed() return string.match(box:GetText() or "", "^%s*(.-)%s*$") end
+  local function ready()
+    local text = trimmed()
+    if need then return string.lower(text) == string.lower(need) end
+    return text ~= ""
+  end
+  local function refresh()
+    if ready() then confirmButton:Enable() else confirmButton:Disable() end
+  end
+  local function finish()
+    if not ready() then return end
+    local callback, text = onDone, trimmed() -- hiding the window forgets the callback, so take it first
+    onDone = nil
+    window.hide()
+    if callback then callback(text) end
+  end
+  local function cancel()
+    onDone = nil
+    window.hide()
+  end
+  confirmButton:SetScript("OnClick", kit.safe(finish))
+  cancelButton:SetScript("OnClick", cancel)
+  box:SetScript("OnTextChanged", kit.safe(refresh))
+  box:SetScript("OnEnterPressed", kit.safe(finish))
+  box:SetScript("OnEscapePressed", cancel)
+  window.frame:HookScript("OnHide", function()
+    onDone = nil
+    local closed = onClosed
+    onClosed = nil
+    if closed then closed() end
+  end)
+  window.frame:Hide()
+
+  function self.ask(spec, done, closed)
+    spec = spec or {}
+    -- (a question still open is answered with nothing first)
+    if window.isShown() then cancel() end
+    window.setTitle(spec.title or "")
+    local lines = {}
+    for _, line in ipairs(spec.warnings or {}) do lines[#lines + 1] = { line, colors.warn } end
+    for _, line in ipairs(spec.lines or {}) do lines[#lines + 1] = { line, colors.muted } end
+    local y = m.pad
+    for i, label in ipairs(texts) do
+      local entry = lines[i]
+      if entry then
+        label:SetText(kit.fit(entry[1], inner))
+        label:SetTextColor(entry[2][1], entry[2][2], entry[2][3])
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", m.pad, -y)
+        label:Show()
+        y = y + m.header
+      else
+        label:Hide()
+      end
+    end
+    y = y + m.gap
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", m.pad + 6, -y)
+    box:SetMaxLetters(spec.maxLetters or 60)
+    y = y + m.input + m.gap * 2
+    need = spec.match
+    confirmButton:SetText(spec.confirm or "OK")
+    confirmButton:ClearAllPoints()
+    confirmButton:SetPoint("TOPRIGHT", -(m.pad + 90 + m.gap), -y)
+    cancelButton:ClearAllPoints()
+    cancelButton:SetPoint("TOPRIGHT", -m.pad, -y)
+    window.frame:SetHeight(24 + y + m.button + m.pad + 6)
+    onDone, onClosed = done, closed
+    box:SetText(spec.text or "")
+    refresh()
+    window.show()
+    window.frame:Raise()
+    box:SetFocus()
+    box:HighlightText()
+  end
+
+  function self.hide() window.hide() end
+  function self.isShown() return window.isShown() end
+  self.window = window
+  self.parts = { texts = texts, box = box, confirmButton = confirmButton, cancelButton = cancelButton }
   return self
 end

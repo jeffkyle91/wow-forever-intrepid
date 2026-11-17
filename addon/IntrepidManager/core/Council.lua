@@ -170,6 +170,19 @@ function Council.newSession(options)
     return true
   end
 
+  -- A correction from the loot history (the loot owner's decision of 2026-11-17): item n's award is now `who` (a full name), or nil
+  -- for none, even when the item was given. Taking it back leaves the item not given; a new winner keeps what it was. Returns true,
+  -- or false and why.
+  function self.correct(n, who)
+    local entry = items[n]
+    if not entry then return false, "There is no item " .. tostring(n) .. "." end
+    if self.state == "building" then return false, "Start the session first." end
+    if who ~= nil and (type(who) ~= "string" or ns.Names.key(who) == "") then return false, "No name." end
+    entry.winner = who
+    if who == nil then entry.given = nil end
+    return true
+  end
+
   -- The trade went through: item n is with its winner. Returns true, or false and why.
   function self.give(n)
     local entry = items[n]

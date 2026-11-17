@@ -11,6 +11,8 @@
 --   local seen = ns.Seen.new(db, { now = GetServerTime, dateOf = function(at) return date("%Y-%m-%d", at) end, place = fn })
 --   seen.heard(sid, n, winner, { item, name, master })   -- winner "" or nil: the award was taken back. True when the log changed.
 --   seen.log()                                          -- oldest first, in the shape core/History reads (with seen = true)
+--   seen.delete(ids), seen.rename(ids, label)            -- the loot master's Delete this session and Rename (a loot master's own
+--                                                           history holds what they saw in other sessions too)
 --
 -- The log is db.seen = { schema = 1, log = { ... } }, at most Seen.MAX_LOG awards (the oldest drop off). An award:
 --   { id = "seen-1796867000-ab121-2", at, date, item, itemId, to, pseudo ("disenchant" or "guild-bank"), place, status ("removed"
@@ -109,6 +111,42 @@ function Seen.new(db, options)
   end
 
   function self.log() return log() end
+
+  local function wantedOf(ids)
+    local wanted = {}
+    for _, id in ipairs(type(ids) == "table" and ids or {}) do
+      if type(id) == "string" then wanted[id] = true end
+    end
+    return wanted
+  end
+
+  -- The awards `ids` (a list) deleted (the loot master's Delete this session in the loot history). Returns how many.
+  function self.delete(ids)
+    local wanted, kept, gone = wantedOf(ids), {}, 0
+    for _, record in ipairs(log()) do
+      if wanted[record.id] then gone = gone + 1 else kept[#kept + 1] = record end
+    end
+    db.seen.log = kept
+    return gone
+  end
+
+  -- The awards `ids` (a list) named `label`, cut to 60 characters (nil or blank: no name). Returns how many changed.
+  function self.rename(ids, label)
+    if type(label) == "string" then
+      label = string.match(label, "^%s*(.-)%s*$")
+      label = label ~= "" and Council.cutText(label, 60) or nil
+    else
+      label = nil
+    end
+    local wanted, changed = wantedOf(ids), 0
+    for _, record in ipairs(log()) do
+      if wanted[record.id] and record.label ~= label then
+        record.label = label
+        changed = changed + 1
+      end
+    end
+    return changed
+  end
 
   return self
 end

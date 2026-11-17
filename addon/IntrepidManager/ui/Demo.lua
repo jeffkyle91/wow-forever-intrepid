@@ -273,14 +273,14 @@ function Demo.new(context)
   local function clock(at) return date("*t", at) end
 
   -- Export in the demo's history: the export window with every award of the night or raid picked, written for real from the
-  -- invented log (without `place` and `votes`, which never leave the addon), so the string reads back like a real one.
+  -- invented log (without `place`, `votes` and `roll`, which never leave the addon), so the string reads back like a real one.
   local function exportPicked(request, log, pick)
     local ids, awards = ns.History.idsOf(ns.History.build(log, clock), pick.kind, pick.key), {}
     for _, award in ipairs(log) do
       if ids[award.id] then
         local copy = {}
         for key, value in pairs(award) do
-          if key ~= "place" and key ~= "votes" then copy[key] = value end
+          if key ~= "place" and key ~= "votes" and key ~= "roll" then copy[key] = value end
         end
         awards[#awards + 1] = copy
       end

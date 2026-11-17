@@ -108,6 +108,11 @@ function Sample.historyLog(now)
       delivery = given and { state = "received", at = at + 300, how = "trade" } or { state = "assigned" },
       status = (n % 11 == 0) and "removed" or nil, place = place,
     }
+    -- the second raid of the night is rolled (Decided by Roll): its winners keep their rolls
+    if not pseudo and place == "Onyx Test Lair" then
+      log[#log].decision = "roll"
+      log[#log].roll = 40 + (n * 37) % 60
+    end
     -- the council's votes on every other award of the raid (who voted for the winner, and one vote for somebody else)
     if not pseudo and place == "Molten Test Core" and n % 2 == 0 then
       local record = log[#log]
@@ -174,6 +179,38 @@ function Sample.voting(mine)
   return model, rows
 end
 
+-- The same sessions once rolled (Decided by Roll): the loot master's over, its answers rolled, and the voting window's. Each list is
+-- best answer first, then the highest roll; the top roll is marked. Returns the loot master's model and rows, then the voting window's.
+function Sample.rolled()
+  local model, rows = Sample.master()
+  model.state, model.remaining, model.decision = "closed", nil, "roll"
+  local rolls = { ["Garrick Vole"] = 31, ["Lysa Thorne"] = 88, ["Orrin Vale"] = 64, ["Zorn Quillby"] = 97 }
+  for _, row in ipairs(rows[1]) do
+    row.roll, row.canVote = rolls[row.who], nil
+  end
+  table.sort(rows[1], function(a, b)
+    local order = { b = 1, u = 2, o = 3, p = 4 }
+    local ra, rb = order[a.code or "p"] or 5, order[b.code or "p"] or 5
+    if ra ~= rb then return ra < rb end
+    return (a.roll or 0) > (b.roll or 0)
+  end)
+  rows[1][1].topRoll = true
+  rows[2][1].roll, rows[2][2].roll, rows[2][2].topRoll = 12, 75, true
+  rows[2][1], rows[2][2] = rows[2][2], rows[2][1]
+  for _, item in ipairs(model.items) do item.votingOpen = nil end
+  local voting, votingRows = Sample.voting()
+  voting.state, voting.remaining = "over", nil
+  for _, item in ipairs(voting.items) do item.open = nil end
+  local votingRolls = { ["Bram Tollet"] = 22, ["Mirelle Dunmore"] = 91, ["Tamsin Rook"] = 58, ["Selwyn Crake"] = 70, ["Garrick Vole"] = 44 }
+  for _, list in pairs(votingRows) do
+    for _, row in ipairs(list) do
+      row.roll, row.canVote = votingRolls[row.who], nil
+    end
+    if list[1] then list[1].topRoll = true end
+  end
+  return model, rows, voting, votingRows
+end
+
 -- An invented loot session for the loot master's window (ui/SessionPanel) in the main window (/im window main): running, three items,
 -- the first one answered by five raiders of the group, filed under the night's raid. Returns the model and the answers of each item, as
 -- the session gives them.
@@ -226,6 +263,7 @@ function Sample.filingQuestion()
       { id = "night", before = "File under ", name = "Molten Test Core", after = ", Sun, Dec 6" },
       { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" },
     },
+    check = { label = "Quick Session Mode", checked = false },
   }, { before = "Filed under: ", name = "Molten Test Core", after = ", Sun, Dec 6 (night copied 3 days ago)" }
 end
 
@@ -238,6 +276,7 @@ function Sample.soloQuestion()
       { id = "night", before = "Log it under ", name = "Molten Test Core", after = ", Wed, Dec 9" },
       { id = "date", label = "Custom" },
     },
+    check = { label = "Quick Session Mode", checked = false },
   }
 end
 

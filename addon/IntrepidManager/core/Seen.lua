@@ -9,7 +9,8 @@
 -- does; an award taken back is marked so. Nothing of it is exported: the Raid Desk gets the loot master's awards log, never these.
 --
 --   local seen = ns.Seen.new(db, { now = GetServerTime, dateOf = function(at) return date("%Y-%m-%d", at) end, place = fn })
---   seen.heard(sid, n, winner, { item, name, master })   -- winner "" or nil: the award was taken back. True when the log changed.
+--   seen.heard(sid, n, winner, { item, name, master, roll })  -- winner "" or nil: the award was taken back. True when the log
+--                                                              changed. roll: the winner's roll (Decided by Roll), or nil
 --   seen.log()                                          -- oldest first, in the shape core/History reads (with seen = true)
 --   seen.delete(ids), seen.rename(ids, label)            -- the loot master's Delete this session and Rename (a loot master's own
 --                                                           history holds what they saw in other sessions too)
@@ -17,7 +18,7 @@
 -- The log is db.seen = { schema = 1, log = { ... } }, at most Seen.MAX_LOG awards (the oldest drop off). An award:
 --   { id = "seen-1796867000-ab121-2", at, date, item, itemId, to, pseudo ("disenchant" or "guild-bank"), place, status ("removed"
 --     when taken back), seen = true, master (the loot master who announced it), sid, n (its session and item number, to know a
---     repeat) }
+--     repeat), roll (the winner's roll, since 0.0.38) }
 -- The names of players are in it, like the awards log: the saved file is not for sharing.
 
 local _, ns = ...
@@ -104,6 +105,8 @@ function Seen.new(db, options)
     end
     local ok, where = pcall(place)
     if ok and type(where) == "string" and where ~= "" then record.place = Council.cutText(where, 120) end
+    local roll = info.roll
+    if type(roll) == "number" and roll >= 1 and roll <= Council.MAX_ROLL and roll % 1 == 0 then record.roll = roll end
     local entries = log()
     entries[#entries + 1] = record
     while #entries > Seen.MAX_LOG do table.remove(entries, 1) end

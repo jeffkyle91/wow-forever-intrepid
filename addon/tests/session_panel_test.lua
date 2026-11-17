@@ -780,3 +780,25 @@ test("a long name keeps (you) whole: the name is cut, never the mark", function(
   is_true(string.find(words, "...", 1, true) ~= nil)
   deep_eq(Intact.problems(scene.game, scene.panel.frame), {})
 end)
+
+test("Decided by Roll: the ROLL column shows each raider's roll, the top one in green; it stays hidden while the item has none", function()
+  local scene = setup({ model = model("closed", 1, { responders = 3 }), answers = {
+    [1] = {
+      { who = "Bram Tollet", code = "b", label = "Best in slot", note = "", roll = 87, topRoll = true },
+      { who = "Mirelle Dunmore", code = "u", label = "Upgrade", note = "", roll = 54 },
+      { who = "Ness Coyle", code = "p", label = "Pass", note = "" },
+    },
+  } })
+  scene.panel.show()
+  local rows = scene.parts.rightRows
+  is_true(shown(scene, scene.parts.headRoll))
+  eq(text(scene, scene.parts.headRoll), "ROLL")
+  deep_eq({ text(scene, rows[1].roll), text(scene, rows[2].roll), text(scene, rows[3].roll) }, { "87", "54", "" })
+  deep_eq(state(scene, rows[1].roll).textColor, { 0.27, 1, 0.4 })
+  local plain = scene.kit.colors.text
+  deep_eq(state(scene, rows[2].roll).textColor, { plain[1], plain[2], plain[3] })
+  scene.answers[1] = { { who = "Bram Tollet", code = "b", label = "Best in slot", note = "" } }
+  scene.panel.update(scene.model)
+  eq(shown(scene, scene.parts.headRoll), false)
+  deep_eq(scene.errors, {})
+end)

@@ -136,6 +136,7 @@ local function rowOf(award, clock)
     encounter = filled(award.encounter), note = filled(award.note), votes = type(award.votes) == "table" and award.votes or nil,
     seen = award.seen == true or nil, master = filled(award.master), practice = award.practice == true or nil,
     session = award.session, decision = award.decision, label = filled(award.label),
+    roll = type(award.roll) == "number" and award.roll or nil,
   }
   -- (a label, the name the loot master gave the awards, stands in for the place: a raid of its own)
   row.placeText = row.label or row.place or History.NO_PLACE

@@ -236,6 +236,43 @@ test("an answer closes the dialog and calls back once with its id; Cancel and Es
   is_true(string.find(game.printed[1], "failed", 1, true) ~= nil)
 end)
 
+test("Start's question has the box Quick Session Mode at the bottom left of Cancel; the answer brings its state; without it there is none", function()
+  local game, ns, kit = setup()
+  local choice = ns.UI.Confirm.newChoice(kit)
+  local parts = choice.parts
+  local answers = {}
+  local function ask(check)
+    local spec = question()
+    spec.check = check
+    choice.ask(spec, function(id, checked) answers[#answers + 1] = { id, checked } end)
+  end
+  ask({ label = "Quick Session Mode", checked = false })
+  local box = parts.checkBox
+  is_true(game.visible(box))
+  eq(text(game, box.label), "Quick Session Mode")
+  eq(game.state(box).checked, false)
+  local layout = Layout.new(game)
+  local boxRect, cancelRect = layout.rect(box), layout.rect(parts.cancelButton)
+  is_true(boxRect.right < cancelRect.left) -- on Cancel's row, at its left
+  is_true(boxRect.top <= cancelRect.top and boxRect.bottom >= cancelRect.bottom)
+  is_true(boxRect.top < layout.rect(parts.buttons[3]).bottom) -- under the answers
+  is_true(layout.rect(box.label).right < cancelRect.left)
+  box:SetChecked(true)
+  game.fire(parts.buttons[1], "OnClick")
+  deep_eq(answers[1], { "night", true })
+  ask({ label = "Quick Session Mode", checked = true })
+  eq(game.state(box).checked, true)
+  box:SetChecked(false)
+  game.fire(parts.buttons[3], "OnClick")
+  deep_eq(answers[2], { "date", false })
+  ask(nil)
+  eq(game.visible(box), false)
+  eq(game.visible(box.label), false)
+  game.fire(parts.buttons[2], "OnClick")
+  deep_eq(answers[3], { "import" })
+  deep_eq(game.audit(), {})
+end)
+
 test("a long raid name is cut on its button, never the day; Enter does nothing; the dialog holds together in both densities", function()
   for _, options in ipairs({ {}, { density = "roomy" } }) do
     local game, ns, kit = setup(options)

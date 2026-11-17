@@ -103,8 +103,9 @@ function VotingWindow.new(kit, callbacks)
   local classSize = m.icon
   local whoWidth, claimWidth = 170, 80
   local votesWidth, voteWidth = 28, 50
-  local noteWidth = rightRowWidth - whoWidth - claimWidth - votesWidth - voteWidth - gap * 6
-  local votesX = gap + whoWidth + gap + claimWidth + gap + noteWidth + gap
+  local rollWidth = 34
+  local noteWidth = rightRowWidth - whoWidth - claimWidth - rollWidth - votesWidth - voteWidth - gap * 7
+  local votesX = gap + whoWidth + gap + claimWidth + gap + rollWidth + gap + noteWidth + gap
 
   local window = kit.window({
     name = NAME, title = "Council votes", width = width, height = height, chrome = "clear", anchor = { point = "TOPLEFT", x = 40, y = -90 },
@@ -129,8 +130,12 @@ function VotingWindow.new(kit, callbacks)
   headWho:SetPoint("TOPLEFT", rightX + gap, -headsTop)
   local headClaim = kit.label(body, "ANSWER", { color = colors.muted, width = claimWidth })
   headClaim:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap, -headsTop)
+  -- (ROLL shows while the item picked has rolls: Decided by Roll)
+  local headRoll = kit.label(body, "ROLL", { color = colors.muted, width = rollWidth })
+  headRoll:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap + claimWidth + gap, -headsTop)
+  headRoll:Hide()
   local headNote = kit.label(body, "NOTE", { color = colors.muted, width = noteWidth })
-  headNote:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap + claimWidth + gap, -headsTop)
+  headNote:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap + claimWidth + gap + rollWidth + gap, -headsTop)
   local headVotes = kit.label(body, "VOTES", { color = colors.muted, width = votesWidth + voteWidth })
   headVotes:SetPoint("TOPLEFT", rightX + votesX, -headsTop)
   local rightList = kit.scrollList(body, rightWidth, tableHeight)
@@ -202,8 +207,10 @@ function VotingWindow.new(kit, callbacks)
     row.who:SetPoint("LEFT", row.classIcon, "RIGHT", gap, 0)
     row.claim = kit.label(frame, "", { width = claimWidth })
     row.claim:SetPoint("LEFT", frame, "LEFT", gap + whoWidth + gap, 0)
+    row.roll = kit.label(frame, "", { width = rollWidth })
+    row.roll:SetPoint("LEFT", row.claim, "RIGHT", gap, 0)
     row.note = kit.label(frame, "", { width = noteWidth, color = colors.muted })
-    row.note:SetPoint("LEFT", row.claim, "RIGHT", gap, 0)
+    row.note:SetPoint("LEFT", row.roll, "RIGHT", gap, 0)
     row.votesHit = CreateFrame("Frame", nil, frame)
     row.votesHit:SetSize(votesWidth, rowHeight)
     row.votesHit:SetPoint("LEFT", frame, "LEFT", votesX, 0)
@@ -275,6 +282,9 @@ function VotingWindow.new(kit, callbacks)
       row.claim:SetText(answer.label or "")
       local claimShade = colors[CLAIM_SHADES[answer.code] or "text"]
       row.claim:SetTextColor(claimShade[1], claimShade[2], claimShade[3])
+      row.roll:SetText(answer.roll and string.format("%.0f", answer.roll) or "")
+      local rollShade = answer.topRoll and colors.good or colors.text
+      row.roll:SetTextColor(rollShade[1], rollShade[2], rollShade[3])
       row.note:SetText(kit.fit(answer.note or "", noteWidth))
       local votes = answer.votes or 0
       row.votes:SetText(tostring(votes))
@@ -287,6 +297,9 @@ function VotingWindow.new(kit, callbacks)
       rightRows[i].answer = nil
       rightRows[i].frame:Hide()
     end
+    local rolled = false
+    for _, answer in ipairs(rows) do rolled = rolled or answer.roll ~= nil end
+    headRoll:SetShown(rolled)
     rightList.setContentHeight(#rows * rowHeight)
   end
 
@@ -319,7 +332,7 @@ function VotingWindow.new(kit, callbacks)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, votesHead = votesHead, status = status, empty = empty, headVotes = headVotes,
+    headRoll = headRoll, window = window, itemsHead = itemsHead, votesHead = votesHead, status = status, empty = empty, headVotes = headVotes,
     leftList = leftList, rightList = rightList, leftRows = leftRows, rightRows = rightRows, pill = pill, leftWell = leftWell,
     rightWell = rightWell,
   }

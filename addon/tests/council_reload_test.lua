@@ -1033,3 +1033,31 @@ test("a session named by Custom, then renamed from the loot history, comes back 
   eq(master.exchange.log()[2].label, "Second name")
   eq(master.db.council.exchangeErrors, nil)
 end)
+
+test("the rolls of a session over (Decided by Roll) come back with it after the loot master's /reload, and an award then keeps its roll", function()
+  local scene = group()
+  local master = scene.master
+  master.council.command("decided roll")
+  master.council.command("add " .. link(101))
+  master.council.command("start 10 custom Roll night")
+  scene.world.advance(1)
+  scene.officer.council.respond("1 bis")
+  scene.raider.council.respond("1 up")
+  scene.world.advance(18)
+  local before = {}
+  for _, row in ipairs(master.council.rowsModel(1)) do
+    if row.roll then before[#before + 1] = row.who .. " " .. row.roll end
+  end
+  eq(#before, 2)
+  reload(scene, master)
+  local after = {}
+  for _, row in ipairs(master.council.rowsModel(1)) do
+    if row.roll then after[#after + 1] = row.who .. " " .. row.roll end
+  end
+  deep_eq(after, before)
+  master.council.award(1, OFFICER)
+  local log = master.exchange.log()
+  eq(log[#log].roll, master.council.rowsModel(1)[1].who == OFFICER and master.council.rowsModel(1)[1].roll
+    or master.council.rowsModel(1)[2].roll)
+  is_true(log[#log].roll ~= nil)
+end)

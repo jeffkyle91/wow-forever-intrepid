@@ -1066,3 +1066,35 @@ test("review fixes: the menu of a night or a raid opens at the line it is on aft
   is_true(point ~= nil)
   eq(point.relativeTo, scene.parts.raidList.lines[2].frame)
 end)
+
+test("the lists sit in frames like the Loot session's, and the ROLL column shows a rolled winner's roll (Decided by Roll)", function()
+  local scene = setup()
+  local log = twoRaids()
+  log[4].decision, log[4].roll = "roll", 87
+  scene.window.open(vm(scene, log))
+  local parts = scene.parts
+  local Layout = dofile("tests/support/layout.lua")
+  local layout = Layout.new(scene.game)
+  -- the frames: around the list of nights and raids, and around the awards with their heads
+  local function inside(inner, outer)
+    return inner.left >= outer.left - 0.5 and inner.right <= outer.right + 0.5 and inner.top <= outer.top + 0.5 and inner.bottom >= outer.bottom - 0.5
+  end
+  is_true(inside(layout.rect(parts.raidList.frame), layout.rect(parts.leftWell.ground)))
+  is_true(inside(layout.rect(parts.awardList.frame), layout.rect(parts.rightWell.ground)))
+  for _, head in ipairs(parts.heads) do is_true(inside(layout.rect(head), layout.rect(parts.rightWell.ground))) end
+  eq(#parts.leftWell.edges, 4)
+  eq(text(scene, parts.heads[4]), "ROLL")
+  local rolls = {}
+  for _, line in ipairs(parts.awardList.lines) do
+    if shown(scene, line.frame) then rolls[#rolls + 1] = text(scene, line.who) .. " " .. text(scene, line.roll) end
+  end
+  deep_eq(rolls, { "Jorren Ashvale ", "Bram Tollet 87", "Mirabel Quint ", "Mirabel Quint ", "Jorren Ashvale " })
+  local rows = scene.window.shown()
+  local lines = scene.ns.UI.HistoryWindow.details(rows[2])
+  local found
+  for _, pair in ipairs(lines) do
+    if pair[1] == "Roll" then found = pair[2] end
+  end
+  eq(found, "87")
+  deep_eq(scene.errors, {})
+end)

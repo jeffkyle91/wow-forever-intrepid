@@ -46,7 +46,10 @@ return function(story)
       audience = extra.audience and function() return extra.audience end or nil,
       deskModel = Sample.desk,
       councilModel = function() return Sample.council() end,
-      settingsModel = function() return { rank = "Officer Alt", minimapShown = true, version = "0.0.29" } end,
+      settingsModel = function()
+        return { rank = "Officer Alt", minimapShown = true, version = "0.0.29",
+          quick = not extra.raider and { on = true, choice = "date", label = "Alt run" } or nil }
+      end,
       answers = function() return "Nothing is on offer right now." end,
     }, { settings = {} })
     docked.session = ns.UI.SessionPanel.new(kit, { model = function() return panelModel end, rows = function(n) return panelRows[n] or {} end },
@@ -71,7 +74,7 @@ return function(story)
   story.snap("Group: the addon versions in the group, and who is on the council")
 
   game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
-  story.snap("Settings: the minimap button, the key, the version")
+  story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version")
 
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
   game.fire(main.parts.answer, "OnClick", "LeftButton")
@@ -103,7 +106,8 @@ return function(story)
     for _, item in ipairs(model.items) do item.counts, item.winner, item.voted, item.asked = { b = 0, u = 0, o = 0, p = 0, total = 0 }, nil, nil, nil end
   end)
   choiceNs.UI.Confirm.newChoice(choiceKit).ask(question, function() end)
-  story.snap("Start with a night copied 3 days ago: the line says what the awards would be filed under, and Start asks first")
+  story.snap("Start with a night copied 3 days ago: the line says what the awards would be filed under, and Start asks first; "
+    .. "Quick Session Mode keeps the answer for every later Start")
 
   -- Start outside a group: Practice (not logged) or Log it, in the same small dialog
   _, _, choiceNs, choiceKit = open(nil, function(model, _, rows)
@@ -124,6 +128,20 @@ return function(story)
   end)
   choiceNs.UI.Confirm.newText(choiceKit).ask({ title = "Custom", text = "Wed, Dec 9", maxLetters = 60, confirm = "Start" }, function() end)
   story.snap("Custom: the session's name, which starts as the date; it goes on each award, to the Raid Desk too")
+
+  -- Decided by Roll: the session over, every answer but Pass rolled, best answer first and the highest roll first, the top one in green
+  open(nil, function(model, Sample, rows)
+    local rolledModel, rolledRows = Sample.rolled()
+    for key in pairs(model) do model[key] = nil end
+    for key, value in pairs(rolledModel) do model[key] = value end
+    for n in pairs(rows) do rows[n] = rolledRows[n] end
+  end)
+  story.snap("Decided by Roll: once the answers close, the addon rolls 1 to 100 for every answer but Pass; the top roll is in green")
+
+  -- A raider's Settings: no Quick Session Mode (a loot master's tool), the minimap box at the top
+  local raiderSettings, settingsGame = open(nil, nil, { audience = { lootMaster = false }, raider = true })
+  settingsGame.fire(raiderSettings.parts.tabs[5].button, "OnClick", "LeftButton")
+  story.snap("A raider's Settings: no Quick Session Mode")
 
   open({ density = "roomy" })
   story.snap("The same window roomy")

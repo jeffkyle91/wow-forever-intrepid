@@ -103,15 +103,16 @@ end
 --   spec.warnings  one line each, in the warning color; spec.lines one line each, in the muted color
 --   spec.choices   { { id, label } or { id, before, name, after }, ... }: a button each, in order (at most Confirm.MAX_CHOICES);
 --                  a label in three parts has its `name` (text from the Raid Desk) cut first when it is too long for the button
---   onChoice(id)   the id of the button pressed, once the dialog has closed
+--   spec.check     { label, checked } or nil: a check box at the bottom, left of Cancel (Start's Quick Session Mode)
+--   onChoice(id, checked)   the id of the button pressed, once the dialog has closed; checked: the box's state (nil without a box)
 --   onClosed()     whenever it closes, answered or not (after onChoice when answered)
 local CHOICE_NAME = "IntrepidManagerChoice"
 Confirm.MAX_CHOICES = 4
 
 -- An answer, then the closed callback held back while the window hid, even when the answer fails (its error is raised after).
-local function answerThenClosed(callback, value, closed)
+local function answerThenClosed(callback, value, closed, extra)
   local ok, err = true, nil
-  if callback then ok, err = pcall(callback, value) end
+  if callback then ok, err = pcall(callback, value, extra) end
   if closed then closed() end
   if not ok then error(err, 0) end
 end
@@ -126,17 +127,23 @@ function Confirm.newChoice(kit)
   local texts, buttons = {}, {}
   for i = 1, MAX_LINES do texts[i] = kit.label(body, "", { width = inner }) end
   local onChoice, onClosed, answering, held
+  local checkBox = kit.check(body, "")
+  checkBox.label:SetWidth(inner - 90 - m.check - m.gap * 2)
+  checkBox:Hide()
+  checkBox.label:Hide()
   for i = 1, Confirm.MAX_CHOICES do
     local button = kit.button(body, "", { width = inner })
     button:SetScript("OnClick", kit.safe(function()
       local callback, id = onChoice, button.choiceId -- hiding the window forgets the callback, so take it first
+      local checked
+      if checkBox:IsShown() then checked = checkBox:GetChecked() == true end
       onChoice = nil
       answering = true -- (the closed callback waits for the answer)
       window.hide()
       answering = false
       local closed = held
       held = nil
-      answerThenClosed(callback, id, closed)
+      answerThenClosed(callback, id, closed, checked)
     end))
     buttons[i] = button
   end
@@ -197,6 +204,18 @@ function Confirm.newChoice(kit)
     end
     cancelButton:ClearAllPoints()
     cancelButton:SetPoint("TOPRIGHT", -m.pad, -(y + m.gap))
+    local check = spec.check
+    if type(check) == "table" then
+      checkBox.label:SetText(kit.fit(check.label or "", inner - 90 - m.check - m.gap * 2))
+      checkBox:SetChecked(check.checked == true)
+      checkBox:ClearAllPoints()
+      checkBox:SetPoint("TOPLEFT", m.pad, -(y + m.gap + math.floor((m.button - m.check) / 2)))
+      checkBox:Show()
+      checkBox.label:Show()
+    else
+      checkBox:Hide()
+      checkBox.label:Hide()
+    end
     window.frame:SetHeight(24 + y + m.gap + m.button + m.pad + 6)
     onChoice, onClosed = chosen, closed
     window.show()
@@ -206,7 +225,7 @@ function Confirm.newChoice(kit)
   function self.hide() window.hide() end
   function self.isShown() return window.isShown() end
   self.window = window
-  self.parts = { texts = texts, buttons = buttons, cancelButton = cancelButton }
+  self.parts = { texts = texts, buttons = buttons, cancelButton = cancelButton, checkBox = checkBox }
   return self
 end
 

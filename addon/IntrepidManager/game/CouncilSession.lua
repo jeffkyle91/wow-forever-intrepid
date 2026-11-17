@@ -37,10 +37,24 @@
 -- everyone else. Every client keeps the awards it hears from other loot masters' sessions (context.seen, core/Seen) for its loot
 -- history: a raider's history is what they witnessed.
 --
+-- Quick Session Mode (the loot owner's decision of 2026-11-17): the box at the bottom of Start's question keeps the answer (the
+-- night's raid, Custom with its name, or Practice) in IntrepidManagerDB.settings.quickSession, and every later Start that would ask
+-- takes it without asking while it fits (Practice only outside a group, the night's raid only when the night loaded has one).
+-- A /reload keeps it; the next login (starting the game, a logout to character select, a reconnect) or Reset in Settings
+-- (self.resetQuick, /im session quick reset) clears it.
+--
 -- How the awards are decided (the loot owner's decision of 2026-11-16): the loot master's "Decided by" setting, council, roll or other,
 -- kept in IntrepidManagerDB.settings.decision until it is changed (through sessions, /reloads and logins). Each award records the
--- setting of the moment it is made (an award made again records it again); "council" when nothing was ever chosen. It changes
--- nothing else: the council and its voting windows are the same in every session.
+-- setting of the moment it is made (an award made again records it again); "council" when nothing was ever chosen. The council and its
+-- voting windows are the same in every session.
+--
+-- Rolls (the loot owner's decisions of 2026-11-17): when the answers of a session close (its time ran out, or the loot master ended
+-- it) and "Decided by" is Roll, or when it is set to Roll after that, the loot master's addon rolls 1 to 100 for every raider who
+-- answered an item with anything but Pass (no two alike on one item: core/Council's roll) and tells the group (D, after the end).
+-- Everyone with the addon sees them: the Loot session tab and every voting window list them, best answer first and the highest roll
+-- first within it, the top one marked, and each raider is told their own in the chat. Nothing is awarded by itself: the loot master
+-- awards as before, the top roll or anyone else, now or later from the loot history. An award keeps its winner's roll in the loot
+-- history (game/Exchange's `roll`, core/Seen's for the raiders); the export to the Raid Desk leaves it out.
 --
 -- A session survives a /reload, a disconnect or a logout (the loot owner's decisions 2a to 5a of 2026-11-15). The game writes
 -- IntrepidManagerDB only at /reload, logout or exit, so the session lives in its tables as it changes (a game crash still loses what
@@ -112,6 +126,7 @@ function CouncilSession.new(context)
   local version = context.version or "unknown"
   -- Where an item drops ("Boss, Dungeon"), for the loot master's window; nil when nobody knows. Optional (game/DungeonJournal today).
   local sourceOf = context.sourceOf
+  local random = context.random or math.random -- the rolls (tests give their own)
   local Council, Wire, Outbox, Bags, Votes = ns.Council, ns.Net.CouncilWire, ns.Net.Outbox, ns.Game.Bags, ns.Votes
   local self = { hooks = {} }
 
@@ -152,7 +167,7 @@ function CouncilSession.new(context)
   local masterLive, resendWanted, resendPlanned, restoredOnce, lastOver
   local sentTo, endSentTo, lockedAwards = {}, {}, {}
   -- (defined below, used before)
-  local keepOffers, touched, dropMaster, offerAgainTo, resendSoon, unitFor
+  local keepOffers, touched, dropMaster, offerAgainTo, resendSoon, unitFor, rollItems
 
   local function say(text) out("Session: " .. text) end
 
@@ -492,8 +507,10 @@ function CouncilSession.new(context)
   local function noteSeen(sid, n, winner, master)
     if not context.seen then return end
     local offer = offers.get(sid, n)
+    local board = boards[sid]
+    local rolled = board and board.rolls and board.rolls[n] and board.rolls[n][playerKey(winner) or ""] or nil
     local ok, changed = pcall(context.seen.heard, sid, n, winner,
-      { item = offer and offer.item, name = offer and offer.name, master = master })
+      { item = offer and offer.item, name = offer and offer.name, master = master, roll = rolled and rolled.roll or nil })
     if not ok then
       local saved = store()
       saved.seenErrors = (saved.seenErrors or 0) + 1
@@ -515,6 +532,49 @@ function CouncilSession.new(context)
     noteSeen(head.sid, head.n, head.name, board.master)
     keepOffers()
     fire("onVotes", head.sid, head.n)
+  end
+
+  -- The loot master's rolls (D, since 0.0.38; see the top of the file), in as many messages as it took: the voting window lists them,
+  -- and this client's own are said once in the chat, a moment after the last part.
+  local function handleRolls(head, sender, whispered)
+    if ownSession(head.sid) then return end
+    if whispered and not unitFor(sender) then return end
+    local board = boards[head.sid]
+    if not board or not board.master or playerKey(board.master) ~= playerKey(sender) then return end
+    board.rolls = board.rolls or {}
+    local me = playerKey(myName())
+    for _, group in ipairs(head.groups) do
+      local list = board.rolls[group.n] or {}
+      board.rolls[group.n] = list
+      for _, row in ipairs(group.rolls) do
+        local key = playerKey(row[1])
+        if key and key ~= "" and not list[key] then
+          list[key] = { who = row[1], key = key, code = row[2], roll = row[3] }
+          if key == me then
+            board.myRolls = board.myRolls or {}
+            board.myRolls[#board.myRolls + 1] = { n = group.n, roll = row[3] }
+          end
+        end
+      end
+    end
+    trace("rolls", #head.groups, nil)
+    fire("onVotes", head.sid)
+    if board.myRolls and not board.rollsPlanned then
+      board.rollsPlanned = true
+      C_Timer.After(1.5, function()
+        board.rollsPlanned = nil
+        local mine = board.myRolls or {}
+        board.myRolls = nil
+        if #mine == 0 then return end
+        table.sort(mine, function(a, b) return a.n < b.n end)
+        local parts = {}
+        for _, rolled in ipairs(mine) do
+          local offer = offers.get(head.sid, rolled.n)
+          parts[#parts + 1] = (offer and itemText(offer.item, offer.name) or ("item " .. rolled.n)) .. " " .. rolled.roll
+        end
+        say("your " .. plural(#mine, "roll", "rolls") .. ": " .. table.concat(parts, ", ") .. ".")
+      end)
+    end
   end
 
   -- The end of a session comes on the group chat; since 0.0.31 also by whisper, from the session's loot master in the group, to a raider
@@ -624,6 +684,8 @@ function CouncilSession.new(context)
       handleAnnounce(head, sender)
     elseif head.kind == "Q" and fromGroup then
       handleCheckRequest(head, sender)
+    elseif head.kind == "D" and (fromGroup or whispered) then
+      handleRolls(head, sender, whispered)
     end
   end
 
@@ -779,6 +841,28 @@ function CouncilSession.new(context)
   local function decision()
     local chosen = type(db.settings) == "table" and db.settings.decision or nil
     return DECISION_LABEL[chosen] and chosen or "council"
+  end
+
+  -- Quick Session Mode (see the top of the file): the answer kept, { choice = "night", "date" or "practice", label (Custom's name) },
+  -- or nil when it is off (or what was saved is not one this build knows).
+  local QUICK_CHOICES = { night = true, date = true, practice = true }
+  local function quickSession()
+    local saved = type(db.settings) == "table" and db.settings.quickSession or nil
+    if type(saved) ~= "table" or not QUICK_CHOICES[saved.choice] then return nil end
+    local label = saved.choice == "date" and Council.cleanLabel(saved.label, 60) or nil
+    return { choice = saved.choice, label = label }
+  end
+  local function keepQuick(choice, label)
+    if type(db.settings) ~= "table" then db.settings = {} end
+    db.settings.quickSession = { choice = choice, label = choice == "date" and Council.cleanLabel(label, 60) or nil }
+  end
+  -- The answer kept, when it fits what Start would ask now (`filing` as filingNow says it, `solo` outside a group), or nil.
+  local function quickFor(filing, solo)
+    local quick = quickSession()
+    if not quick then return nil end
+    if quick.choice == "practice" and not solo then return nil end
+    if quick.choice == "night" and not (filing.raid or (solo and filing.loaded and not filing.ask)) then return nil end
+    return quick
   end
 
   -- What the game tells of our guild: its name, the ranks known (as { name, index }: the guild's own list of rank names, then the
@@ -1259,6 +1343,32 @@ function CouncilSession.new(context)
     }
   end
 
+  -- Decided by Roll (see the top of the file): the rolls of session `current` once its answers are closed, for every item not rolled
+  -- yet, told to the group after the end. Returns how many items were rolled now.
+  rollItems = function(current)
+    if not current or current.state ~= "closed" or decision() ~= "roll" then return 0 end
+    local groups = {}
+    for _, entry in ipairs(current.items()) do
+      if current.roll(entry.n, random) then
+        local list = {}
+        for _, row in ipairs(current.rows(entry.n)) do
+          if row.roll then list[#list + 1] = { realName(row.who), row.code, row.roll } end
+        end
+        groups[#groups + 1] = { n = entry.n, rolls = list }
+      end
+    end
+    if #groups == 0 then return 0 end
+    trace("rolled", #groups, nil)
+    local chat = groupChat()
+    if chat and not soloIds[current.id] then
+      for _, text in ipairs(Wire.rolls(current.id, groups)) do ensureOutbox().push(text, chat) end
+    end
+    if session == current then touched() end
+    say("rolled for " .. #groups .. plural(#groups, " item.", " items."))
+    fire("onVotes", current.id)
+    return #groups
+  end
+
   local function finishSession(how)
     if not session or session.state ~= "running" then return false end
     session.close()
@@ -1270,6 +1380,7 @@ function CouncilSession.new(context)
     if #offers.open() == 0 then fire("onOffersClosed") end
     local chat = groupChat()
     if chat and not soloIds[session.id] then ensureOutbox().push(Wire.finish(session.id), chat) end
+    rollItems(session)
     recordSession(how)
     trace("end", nil, session.responders())
     say("over (" .. how .. "): " .. session.responders() .. plural(session.responders(), " raider", " raiders") .. " answered.")
@@ -1379,10 +1490,13 @@ function CouncilSession.new(context)
   -- Outside a group (`solo`) it asks first whether the session is a practice or is logged (and where).
   local function askFiling(argument, filing, solo)
     local okQuestion, question = pcall(solo and context.exchange.soloQuestion or context.exchange.filingQuestion)
+    if okQuestion and type(question) == "table" then
+      question.check = { label = "Quick Session Mode", checked = quickSession() ~= nil }
+    end
     local request = {
       filing = filing, question = okQuestion and question or nil,
-      -- (label: the name Custom gave the session, for "date")
-      choose = function(choice, label) self.start(argument, choice, filing.night or false, label) end,
+      -- (label: the name Custom gave the session, for "date"; quick: the state of the box Quick Session Mode, nil without one)
+      choose = function(choice, label, quick) self.start(argument, choice, filing.night or false, label, quick) end,
     }
     trace("ask", nil, solo and "solo" or (filing.loaded and "old" or "none"))
     if request.question and self.hooks.onFilingChoice and pcall(self.hooks.onFilingChoice, request) then return end
@@ -1400,8 +1514,8 @@ function CouncilSession.new(context)
 
   -- Start the session (the Start button and /im session start [seconds] [raid, custom <name> or practice]). `choice` answers what its
   -- awards are filed under ("night": the night loaded, "date": Custom, under `label` or the date); `asked` is the night the question
-  -- was about (false: none).
-  function self.start(argument, choice, asked, label)
+  -- was about (false: none); `quick` the box Quick Session Mode of the question (true: keep this answer, false: keep none, nil: no box).
+  function self.start(argument, choice, asked, label, quick)
     if session and session.state == "running" then return say("a session is running already. Type /im session end to end it.") end
     if not session or session.count() == 0 or session.state ~= "building" then
       return say("queue items first: /im session add [item] or /im session bags.")
@@ -1429,6 +1543,15 @@ function CouncilSession.new(context)
     choice = choice or choiceOf(argument)
     if choice == "practice" and not solo then choice = nil end
     local filing = filingNow()
+    -- Quick Session Mode answers the question that would be asked, while its answer fits
+    local quickUsed
+    if not choice and filing and (filing.ask or solo) then
+      local kept = quickFor(filing, solo)
+      if kept then
+        choice, quickUsed = kept.choice, true
+        if kept.choice == "date" then label = kept.label end
+      end
+    end
     local practice = solo and (choice == "practice" or not filing)
     local filed
     if filing and not practice then
@@ -1452,6 +1575,11 @@ function CouncilSession.new(context)
     end
     local started, why = session.start(seconds)
     if not started then return say(why) end
+    if quick == true and QUICK_CHOICES[choice] then
+      keepQuick(choice, filed and filed.label or label)
+    elseif quick == false then
+      if type(db.settings) == "table" then db.settings.quickSession = nil end
+    end
     local current = session
     current.filed = filed
     if practice then practiceIds[current.id] = true end
@@ -1480,7 +1608,7 @@ function CouncilSession.new(context)
     -- the chat keeps what the session is filed under
     if filed and ns.Game.Exchange then
       local okParts, parts = pcall(context.exchange.filedParts, filed)
-      if okParts and parts then say(ns.Game.Exchange.partsText(parts) .. ".") end
+      if okParts and parts then say(ns.Game.Exchange.partsText(parts) .. (quickUsed and " (Quick Session Mode)." or ".")) end
     end
     answersPrinted = 0
     -- Our own offers are known here at once; the group's copy of them is ignored when it comes back.
@@ -1491,7 +1619,7 @@ function CouncilSession.new(context)
     end
     trace(practice and "practice" or (solo and "solo" or "start"), current.count(), current.timer)
     if practice then
-      say("practice (you are not in a group): " .. current.count() .. plural(current.count(), " item", " items") .. ", " .. current.timer
+      say("practice (you are not in a group" .. (quickUsed and ", Quick Session Mode" or "") .. "): " .. current.count() .. plural(current.count(), " item", " items") .. ", " .. current.timer
         .. " seconds. Only you are asked and nothing is sent; its awards are not logged. Answer in the window or with /im respond.")
     elseif solo then
       say("started (you are not in a group): " .. current.count() .. plural(current.count(), " item", " items") .. ", " .. current.timer
@@ -1578,6 +1706,15 @@ function CouncilSession.new(context)
 
   -- Award item n to `who`: the window's Award button passes the name of an answer, the chat command a typed name. Only what is awarded
   -- to a player is ever put into a trade with them.
+  -- The roll `name` got on item n of the session (Decided by Roll), or nil.
+  local function rollOf(n, name)
+    local key = playerKey(realName(name))
+    for _, row in ipairs(session.rows(n)) do
+      if row.roll and playerKey(realName(row.who)) == key then return row.roll end
+    end
+    return nil
+  end
+
   local function awardTo(n, entry, name)
     if entry.winner and tradeEngine and tradeEngine.holds(entry.item) then
       return say("item " .. n .. " is in the trade with " .. entry.winner .. ": finish or close the trade before changing who gets it.")
@@ -1587,7 +1724,7 @@ function CouncilSession.new(context)
     trace("award", n, nil)
     local board = boards[session.id]
     exchange("awarded", session.id, entry, realName(name), board and board.votes.snapshot(n, eligibleOf(session.id, n)) or nil,
-      session.filed, decision())
+      session.filed, decision(), rollOf(n, name))
     touched("exchange")
     tellAward(n, realName(name))
     local pseudo = name == PSEUDO_LABEL["disenchant"] or name == PSEUDO_LABEL["guild bank"]
@@ -1698,7 +1835,7 @@ function CouncilSession.new(context)
         return entry.winner == name
       end
       if entry then follow = name end
-      ok, done, why = pcall(ex.reassign, id, realName(name))
+      ok, done, why = pcall(ex.reassign, id, realName(name), entry and rollOf(n, name) or nil)
     elseif action == "decision" then
       ok, done, why = pcall(ex.decide, id, value)
     elseif action == "takeback" then
@@ -2078,23 +2215,50 @@ function CouncilSession.new(context)
   local function byClaim(a, b)
     local ra, rb = Council.response(a.code).rank, Council.response(b.code).rank
     if ra ~= rb then return ra < rb end
+    if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
     if a.at ~= b.at then return a.at < b.at end
     return a.key < b.key
   end
 
   -- The candidates of item n of session `sid`, best claim first and earlier first: { { who, code, label, note, key }, ... }. Our own
   -- session's are its answers (the loot master's own named SELF); another's are the answers heard on the group chat.
+  -- Since 0.0.38 each has its roll (roll) once the item is rolled; a raider the loot master rolled for whose answer this client never
+  -- heard is a candidate too, with the answer the rolls told.
   local function candidatesOf(sid, n)
     local rows = {}
     if session and session.id == sid then
       for _, row in ipairs(session.rows(n)) do
-        rows[#rows + 1] = { who = row.who, code = row.code, label = row.label, note = row.note, key = playerKey(realName(row.who)) }
+        rows[#rows + 1] = { who = row.who, code = row.code, label = row.label, note = row.note, key = playerKey(realName(row.who)),
+          roll = row.roll }
       end
       return rows
     end
     local board = boards[sid]
-    for _, answer in pairs(board and board.answers[n] or {}) do rows[#rows + 1] = answer end
+    local rolls = board and board.rolls and board.rolls[n] or {}
+    local known = {}
+    for key, answer in pairs(board and board.answers[n] or {}) do
+      answer.roll = rolls[key] and rolls[key].roll or nil
+      known[key] = true
+      rows[#rows + 1] = answer
+    end
+    for key, rolled in pairs(rolls) do
+      if not known[key] then
+        rows[#rows + 1] = { who = rolled.who, key = key, code = rolled.code, label = Council.label(rolled.code), note = "", at = math.huge,
+          roll = rolled.roll }
+      end
+    end
     table.sort(rows, byClaim)
+    return rows
+  end
+
+  -- The row of the top roll among `rows` (in the order they show: best answer first, then the highest roll) gets topRoll = true.
+  local function markTopRoll(rows)
+    for _, row in ipairs(rows) do
+      if row.roll then
+        row.topRoll = true
+        return rows
+      end
+    end
     return rows
   end
 
@@ -2287,10 +2451,10 @@ function CouncilSession.new(context)
       local key = playerKey(who)
       rows[#rows + 1] = {
         who = who, display = shownName(who), code = row.code, label = row.label, note = row.note, class = classes[key],
-        winner = (winnerKey ~= nil and winnerKey == key) or nil,
+        winner = (winnerKey ~= nil and winnerKey == key) or nil, roll = row.roll,
       }
     end
-    return withVotes(sid, n, rows)
+    return markTopRoll(withVotes(sid, n, rows))
   end
 
   ---------------------------------------------------------------------------------------------------------------
@@ -2767,7 +2931,39 @@ function CouncilSession.new(context)
     if type(db.settings) ~= "table" then db.settings = {} end
     db.settings.decision = word
     say("awards from now on are recorded as decided by " .. DECISION_LABEL[word] .. ". It stays until you change it.")
+    if word == "roll" and session and session.state == "closed" then rollItems(session) end
     fire("onQueueChanged")
+  end
+
+  -- Quick Session Mode, for Settings: { choice, label } or nil when it is off.
+  function self.quickModel() return quickSession() end
+
+  -- Reset in Settings (or /im session quick reset): the next Start that asks shows its question again.
+  function self.resetQuick()
+    local was = quickSession()
+    if type(db.settings) == "table" then db.settings.quickSession = nil end
+    say(was and "Quick Session Mode is reset." or "Quick Session Mode is off.")
+    fire("onQuickChanged")
+  end
+
+  -- The game logged the player in (PLAYER_ENTERING_WORLD): a login clears Quick Session Mode, a /reload keeps it. The kind is kept in
+  -- the timeline, so a result file shows the game told it.
+  function self.entered(initialLogin, reloading)
+    trace("entered", nil, initialLogin and "login" or (reloading and "reload" or "other"))
+    if initialLogin and type(db.settings) == "table" and db.settings.quickSession ~= nil then
+      db.settings.quickSession = nil
+      fire("onQuickChanged")
+    end
+  end
+
+  local QUICK_TEXT = { night = "the night's raid", practice = "Practice" }
+  function self.quickCommand(text)
+    local word = string.lower(string.match(text or "", "^%s*(%a*)") or "")
+    if word == "reset" or word == "off" then return self.resetQuick() end
+    local quick = quickSession()
+    if not quick then return say("Quick Session Mode is off.") end
+    say("Quick Session Mode files every session under " .. (quick.choice == "date" and ("Custom, " .. (quick.label or "the date"))
+      or QUICK_TEXT[quick.choice]) .. ". /im session quick reset clears it.")
   end
 
   function self.status()
@@ -2779,7 +2975,7 @@ function CouncilSession.new(context)
     else
       text = "no session"
     end
-    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
+    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other], quick [reset]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
   end
 
   -- What follows /im session.
@@ -2809,6 +3005,8 @@ function CouncilSession.new(context)
       self.status()
     elseif word == "decided" or word == "decide" then
       self.decide(rest)
+    elseif word == "quick" then
+      self.quickCommand(rest)
     elseif word == "" or word == "window" or word == "open" then
       fire("onOpen") -- the window of the loot master (the main file opens it)
       if not self.hooks.onOpen then self.status() end
@@ -2944,7 +3142,7 @@ function CouncilSession.new(context)
         if key then done[key] = true end
         rows[#rows + 1] = {
           who = row.who, code = row.code, label = row.label, note = row.note, class = (ack and ack.class) or (key and classes[key]),
-          winner = isWinner or nil, given = (isWinner and entry.given) or nil,
+          winner = isWinner or nil, given = (isWinner and entry.given) or nil, roll = row.roll,
         }
       end
       local label = session.state == "running" and "Waiting" or "No response"
@@ -2970,7 +3168,7 @@ function CouncilSession.new(context)
           rows[#rows + 1] = { who = entry.winner, label = label, note = "", class = ack and ack.class, winner = true, given = entry.given, missing = true }
         end
       end
-      withVotes(session.id, n, rows)
+      markTopRoll(withVotes(session.id, n, rows))
       for _, row in ipairs(rows) do row.display = shownName(row.who) end
     end
     return rows

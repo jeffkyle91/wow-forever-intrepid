@@ -556,3 +556,70 @@ test("a name typed for a session: a typed | back from the edit box's ||, a middl
   eq(Council.cleanLabel(" ", 60), nil)
   eq(Council.cleanLabel(nil, 60), nil)
 end)
+
+-- Decided by Roll (the loot owner's decisions of 2026-11-17) -------------------------------------------------------------------
+
+-- random(low, high) giving `picks` in turn, then 1.
+local function picker(picks)
+  local at = 0
+  return function(low, high)
+    at = at + 1
+    return math.max(low, math.min(high, picks[at] or 1))
+  end
+end
+
+test("rolls are 1 to 100 and no two alike while there are no more raiders than numbers", function()
+  local Council = load()
+  eq(Council.MAX_ROLL, 100)
+  local keys = {}
+  for i = 1, 100 do keys[i] = "raider " .. i end
+  local rolls = Council.drawRolls(keys, math.random)
+  local seen = {}
+  for _, key in ipairs(keys) do
+    local roll = rolls[key]
+    is_true(roll >= 1 and roll <= 100 and roll % 1 == 0)
+    eq(seen[roll], nil)
+    seen[roll] = true
+  end
+  -- the 101st draws from a fresh 1 to 100
+  keys[101] = "raider 101"
+  rolls = Council.drawRolls(keys, picker({}))
+  eq(rolls["raider 101"], 1)
+  deep_eq(Council.drawRolls({}, math.random), {})
+end)
+
+test("an item is rolled once, after the answers closed, for every answer but Pass; the rows sort best answer, then the highest roll", function()
+  local Council = load()
+  local c = clock()
+  local session = Council.newSession({ now = c.now, id = "k1", timer = 60 })
+  session.add(ITEM)
+  session.add("item:222")
+  session.start()
+  session.respond(1, "Mirelle Dunmore", "u", "")
+  session.respond(1, "Bram Tollet", "u", "")
+  session.respond(1, "Tavian Holt", "b", "")
+  session.respond(1, "Ness Coyle", "p", "")
+  eq(session.roll(1, picker({ 10, 90, 50 })), nil) -- still open
+  eq(session.rolled(1), false)
+  session.close()
+  deep_eq(session.roll(1, picker({ 10, 90, 50 })), { ["mirelle dunmore"] = 10, ["bram tollet"] = 90, ["tavian holt"] = 50 })
+  eq(session.rolled(1), true)
+  eq(session.roll(1, picker({ 1, 2, 3 })), nil) -- once
+  local order = {}
+  for i, row in ipairs(session.rows(1)) do order[i] = row.who .. " " .. tostring(row.roll) end
+  deep_eq(order, { "Tavian Holt 50", "Bram Tollet 90", "Mirelle Dunmore 10", "Ness Coyle nil" })
+  deep_eq(session.roll(2, math.random), {}) -- nobody asked: rolled, with no rolls
+  eq(session.roll(3, math.random), nil)
+  -- the rolls are kept with the saved items, and a bad one makes the items unreadable
+  local items = Council.cleanItems(session.store())
+  eq(items[1].rolled, true)
+  eq(items[1].responses["bram tollet"].roll, 90)
+  eq(items[1].responses["ness coyle"].roll, nil)
+  for _, broken in ipairs({
+    { { item = ITEM, responses = {}, order = {}, rolled = "yes" } },
+    { { item = ITEM, responses = { ["ann vale"] = { who = "Ann Vale", code = "u", note = "", at = 1, roll = 101 } }, order = { "ann vale" } } },
+    { { item = ITEM, responses = { ["ann vale"] = { who = "Ann Vale", code = "u", note = "", at = 1, roll = 2.5 } }, order = { "ann vale" } } },
+  }) do
+    eq(Council.cleanItems(broken), nil)
+  end
+end)

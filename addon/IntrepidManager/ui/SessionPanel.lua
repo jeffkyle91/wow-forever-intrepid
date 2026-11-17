@@ -208,8 +208,9 @@ function SessionPanel.new(kit, callbacks, options)
   local whoWidth, claimWidth = 170, 84
   local actionWidth, undoWidth = 52, 18
   local votesWidth, voteWidth = 28, 44
-  local noteWidth = rightRowWidth - whoWidth - claimWidth - votesWidth - voteWidth - actionWidth - undoWidth - gap * 7
-  local votesX = gap + whoWidth + gap + claimWidth + gap + noteWidth + gap
+  local rollWidth = 34
+  local noteWidth = rightRowWidth - whoWidth - claimWidth - rollWidth - votesWidth - voteWidth - actionWidth - undoWidth - gap * 8
+  local votesX = gap + whoWidth + gap + claimWidth + gap + rollWidth + gap + noteWidth + gap
 
   local window = kit.window({
     name = NAME, title = "Loot session", width = width, height = height, chrome = "clear", anchor = { point = "TOPLEFT", x = 40, y = -90 },
@@ -261,8 +262,12 @@ function SessionPanel.new(kit, callbacks, options)
   headWho:SetPoint("TOPLEFT", rightX + gap, -headsTop)
   local headClaim = kit.label(body, "ANSWER", { color = colors.muted, width = claimWidth })
   headClaim:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap, -headsTop)
+  -- (ROLL shows while the item picked has rolls: Decided by Roll)
+  local headRoll = kit.label(body, "ROLL", { color = colors.muted, width = rollWidth })
+  headRoll:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap + claimWidth + gap, -headsTop)
+  headRoll:Hide()
   local headNote = kit.label(body, "NOTE", { color = colors.muted, width = noteWidth })
-  headNote:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap + claimWidth + gap, -headsTop)
+  headNote:SetPoint("TOPLEFT", rightX + gap + whoWidth + gap + claimWidth + gap + rollWidth + gap, -headsTop)
   local headVotes = kit.label(body, "VOTES", { color = colors.muted, width = votesWidth + gap * 2 })
   headVotes:SetPoint("TOPLEFT", rightX + votesX, -headsTop)
   -- "Hide no response", at the right of the column heads: the raiders who have not answered the item are listed unless it is ticked
@@ -363,8 +368,10 @@ function SessionPanel.new(kit, callbacks, options)
     row.who:SetPoint("LEFT", row.classIcon, "RIGHT", gap, 0)
     row.claim = kit.label(frame, "", { width = claimWidth })
     row.claim:SetPoint("LEFT", frame, "LEFT", gap + whoWidth + gap, 0)
+    row.roll = kit.label(frame, "", { width = rollWidth })
+    row.roll:SetPoint("LEFT", row.claim, "RIGHT", gap, 0)
     row.note = kit.label(frame, "", { width = noteWidth, color = colors.muted })
-    row.note:SetPoint("LEFT", row.claim, "RIGHT", gap, 0)
+    row.note:SetPoint("LEFT", row.roll, "RIGHT", gap, 0)
     -- the vote count, with who voted on hover, and the loot master's Vote button
     row.votesHit = CreateFrame("Frame", nil, frame)
     row.votesHit:SetSize(votesWidth, rowHeight)
@@ -503,12 +510,18 @@ function SessionPanel.new(kit, callbacks, options)
       row.claim:SetText(answer.label)
       local shade = colors[answer.missing and "muted" or (CLAIM_SHADES[answer.code] or "text")]
       row.claim:SetTextColor(shade[1], shade[2], shade[3])
+      row.roll:SetText(answer.roll and string.format("%.0f", answer.roll) or "")
+      local rollShade = answer.topRoll and colors.good or colors.text
+      row.roll:SetTextColor(rollShade[1], rollShade[2], rollShade[3])
       row.note:SetText(kit.fit(answer.note or "", noteWidth))
     end
     for i = #rows + 1, #rightRows do
       rightRows[i].answer = nil
       rightRows[i].frame:Hide()
     end
+    local rolled = false
+    for _, answer in ipairs(rows) do rolled = rolled or answer.roll ~= nil end
+    headRoll:SetShown(rolled)
     rightList.setContentHeight(#rows * rowHeight)
   end
 
@@ -603,7 +616,7 @@ function SessionPanel.new(kit, callbacks, options)
   function self.selected() return selected end
   self.frame = window.frame
   self.parts = {
-    window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing, pill = pill, leftWell = leftWell, rightWell = rightWell,
+    headRoll = headRoll, window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing, pill = pill, leftWell = leftWell, rightWell = rightWell,
     add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }

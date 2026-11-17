@@ -23,6 +23,7 @@ Council.MIN_TIMER = 5
 Council.MAX_TIMER = 600
 Council.MAX_ITEMS = 20
 Council.GRACE = 3 -- seconds the loot master still takes an answer after the timer: it takes time to arrive
+Council.MAX_ROLL = 100 -- a roll is 1 to this (Decided by Roll)
 
 -- The buttons of a raider's answer, best claim first. The code is what travels.
 Council.RESPONSES = {
@@ -123,6 +124,23 @@ Council.MAX_ITEM_NAME = 255 -- characters of an item's name the loot master's se
 -- The items are plain data (strings, numbers, booleans and tables of them, no functions and no table twice), so session.store(), the
 -- table they are kept in, can sit in the saved variables as it is: game/CouncilSession keeps it there from the start, and every
 -- answer, award and delivery is in the file as soon as the game writes it.
+-- Rolls of 1 to Council.MAX_ROLL for `keys` (a list), no two alike while there are no more keys than numbers: { key = roll }.
+-- random(low, high) is math.random's.
+function Council.drawRolls(keys, random)
+  random = random or math.random
+  local pool, rolls = {}, {}
+  for _, key in ipairs(keys or {}) do
+    if #pool == 0 then
+      for i = 1, Council.MAX_ROLL do pool[i] = i end
+    end
+    local at = random(1, #pool)
+    rolls[key] = pool[at]
+    pool[at] = pool[#pool]
+    pool[#pool] = nil
+  end
+  return rolls
+end
+
 function Council.newSession(options)
   local now = options.now
   local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building", filed = nil }
@@ -271,7 +289,7 @@ function Council.newSession(options)
     return true, previous ~= nil, previous and { code = previous.code, note = previous.note } or nil
   end
 
-  -- The answers for an item, best claim first and earlier first within the same claim.
+  -- The answers for an item, best claim first, then the highest roll (once the item is rolled), then earlier first.
   function self.rows(n)
     local entry = items[n]
     if not entry then return {} end
@@ -280,11 +298,29 @@ function Council.newSession(options)
     table.sort(rows, function(a, b)
       local ra, rb = BY_CODE[a.code].rank, BY_CODE[b.code].rank
       if ra ~= rb then return ra < rb end
+      if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
       if a.at ~= b.at then return a.at < b.at end
       return a.key < b.key
     end)
     return rows
   end
+
+  -- Decided by Roll (the loot owner's decision of 2026-11-17): every raider who answered item n with anything but Pass gets a roll
+  -- (Council.drawRolls), made once, after the answers closed. Returns the rolls made now ({ key = roll }), or nil when the item is
+  -- rolled already, the answers are still open, or there is no item n.
+  function self.roll(n, random)
+    local entry = items[n]
+    if not entry or entry.rolled or self.state ~= "closed" then return nil end
+    local keys = {}
+    for _, key in ipairs(entry.order) do
+      if entry.responses[key].code ~= "p" then keys[#keys + 1] = key end
+    end
+    local rolls = Council.drawRolls(keys, random)
+    for _, key in ipairs(keys) do entry.responses[key].roll = rolls[key] end
+    entry.rolled = true
+    return rolls
+  end
+  function self.rolled(n) return items[n] ~= nil and items[n].rolled == true end
 
   -- How many answered each way for an item: { b = 1, u = 2, o = 0, p = 3, total = 6 }.
   function self.counts(n)
@@ -364,16 +400,19 @@ function Council.cleanItems(saved)
     local winner = entry.winner
     if winner ~= nil and not (isText(winner, 121) and ns.Names.key(winner) ~= "") then return nil, "the winner of item " .. i end
     if entry.given ~= nil and not (entry.given == true and winner) then return nil, "the delivery of item " .. i end
+    if entry.rolled ~= nil and entry.rolled ~= true then return nil, "the rolls of item " .. i end
     local clean = { n = i, item = entry.item, name = entry.name, quality = quality, responses = {}, order = {}, winner = winner,
-      given = entry.given }
+      given = entry.given, rolled = entry.rolled }
     if type(entry.responses) ~= "table" or type(entry.order) ~= "table" then return nil, "the answers to item " .. i end
     for _, key in ipairs(entry.order) do
       local row = entry.responses[key]
       if type(row) ~= "table" or not isText(row.who, 121) or ns.Names.key(row.who) ~= key or key == "" or not BY_CODE[row.code]
-        or not isText(row.note, 255) or not isNumber(row.at) or clean.responses[key] then
+        or not isText(row.note, 255) or not isNumber(row.at) or clean.responses[key]
+        or (row.roll ~= nil and not (isNumber(row.roll) and row.roll >= 1 and row.roll <= Council.MAX_ROLL and row.roll % 1 == 0)) then
         return nil, "an answer to item " .. i
       end
-      clean.responses[key] = { who = row.who, key = key, code = row.code, label = BY_CODE[row.code].label, note = row.note, at = row.at }
+      clean.responses[key] = { who = row.who, key = key, code = row.code, label = BY_CODE[row.code].label, note = row.note, at = row.at,
+        roll = row.roll }
       clean.order[#clean.order + 1] = key
     end
     items[i] = clean

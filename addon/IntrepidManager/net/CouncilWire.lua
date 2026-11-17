@@ -18,6 +18,9 @@
 --   V~1~version~class                   "I am here, in this version": an announce when joining a group (group chat); a client with another
 --                                       version answers with K and the session id 0
 --   Q~1~sid                             a full version check: every client answers with K and this sid (whisper to the asker)
+--   D~1~sid~n=name:code:roll,...~n=...   the loot master's rolls (since 0.0.38, Decided by Roll): for each item n, every raider who did
+--                                       not pass, their answer's code and roll (1 to 100); as many messages as it takes, an item's list
+--                                       carried on in the next one when it is long (group chat, after the end). Older builds ignore it.
 --
 --   sid is the session id, quality 0 to 5, item an item string ("item:12345:..."), name the item's name (it is the loot master's
 --   link that has it; a raider's game may not know the item yet), class the class token ("WARRIOR", may be left out), code one of
@@ -184,6 +187,35 @@ function Wire.award(sid, n, winner)
   return join("A", Wire.PROTO, sid, n, ns.Votes.cleanName(winner))
 end
 
+-- The rolls of a session as messages: groups = { { n, rolls = { { name, code, roll }, ... } }, ... } (names cleaned by Votes.cleanName
+-- and without ":", the empty ones and bad rows left out), packed into as few messages of at most Wire.MAX bytes as it takes. Returns
+-- a list of texts (none when there is no roll).
+function Wire.rolls(sid, groups)
+  local head = join("D", Wire.PROTO, sid)
+  local texts, current = {}, head
+  local open -- the item whose list the current message carries last
+  for _, group in ipairs(groups or {}) do
+    open = nil
+    for _, row in ipairs(group.rolls or {}) do
+      local name = string.gsub(ns.Votes.cleanName(row[1]), ":", "")
+      local roll = tonumber(row[3])
+      if name ~= "" and ns.Council.response(row[2]) and roll and roll >= 1 and roll <= ns.Council.MAX_ROLL and roll % 1 == 0 then
+        local entry = name .. ":" .. row[2] .. ":" .. string.format("%.0f", roll)
+        local extra = open == group.n and ("," .. entry) or (SEP .. string.format("%.0f", group.n) .. "=" .. entry)
+        if #current + #extra > Wire.MAX and current ~= head then
+          texts[#texts + 1] = current
+          current = head
+          extra = SEP .. string.format("%.0f", group.n) .. "=" .. entry
+        end
+        current = current .. extra
+        open = group.n
+      end
+    end
+  end
+  if current ~= head then texts[#texts + 1] = current end
+  return texts
+end
+
 function Wire.hello(sid, version, class)
   local text = join("K", Wire.PROTO, sid, version)
   if type(class) == "string" and string.match(class, "^%a+$") and #class <= 20 then text = text .. SEP .. class end
@@ -263,6 +295,26 @@ function Wire.decode(text)
     local sid = string.match(text, "^Q~%d+~(%w+)$")
     if not sid or #sid > 12 then return nil, "bad request" end
     return { kind = "Q", sid = sid }
+  elseif kind == "D" then
+    local sid, rest = string.match(text, "^D~%d+~(%w+)(~.*)$")
+    if not sid or #sid > 12 then return nil, "bad rolls" end
+    local groups = {}
+    for part in string.gmatch(rest, "~([^~]*)") do
+      local n, list = string.match(part, "^(%d+)=(.*)$")
+      n = tonumber(n)
+      if not inRange(n, 1, Council.MAX_ITEMS) then return nil, "bad rolls" end
+      local rolls = {}
+      for entry in string.gmatch(list, "[^,]+") do
+        local name, code, roll = string.match(entry, "^([^:]+):(%a):(%d+)$")
+        roll = tonumber(roll)
+        name = name and ns.Votes.cleanName(name) or ""
+        if name == "" or not Council.response(code) or not inRange(roll, 1, Council.MAX_ROLL) then return nil, "bad rolls" end
+        rolls[#rolls + 1] = { name, code, roll }
+      end
+      groups[#groups + 1] = { n = n, rolls = rolls }
+    end
+    if #groups == 0 then return nil, "bad rolls" end
+    return { kind = "D", sid = sid, groups = groups }
   end
   return nil, "unknown message"
 end

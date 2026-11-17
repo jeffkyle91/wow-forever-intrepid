@@ -461,7 +461,7 @@ test("respond and offers say what to do when the words are wrong or nothing is o
   raider.council.offers()
   is_true(said(raider, "nothing is on offer."))
   raider.council.command("whatever")
-  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>."))
+  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other], quick [reset]. Then /im award <n> <name> and /im trade <name>."))
 end)
 
 test("the windows hear about the queue, the offers, the answers and the end through their hooks", function()
@@ -1779,4 +1779,122 @@ test("review fixes: a name typed with digits never sets the timer; Log it under 
   local labels = {}
   for i, record in ipairs(m.exchange.log()) do labels[i] = record.label end
   deep_eq(labels, { "Alt run", "Alt run" })
+end)
+
+-- Quick Session Mode (the loot owner's decision of 2026-11-17) --------------------------------------------------------------------
+
+-- The session over and a new one queued, ready for Start (New twice: an award not given yet is dropped).
+local function nextSession(scene, id)
+  scene.master.council.command("end")
+  scene.master.council.command("new")
+  scene.master.council.command("new")
+  queue(scene, id)
+end
+
+test("Quick Session Mode: Start's question has its box; ticked on Custom, every later Start files under that name without asking", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 3 * 24, RAID)
+  local requests = asking(master)
+  queue(scene, 101)
+  master.council.start("60")
+  deep_eq(requests[1].question.check, { label = "Quick Session Mode", checked = false })
+  requests[1].choose("date", "Alt run", true)
+  is_true(said(master, "Filed under: Alt run (no raid)."))
+  deep_eq(master.db.settings.quickSession, { choice = "date", label = "Alt run" })
+  deep_eq(master.council.quickModel(), { choice = "date", label = "Alt run" })
+  master.council.award(1, "Mirelle Dunmore")
+  for id = 102, 103 do
+    nextSession(scene, id)
+    master.council.start("60")
+    eq(#requests, 1) -- not asked again
+    eq(master.council.session().state, "running")
+    eq(master.council.session().filed.label, "Alt run")
+    master.council.award(1, "Mirelle Dunmore")
+  end
+  eq(count(master, "Filed under: Alt run (no raid) (Quick Session Mode)."), 2)
+  local labels = {}
+  for i, record in ipairs(master.exchange.log()) do labels[i] = record.label end
+  deep_eq(labels, { "Alt run", "Alt run", "Alt run" })
+  master.council.command("quick")
+  is_true(said(master, "Quick Session Mode files every session under Custom, Alt run. /im session quick reset clears it."))
+end)
+
+test("Quick Session Mode on the night's raid; a box left clear keeps nothing, and clearing it turns the mode off", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 3 * 24, RAID)
+  local requests = asking(master)
+  queue(scene, 101)
+  master.council.start("60")
+  requests[1].choose("night", nil, false)
+  eq(master.db.settings, nil)
+  nextSession(scene, 102)
+  master.council.start("60")
+  eq(#requests, 2)
+  requests[2].choose("night", nil, true)
+  deep_eq(master.db.settings.quickSession, { choice = "night" })
+  nextSession(scene, 103)
+  master.council.start("60")
+  eq(#requests, 2)
+  eq(master.council.session().filed.raid, "raid-20261209")
+  is_true(said(master, "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago) (Quick Session Mode)."))
+  -- a night that names no raid: the night's raid does not fit, so Start asks, with the box ticked
+  nextSession(scene, 104)
+  loadNight(master, 3 * 24, nil, "n-noraid")
+  master.council.start("60")
+  eq(#requests, 3)
+  eq(requests[3].question.check.checked, true)
+  requests[3].choose("date", "Late pugs", false)
+  eq(master.db.settings.quickSession, nil)
+  is_true(said(master, "Filed under: Late pugs (no raid)."))
+end)
+
+test("Quick Session Mode on Practice fits outside a group only; in a group Start asks again", function()
+  local scene = alone({ exchange = true })
+  local master = scene.master
+  local requests = asking(master)
+  queue(scene, 101)
+  master.council.command("start 30")
+  requests[1].choose("practice", nil, true)
+  deep_eq(master.db.settings.quickSession, { choice = "practice" })
+  scene.world.advance(40)
+  master.council.command("new")
+  queue(scene, 102)
+  master.council.command("start 30")
+  eq(#requests, 1)
+  is_true(said(master, "practice (you are not in a group, Quick Session Mode)"))
+  eq(master.council.masterModel().practice, true)
+  scene.world.advance(40)
+  master.council.command("new")
+  master.joined.inGroup = true
+  scene.raider.joined.inGroup = true
+  queue(scene, 103)
+  master.council.command("start 30")
+  eq(#requests, 2)
+  eq(requests[2].question.check.checked, true)
+end)
+
+test("Quick Session Mode: a login clears it, a /reload keeps it, and Reset clears it", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  master.db.settings = { quickSession = { choice = "date", label = "Alt run" } }
+  local changed = 0
+  master.council.hooks.onQuickChanged = function() changed = changed + 1 end
+  master.council.entered(false, true)
+  deep_eq(master.council.quickModel(), { choice = "date", label = "Alt run" })
+  eq(changed, 0)
+  master.council.entered(true, false)
+  eq(master.council.quickModel(), nil)
+  eq(changed, 1)
+  master.db.settings.quickSession = { choice = "night" }
+  master.council.resetQuick()
+  eq(master.db.settings.quickSession, nil)
+  is_true(said(master, "Quick Session Mode is reset."))
+  master.council.command("quick reset")
+  is_true(said(master, "Quick Session Mode is off."))
+  eq(changed, 3)
+  -- what a later build might save is not taken
+  master.db.settings.quickSession = { choice = "raid" }
+  eq(master.council.quickModel(), nil)
 end)

@@ -186,3 +186,20 @@ test("the voting window shows the session's state in a pill at the top right, th
   deep_eq({ W.pillState({ state = "running" }), W.pillState({ state = "over" }), W.pillState({ state = "none" }) }, { "progress", "complete", nil })
   deep_eq(scene.errors, {})
 end)
+
+test("Decided by Roll: every voting window lists the rolls, the top one in green", function()
+  local scene = setup({ model = model(1, { state = "over", remaining = nil }), rows = {
+    [1] = {
+      candidate("Mirelle Dunmore", "u", "Upgrade", { roll = 91, topRoll = true }),
+      candidate("Bram Tollet", "u", "Upgrade", { roll = 22 }),
+      candidate("Cass Wren", "p", "Pass"),
+    },
+  } })
+  scene.window.update(scene.model)
+  scene.window.show()
+  local rows = scene.parts.rightRows
+  is_true(shown(scene, scene.parts.headRoll))
+  deep_eq({ text(scene, rows[1].roll), text(scene, rows[2].roll), text(scene, rows[3].roll) }, { "91", "22", "" })
+  deep_eq(scene.game.state(rows[1].roll).textColor, { 0.27, 1, 0.4 })
+  deep_eq(scene.errors, {})
+end)

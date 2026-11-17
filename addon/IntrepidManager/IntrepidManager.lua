@@ -377,9 +377,15 @@ local function getCouncilWindows()
     drops = function() runDrops("") end,
     councilModel = session.councilModel,
     settingsModel = function()
-      return { minimapShown = not settings.minimapHidden, version = addonVersion() }
+      local quick
+      if audience().lootMaster then
+        local ok, kept = pcall(session.quickModel)
+        quick = { on = ok and kept ~= nil, choice = ok and kept and kept.choice or nil, label = ok and kept and kept.label or nil }
+      end
+      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick }
     end,
     minimap = function(shown) setMinimapShown(shown) end,
+    quickReset = function() session.resetQuick() end,
     audience = audience,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
     answers = function()
@@ -514,18 +520,22 @@ local function wireCouncilWindows()
     repaintPanel()
   end
   hooks.onAudience = refreshTabs
+  hooks.onQuickChanged = function()
+    if councilWindows then councilWindows.main.repaint() end
+  end
   hooks.onSessionStarted = repaintPanel
   -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
   -- window opens and nothing starts), or Custom (no raid: a name, which starts as the date). Cancel or Escape starts nothing.
+  -- The box Quick Session Mode at its bottom keeps the answer for the Starts that follow (game/CouncilSession).
   hooks.onFilingChoice = function(request)
     local windows = getCouncilWindows()
-    windows.choice.ask(request.question, function(id)
+    windows.choice.ask(request.question, function(id, quick)
       if id == "import" then
         windows.import.open(importModel())
       elseif id == "date" then
-        askLabel(windows, "Custom", "Start", function(name) request.choose("date", name) end)
+        askLabel(windows, "Custom", "Start", function(name) request.choose("date", name, quick) end)
       else
-        request.choose(id)
+        request.choose(id, nil, quick)
       end
     end)
   end
@@ -891,8 +901,13 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
-frame:SetScript("OnEvent", function(_, event, name)
-  if event == "PLAYER_LOGIN" then
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:SetScript("OnEvent", function(_, event, name, reloading)
+  if event == "PLAYER_ENTERING_WORLD" then
+    -- (name is isInitialLogin here: a login clears Quick Session Mode, a /reload keeps it)
+    local ok, err = pcall(function() getCouncil().entered(name == true, reloading == true) end)
+    if not ok then out("the login could not be told to the loot session: " .. tostring(err)) end
+  elseif event == "PLAYER_LOGIN" then
     local ok, err = pcall(makeMinimapButton)
     if not ok then out("the minimap button could not be made: " .. tostring(err)) end
     -- A loot session (the loot master's, or a raider's offers) kept across a /reload, a disconnect or a logout comes back

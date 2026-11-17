@@ -1226,3 +1226,15 @@ test("on the whole addon: Custom names a session, an item given is taken back fr
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+test("on the whole addon a login clears Quick Session Mode and a /reload keeps it (PLAYER_ENTERING_WORLD's two flags)", function()
+  local game = load()
+  game.send("PLAYER_LOGIN")
+  game.env.IntrepidManagerDB.settings = game.env.IntrepidManagerDB.settings or {}
+  game.env.IntrepidManagerDB.settings.quickSession = { choice = "date", label = "Alt run" }
+  game.send("PLAYER_ENTERING_WORLD", false, true)
+  deep_eq(game.env.IntrepidManagerDB.settings.quickSession, { choice = "date", label = "Alt run" })
+  game.send("PLAYER_ENTERING_WORLD", true, false)
+  eq(game.env.IntrepidManagerDB.settings.quickSession, nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)

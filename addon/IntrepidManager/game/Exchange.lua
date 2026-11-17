@@ -6,9 +6,10 @@
 -- assigned when the item is awarded, received when the trade went through, removed (a new revision) when the award is taken
 -- back. An award is never changed in recipient or item: that is a removal and a new award with a new id. The ids are made from the
 -- session's start time and four random characters chosen when the addon loads, so a crash never reuses one (section 6.1).
--- Each award also keeps `place`, the dungeon or raid the loot master was in, for the loot history (core/History.lua), and `votes`,
--- who on the council voted for whom ({ { to, by = { names } }, ... }, the most votes first) when the session had votes. Neither is in
--- the spec, so the export leaves them out: who voted for whom stays in the game until the Raid Desk has a place for it. Each also keeps
+-- Each award also keeps `place`, the dungeon or raid the loot master was in, for the loot history (core/History.lua), `votes`,
+-- who on the council voted for whom ({ { to, by = { names } }, ... }, the most votes first) when the session had votes, and `roll`,
+-- the winner's roll (1 to 100) when the session rolled (Decided by Roll; the loot owner kept it to the history, 2026-11-17). None is
+-- in the spec, so the export leaves them out: who voted for whom stays in the game until the Raid Desk has a place for it. Each also keeps
 -- `sid` and `n`, the loot session's id in the addon (game/CouncilSession) and the item's number in it, so a session that comes back
 -- after a /reload finds its awards again (rebuildSession); the export leaves them out too. The log keeps the last Exchange.MAX_LOG
 -- awards: the history's "everything". Texts are cut in characters (Unicode code points), as the spec counts them.
@@ -23,11 +24,12 @@
 --   exchange.filingQuestion()               -- what Start asks when no night is loaded or the one loaded is old (a dialog's model)
 --   exchange.beginSession(key, practice)    -- a loot session starts (key tells it from the others of this load); practice: its
 --                                               awards go to the practice log, never the awards log (below)
---   exchange.awarded(key, entry, winner, votes, filed, decision) -- item `entry` ({ n, item, name }) goes to `winner` (a full
+--   exchange.awarded(key, entry, winner, votes, filed, decision, roll) -- item `entry` ({ n, item, name }) goes to `winner` (a full
 --                                               name, or "Disenchant" or "Guild bank"); votes is the session's votes on it
 --                                               (core/Votes snapshot), or nil; filed is the session's choice (session.filed);
 --                                               decision is how it was decided, "council", "roll" or "other" (the loot master's
---                                               "Decided by" setting; anything else is "council", as before 0.0.32)
+--                                               "Decided by" setting; anything else is "council", as before 0.0.32); roll the
+--                                               winner's roll, or nil
 --   exchange.unawarded(key, entry)          -- the award is taken back
 --   exchange.given(key, entry, how)         -- the item reached the winner: how is "trade", "master-loot" or "manual"
 --   exchange.exportModel(everything)        -- the view-model of ui/ExportWindow
@@ -35,7 +37,7 @@
 --   exchange.practiceLog()                  -- the practice awards, oldest first (the loot history shows them marked Practice)
 --   exchange.find(id)                       -- the award with this id and "awards" or "practice", or nil
 --   exchange.slotOf(id)                     -- the session key and item number whose award it is now, or nil
---   exchange.reassign(id, winner)           -- the loot history's Change winner: the award is taken back and a new one made
+--   exchange.reassign(id, winner, roll)     -- the loot history's Change winner: the award is taken back and a new one made
 --   exchange.decide(id, decision)           -- the loot history's Decided by: "council", "roll" or "other"
 --   exchange.takeBack(id)                   -- the loot history's Take back
 --   exchange.deletePractice(ids)            -- practice awards deleted (ids: a list); returns how many
@@ -92,7 +94,7 @@ ns.Game.Exchange = Exchange
 local MAX_LOG = 10000
 Exchange.MAX_LOG = MAX_LOG
 -- The fields an award keeps for the addon alone: the export leaves them out (the spec has no such field).
-local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true, practice = true }
+local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true, practice = true, roll = true }
 -- How an award was decided (spec section 6.1), picked by the loot master: the "Decided by" setting of the Loot session tab.
 Exchange.DECISIONS = { council = true, roll = true, other = true }
 Exchange.PSEUDO_LABEL = { disenchant = "Disenchant", ["guild-bank"] = "Guild bank" }
@@ -461,7 +463,7 @@ function Exchange.new(context)
     return candidates[1]
   end
 
-  local function newRecord(key, entry, winner, votes, filed, decision)
+  local function newRecord(key, entry, winner, votes, filed, decision, roll)
     local info = sessionInfo(key)
     local number = info.next
     info.next = number + 1
@@ -518,6 +520,7 @@ function Exchange.new(context)
         record.votes[i] = { to = cut(vote.to, 121), by = by }
       end
     end
+    if type(roll) == "number" and roll >= 1 and roll <= Council.MAX_ROLL and roll % 1 == 0 then record.roll = roll end
     local entries = info.practice and practiceLog() or log()
     entries[#entries + 1] = record
     while #entries > MAX_LOG do table.remove(entries, 1) end
@@ -531,10 +534,10 @@ function Exchange.new(context)
     record.rev = Ids.nextRev(record.rev, now())
   end
 
-  function self.awarded(key, entry, winner, votes, filed, decision)
+  function self.awarded(key, entry, winner, votes, filed, decision, roll)
     local previous = current[key .. "/" .. entry.n]
     if previous then removeRecord(previous) end
-    return newRecord(key, entry, winner, votes, filed, decision)
+    return newRecord(key, entry, winner, votes, filed, decision, roll)
   end
 
   function self.unawarded(key, entry)
@@ -678,7 +681,7 @@ function Exchange.new(context)
   -- Item `id` goes to `winner` instead (a full name, or "Disenchant" or "Guild bank"): the award is taken back and a new one made
   -- with the next number of its session, and the same time, date, filing, item and delivery (the loot history's Change winner fixes
   -- who got it, wherever the item went). Returns the new award, or nil and why.
-  function self.reassign(id, winner)
+  function self.reassign(id, winner, roll)
     local record, which = self.find(id)
     if not record then return nil, "that award is not in the log" end
     if record.status == "removed" then return nil, "that award was taken back" end
@@ -688,6 +691,8 @@ function Exchange.new(context)
     local made = {}
     for key, value in pairs(record) do made[key] = copy(value) end
     made.status, made.to, made.toId, made.pseudo = nil, nil, nil, nil
+    -- (the roll was the old winner's: the new one's when the session knows it)
+    made.roll = type(roll) == "number" and roll >= 1 and roll <= Council.MAX_ROLL and roll % 1 == 0 and roll or nil
     made.id = Ids.awardId(record.session, nextNumber(record.session))
     made.rev = Ids.nextRev(nil, now())
     if pseudo then

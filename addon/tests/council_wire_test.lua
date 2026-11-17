@@ -292,3 +292,42 @@ test("a vote and an award carry the item and a name; no name takes it back; bad 
   -- a name is cleaned on the way in too
   deep_eq(Wire.decode("W~1~k3f9~2~ Mirelle|Dunmore "), { kind = "W", sid = "k3f9", n = 2, name = "MirelleDunmore" })
 end)
+
+test("the rolls go in as few messages as fit, an item's list carried on in the next; each reads back; older kinds are untouched", function()
+  local Wire = load()
+  local texts = Wire.rolls("k3f9", {
+    { n = 1, rolls = { { "Bram Tollet", "b", 87 }, { "Mirelle Dunmore", "u", 54 } } },
+    { n = 2, rolls = { { "Mirelle Dunmore", "u", 12 } } },
+    { n = 3, rolls = {} },
+  })
+  deep_eq(texts, { "D~1~k3f9~1=Bram Tollet:b:87,Mirelle Dunmore:u:54~2=Mirelle Dunmore:u:12" })
+  local head = Wire.decode(texts[1])
+  eq(head.kind, "D")
+  eq(head.sid, "k3f9")
+  deep_eq(head.groups, {
+    { n = 1, rolls = { { "Bram Tollet", "b", 87 }, { "Mirelle Dunmore", "u", 54 } } },
+    { n = 2, rolls = { { "Mirelle Dunmore", "u", 12 } } },
+  })
+  -- forty raiders on one item: several messages, each within the limit, the item named again in each
+  local many = {}
+  for i = 1, 40 do many[i] = { "Raider Number" .. string.char(64 + (i % 26) + 1) .. i .. "-Testrealm", "u", i } end
+  texts = Wire.rolls("k3f9", { { n = 4, rolls = many } })
+  is_true(#texts > 1)
+  local back = {}
+  for _, text in ipairs(texts) do
+    is_true(#text <= Wire.MAX)
+    is_true(string.find(text, "^D~1~k3f9~4=") ~= nil)
+    for _, group in ipairs(Wire.decode(text).groups) do
+      for _, row in ipairs(group.rolls) do back[#back + 1] = row[3] end
+    end
+  end
+  eq(#back, 40)
+  -- bad rows are left out on the way in; a bad message is refused on the way back
+  deep_eq(Wire.rolls("k3f9", { { n = 1, rolls = { { "", "u", 5 }, { "Ann Vale", "z", 5 }, { "Ann Vale", "u", 0 }, { "Ann:Vale", "u", 7 } } } }),
+    { "D~1~k3f9~1=AnnVale:u:7" })
+  deep_eq(Wire.rolls("k3f9", {}), {})
+  for _, bad in ipairs({ "D~1~k3f9", "D~1~k3f9~0=Ann:u:5", "D~1~k3f9~1=Ann:u:101", "D~1~k3f9~1=Ann:z:5", "D~1~k3f9~1=Ann:u",
+    "D~1~k3f9~21=Ann:u:5", "D~1~toolongsessionid~1=Ann:u:5" }) do
+    eq(Wire.decode(bad), nil)
+  end
+end)

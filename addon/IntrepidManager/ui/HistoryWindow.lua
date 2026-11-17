@@ -168,6 +168,7 @@ function HistoryWindow.details(row)
   add("Raid", row.raid and row.raid.label or row.placeText)
   add("Boss", row.encounter)
   add("Decided by", row.how)
+  add("Roll", row.roll and string.format("%.0f", row.roll) or nil)
   add("Loot master", row.master)
   add("State", HistoryWindow.stateText(row))
   return lines, row.note
@@ -304,7 +305,8 @@ function HistoryWindow.new(kit, callbacks, options)
   local rowWidth = rightWidth - m.bar - 2
   local leftRowWidth = leftWidth - m.bar - 2
   local whenWidth, whoWidth, raidWidth, stateWidth = math.floor(104 * scale), math.floor(110 * scale), math.floor(120 * scale), math.floor(66 * scale)
-  local itemWidth = rowWidth - whenWidth - whoWidth - raidWidth - stateWidth - gap * 6
+  local rollWidth = math.floor(32 * scale)
+  local itemWidth = rowWidth - whenWidth - whoWidth - rollWidth - raidWidth - stateWidth - gap * 7
   local countWidth = 44
   local indent = gap * 3 -- a raid under its night
   local dayWidth = leftRowWidth - countWidth - gap * 3
@@ -315,12 +317,17 @@ function HistoryWindow.new(kit, callbacks, options)
   local window = kit.window({ name = NAME, title = "Loot history", width = width, height = height, dock = options.dock })
   local body = window.body
 
+  -- the lists' frames, as the Loot session's (the loot owner, 2026-11-17): the award list's takes in its heads
+  local leftWell = kit.well(body, pad, listTop, leftWidth, listHeight)
+  local rightWell = kit.well(body, rightX, headsTop - 4, rightWidth, listTop + listHeight - headsTop + 4)
+
   -- the heads
   local raidsHead = kit.label(body, "NIGHTS AND RAIDS", { font = "gold", width = leftWidth })
   raidsHead:SetPoint("TOPLEFT", pad, -headsTop)
   local heads = {}
   local x = rightX + gap
-  for _, column in ipairs({ { "WHEN", whenWidth }, { "ITEM", itemWidth }, { "WINNER", whoWidth }, { "RAID", raidWidth }, { "STATE", stateWidth } }) do
+  for _, column in ipairs({ { "WHEN", whenWidth }, { "ITEM", itemWidth }, { "WINNER", whoWidth }, { "ROLL", rollWidth }, { "RAID", raidWidth },
+    { "STATE", stateWidth } }) do
     local head = kit.label(body, column[1], { color = colors.muted, width = column[2] })
     head:SetPoint("TOPLEFT", x, -headsTop)
     heads[#heads + 1] = head
@@ -841,6 +848,7 @@ function HistoryWindow.new(kit, callbacks, options)
     line.when = cell(whenWidth)
     line.item = cell(itemWidth, { width = itemWidth, font = "gold" })
     line.who = cell(whoWidth)
+    line.roll = cell(rollWidth)
     line.raid = cell(raidWidth)
     line.state = cell(stateWidth)
     frame:SetScript("OnEnter", kit.safe(function(self_)
@@ -869,11 +877,13 @@ function HistoryWindow.new(kit, callbacks, options)
     line.when:SetText(kit.fit(History.shortWhen(row, current.year), whenWidth))
     line.item:SetText(kit.fit(row.item, itemWidth))
     line.who:SetText(kit.fit(row.to, whoWidth))
+    line.roll:SetText(row.roll and string.format("%.0f", row.roll) or "")
     line.raid:SetText(kit.fit(row.placeText, raidWidth))
     line.state:SetText(row.state)
     local text = row.removed and colors.muted or colors.text
     setColor(line.when, text)
     setColor(line.who, text)
+    setColor(line.roll, text)
     setColor(line.raid, text)
     setColor(line.item, row.removed and colors.muted or colors.gold)
     setColor(line.state, HistoryWindow.stateColor(row, colors))
@@ -990,7 +1000,7 @@ function HistoryWindow.new(kit, callbacks, options)
     raiderButton = raiderDrop.button, raiderPopup = raiderDrop.popup, raiderFind = raiderDrop.find, raiderList = raiderDrop.list,
     datesButton = datesDrop.button, datesPopup = datesDrop.popup, datesList = datesDrop.list,
     menu = menuFrame, menuLines = menu.lines, picker = picker.popup, pickerFind = picker.find, pickerList = picker.list,
-    catcher = catcher,
+    catcher = catcher, leftWell = leftWell, rightWell = rightWell,
   }
 
   self.update({})

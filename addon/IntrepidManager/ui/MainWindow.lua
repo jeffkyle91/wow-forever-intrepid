@@ -31,8 +31,11 @@
 --                     drops = { zones, recent } (zones in the drop log, and of them those seen in the last 7 days) }
 --   importNight(), exportAwards(), drops()   the three buttons of the Raid Desk tab
 --   councilModel()    the council beside the version list: { rank, names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil }
---   settingsModel()   the Settings tab: { minimapShown, version } (the council rank is fixed in the addon: the Group tab shows it)
+--   settingsModel()   the Settings tab: { minimapShown, version, quick } (the council rank is fixed in the addon: the Group tab shows
+--                     it); quick = { on, choice ("night", "date" or "practice"), label (Custom's name) } for the loot master, nil for
+--                     anyone else (Quick Session Mode does not show)
 --   minimap(shown)    the box "Show the minimap button" was ticked or cleared
+--   quickReset()      Quick Session Mode's Reset
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
 --   voting()          "Voting window": the same
 --   audience()        { lootMaster = true or false }: whether the loot master's tabs show (asked when the window opens, a tab is
@@ -73,6 +76,19 @@ end
 
 local KEY_LINE = "Game Menu, Key Bindings, AddOns, Intrepid Manager."
 local HELP_LINE = "/im help lists the typed commands."
+
+-- Quick Session Mode in Settings: the loot owner's words (2026-11-17), with "until you log out or close WoW" as the login clears it.
+MainWindow.QUICK_TEXT = "Quick Session Mode chooses your selected session category for the remainder of your WoW session until you"
+  .. " log out or close WoW. Persists through /reload. Use Reset button here to reset the state and allow you to run a different"
+  .. " session category."
+
+-- What Quick Session Mode keeps now: "On: Custom, Alt run", "On: the night's raid", "On: Practice" or "Off".
+function MainWindow.quickLine(quick)
+  if type(quick) ~= "table" or not quick.on then return "Off" end
+  if quick.choice == "date" then return "On: Custom, " .. (string.gsub(tostring(quick.label or "the date"), "|", "||")) end
+  if quick.choice == "practice" then return "On: Practice" end
+  return "On: the night's raid"
+end
 
 local function count(n, one, many)
   return string.format("%.0f", n or 0) .. " " .. ((n == 1) and one or many)
@@ -348,35 +364,74 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
-  -- Settings: the minimap button, the key, the version and the typed commands. (The council rank is not a setting: it is fixed in the
-  -- addon, and the Group tab shows it.)
+  -- Settings: Quick Session Mode (the loot master's only), the minimap button, the key, the version and the typed commands. (The
+  -- council rank is not a setting: it is fixed in the addon, and the Group tab shows it.)
   local function buildSettings(page, width)
-    local y = pad
-    line(page, "MINIMAP BUTTON", pad, y, width, "gold")
+    local resetWidth = 90
+    local quickHead = line(page, "QUICK SESSION MODE", pad, pad, width, "gold")
+    local quickState = line(page, "", pad, pad, width - resetWidth - gap * 2)
+    local quickReset = kit.button(page, "Reset", { width = resetWidth })
+    local quickText = kit.label(page, MainWindow.QUICK_TEXT, { color = colors.muted, width = width, wrap = true })
+    local quickHeight = header + 2 + m.button + gap + header * 2 + gap * 4
+    local below = {}
+    local function at(region, y) below[#below + 1] = { region = region, y = y } end
+    local y = 0
+    at(line(page, "MINIMAP BUTTON", pad, y, width, "gold"), y)
     y = y + header + 2
     local minimapBox = kit.check(page, "Show the minimap button")
-    minimapBox:SetPoint("TOPLEFT", pad, -y)
     minimapBox.label:SetWidth(width - m.check - 2)
+    at(minimapBox, y)
     y = y + m.check + gap * 4
-    line(page, "KEY", pad, y, width, "gold")
+    at(line(page, "KEY", pad, y, width, "gold"), y)
     y = y + header + 2
     local keyLine = line(page, KEY_LINE, pad, y, width)
+    at(keyLine, y)
     y = y + header + gap * 4
-    line(page, "ABOUT", pad, y, width, "gold")
+    at(line(page, "ABOUT", pad, y, width, "gold"), y)
     y = y + header + 2
     local versionLine = line(page, "", pad, y, width)
+    at(versionLine, y)
     y = y + header + 2
     local helpLine = line(page, HELP_LINE, pad, y, width, "muted")
-    parts.settings = { minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine }
+    at(helpLine, y)
+    parts.settings = { minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
+      quickState = quickState, quickReset = quickReset, quickText = quickText }
+
+    -- (the sections below Quick Session Mode move up when it does not show)
+    local function place(quickShown)
+      local top = pad + (quickShown and quickHeight or 0)
+      for _, entry in ipairs(below) do
+        entry.region:ClearAllPoints()
+        entry.region:SetPoint("TOPLEFT", pad, -(top + entry.y))
+      end
+      quickReset:ClearAllPoints()
+      quickReset:SetPoint("TOPLEFT", pad + width - resetWidth, -(pad + header + 2))
+      quickState:ClearAllPoints()
+      quickState:SetPoint("TOPLEFT", pad, -(pad + header + 2 + math.floor((m.button - header) / 2)))
+      quickText:ClearAllPoints()
+      quickText:SetPoint("TOPLEFT", pad, -(pad + header + 2 + m.button + gap))
+      for _, region in ipairs({ quickHead, quickState, quickReset, quickText }) do region:SetShown(quickShown) end
+    end
 
     painters.settings = function()
       local model = ask("settingsModel") or {}
       minimapBox:SetChecked(model.minimapShown ~= false)
       versionLine:SetText(kit.fit("Intrepid Manager " .. tostring(model.version or "?") .. ".", width))
+      local quick = model.quick
+      place(quick ~= nil)
+      if quick then
+        quickState:SetText(kit.fit(MainWindow.quickLine(quick), width - resetWidth - gap * 2))
+        if quick.on then quickReset:Enable() else quickReset:Disable() end
+      end
     end
     minimapBox:SetScript("OnClick", kit.safe(function()
       ask("minimap", minimapBox:GetChecked() == true)
     end))
+    quickReset:SetScript("OnClick", kit.safe(function()
+      ask("quickReset")
+      if painters.settings then painters.settings() end
+    end))
+    place(false)
   end
 
   -------------------------------------------------------------------------------------------------------------

@@ -43,7 +43,8 @@ local function setup(options)
     councilModel = function() record("councilModel") return models.council or Sample.council() end,
     settingsModel = function()
       record("settingsModel")
-      return models.settings or { rank = scene.rank or "Officer Alt", minimapShown = not scene.minimapHidden, version = "0.0.29" }
+      return models.settings or { rank = scene.rank or "Officer Alt", minimapShown = not scene.minimapHidden, version = "0.0.29",
+        quick = { on = true, choice = "date", label = "Alt run" } }
     end,
     saveRank = function(name) -- (no longer called: the rank is fixed in the addon)
       record("saveRank", name)
@@ -53,6 +54,7 @@ local function setup(options)
       record("minimap", shown)
       scene.minimapHidden = not shown
     end,
+    quickReset = function() record("quickReset") end,
     answers = function() record("answers") return options.answers end,
     voting = function() record("voting") return options.voting end,
   }
@@ -423,6 +425,44 @@ test("Settings: the minimap box, the key, the version and the typed commands; th
   eq(scene.game.state(settings.minimap).checked, false)
   deep_eq(scene.errors, {})
 end)
+test("Settings: Quick Session Mode for the loot master, what it keeps and Reset; raiders do not see it, and the rest moves up", function()
+  local quick = { on = true, choice = "date", label = "Alt run" }
+  local scene = setup({ models = { settings = { minimapShown = true, version = "0.0.38", quick = quick } } })
+  scene.main.open("settings")
+  local settings = scene.parts.settings
+  eq(text(scene, settings.quickHead), "QUICK SESSION MODE")
+  eq(text(scene, settings.quickState), "On: Custom, Alt run")
+  eq(text(scene, settings.quickText), scene.ns.UI.MainWindow.QUICK_TEXT)
+  is_true(string.find(text(scene, settings.quickText), "Persists through /reload.", 1, true) ~= nil)
+  is_true(visible(scene, settings.quickReset))
+  eq(scene.game.state(settings.quickReset).enabled, true)
+  local Layout = dofile("tests/support/layout.lua")
+  local layout = Layout.new(scene.game)
+  is_true(layout.rect(settings.quickText).bottom > layout.rect(settings.minimap).top) -- above the minimap box
+  is_true(#layout.text(settings.quickText).lines > 1) -- wrapped, whole
+  local minimapTop = layout.rect(settings.minimap).top
+  -- Reset: the callback, and the page painted again
+  scene.calls = {}
+  local W = scene.ns.UI.MainWindow
+  quick.on, quick.choice, quick.label = false, nil, nil
+  press(scene, settings.quickReset)
+  eq(called(scene, "quickReset"), 1)
+  eq(text(scene, settings.quickState), "Off")
+  eq(scene.game.state(settings.quickReset).enabled, false)
+  deep_eq({ W.quickLine({ on = true, choice = "night" }), W.quickLine({ on = true, choice = "practice" }), W.quickLine(nil),
+    W.quickLine({ on = true, choice = "date", label = "A|B" }) }, { "On: the night's raid", "On: Practice", "Off", "On: Custom, A||B" })
+  -- a raider: no Quick Session Mode, and the minimap box at the top
+  local raider = setup({ models = { settings = { minimapShown = true, version = "0.0.38" } } })
+  raider.main.open("settings")
+  local theirs = raider.parts.settings
+  eq(visible(raider, theirs.quickHead), false)
+  eq(visible(raider, theirs.quickReset), false)
+  eq(visible(raider, theirs.quickText), false)
+  is_true(Layout.new(raider.game).rect(theirs.minimap).top > minimapTop)
+  deep_eq(scene.errors, {})
+  deep_eq(raider.errors, {})
+end)
+
 test("every tab holds together, compact and roomy: inside the window, no control over another, every text fits its box", function()
   for _, density in ipairs({ "compact", "roomy" }) do
     local scene = setup({ density = density, answers = "Nothing is on offer right now." })

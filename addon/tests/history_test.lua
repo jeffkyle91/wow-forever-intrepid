@@ -376,3 +376,22 @@ test("the award ids of a night or a raid, found by its key, for Export; a key th
   deep_eq(set, {})
   eq(picked, nil)
 end)
+
+test("the practice log merges in after the awards and the awards seen: its rows say Practice, and keep their session and decision", function()
+  local logged = award(1, { at = WED })
+  local practice = award(2, { at = WED + 60 })
+  practice.practice, practice.session, practice.decision = true, "s-tpu000-prac", "roll"
+  local gone = award(3, { at = WED + 120, removed = true })
+  gone.practice = true
+  local seen = { id = "seen-1", at = WED + 30, date = "2026-12-09", item = "Seen Blade", to = "Mirabel Quint", seen = true, master = "Bram Tollet" }
+  local merged = History.merge({ logged }, { seen }, { practice, gone })
+  eq(#merged, 4)
+  eq(merged[3], practice)
+  local rows = History.build(merged, clock).rows
+  deep_eq({ rows[1].state, rows[2].state, rows[3].state, rows[4].state }, { "Taken back", "Practice", "Awarded", "Awarded" })
+  deep_eq({ rows[2].practice, rows[2].session, rows[2].decision, rows[2].how }, { true, "s-tpu000-prac", "roll", "Roll" })
+  deep_eq({ rows[1].practice, rows[3].practice, rows[4].practice }, { true, nil, nil })
+  -- one night: the practice is in the evening it was run in
+  eq(#History.build(merged, clock).nights, 1)
+  eq(#History.merge(nil, nil, nil), 0)
+end)

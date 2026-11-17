@@ -229,6 +229,18 @@ function Sample.filingQuestion()
   }, { before = "Filed under: ", name = "Molten Test Core", after = ", Sun, Dec 6 (night copied 3 days ago)" }
 end
 
+-- What Start asks outside a group (game/Exchange's soloQuestion), with tonight's night loaded.
+function Sample.soloQuestion()
+  return {
+    title = "You are not in a group", warnings = {}, lines = {},
+    choices = {
+      { id = "practice", label = "Practice" },
+      { id = "night", before = "Log it under ", name = "Molten Test Core", after = ", Wed, Dec 9" },
+      { id = "date", label = "Log it under the date only" },
+    },
+  }
+end
+
 -- An invented group for the version list (ui/VersionWindow) in the main window: the player, four of the same build, one older, one
 -- without the addon.
 function Sample.versions(mine)

@@ -11,7 +11,7 @@ local RANK_NAMES = { "Guild Master", "Officer", "Officer Alt", "Member", "Initia
 
 local function link(id, name) return "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[" .. name .. "]|h|r" end
 
-local function client(world, name, guild)
+local function client(world, name, guild, withExchange)
   local game = UI.new()
   local joined = world.join(game, name)
   joined.guild = guild
@@ -34,9 +34,15 @@ local function client(world, name, guild)
     now = function() return math.floor(game.clock) end, dateOf = function(at) return os.date("!%Y-%m-%d", at) end,
     place = function() return "Molten Test Core" end,
   })
+  if withExchange then -- the loot master's awards log (game/Exchange)
+    load_core(ns, "Crc32", "Json", "Envelope", "Ids", "Check", "Night", "Awards")
+    game.load("IntrepidManager/game/Exchange.lua", ns)
+    mine.exchange = ns.Game.Exchange.new({ db = mine.db, version = "0.0.36", now = function() return math.floor(game.clock) end,
+      dateOf = function(at) return os.date("!%Y-%m-%d", at) end, random = function() return 7 end })
+  end
   mine.council = ns.Game.CouncilSession.new({
     out = function(text) mine.said[#mine.said + 1] = text end, db = mine.db, version = "0.0.33", sid = name == MASTER and "ml" or "rd",
-    seen = mine.seen,
+    seen = mine.seen, exchange = mine.exchange,
   })
   for _, hook in ipairs({ "onSeen", "onAudience" }) do
     mine.council.hooks[hook] = function(...) mine.events[#mine.events + 1] = { hook, ... } end
@@ -46,7 +52,7 @@ local function client(world, name, guild)
 end
 
 -- The loot master, an officer's alt and an initiate in one group (options.ranks changes who has which rank: { name, index } or
--- false for no guild; options.rankNames = false leaves the guild's rank list out).
+-- false for no guild; options.rankNames = false leaves the guild's rank list out; options.exchange gives the loot master an awards log).
 local function trio(options)
   options = options or {}
   local world = FakeChat.new()
@@ -59,7 +65,7 @@ local function trio(options)
     return { name = GUILD, rank = rank[1], index = rank[2] }
   end
   local scene = { world = world }
-  scene.master = client(world, MASTER, guildOf(MASTER, { "Officer", 1 }))
+  scene.master = client(world, MASTER, guildOf(MASTER, { "Officer", 1 }), options.exchange)
   scene.officer = client(world, OFFICER, guildOf(OFFICER, { "Officer Alt", 2 }))
   scene.raider = client(world, RAIDER, guildOf(RAIDER, { "Initiate", 4 }))
   return scene
@@ -205,4 +211,28 @@ test("the guild's events tell the windows when the tools come or go, once per ch
   raider.game.send("PLAYER_GUILD_UPDATE")
   eq(count(raider, "onAudience"), 2)
   eq(raider.events[2][2].lootMaster, true)
+end)
+
+test("a winner changed from the loot master's History while the session is open reaches every raider's history", function()
+  local scene = trio({ exchange = true })
+  local master, exchange = scene.master, scene.master.exchange
+  scene.master.council.command("add " .. link(101, "Thing 101"))
+  scene.master.council.command("start 60 date")
+  scene.world.advance(1)
+  scene.raider.council.respond("1 up")
+  scene.world.advance(1)
+  master.council.award(1, RAIDER)
+  scene.world.advance(1)
+  eq(master.council.editAward(exchange.log()[1].id, "winner", OFFICER), true)
+  scene.world.advance(1)
+  for _, mine in ipairs({ scene.officer, scene.raider }) do
+    deep_eq(seenLines(mine), {
+      "Thing 101 > " .. RAIDER .. " (removed) by " .. MASTER,
+      "Thing 101 > " .. OFFICER .. " (awarded) by " .. MASTER,
+    })
+  end
+  -- taken back from the History: the raiders' histories mark it
+  eq(master.council.editAward(exchange.log()[2].id, "takeback"), true)
+  scene.world.advance(1)
+  eq(seenLines(scene.raider)[2], "Thing 101 > " .. OFFICER .. " (removed) by " .. MASTER)
 end)

@@ -43,12 +43,27 @@ return function(story)
 
   local function clock(at) return os.date("!*t", at) end
 
+  -- The same weeks and, on the Saturday after the last, a practice of three awards (one taken back).
+  local function withPractice()
+    local log = sampleLog()
+    local at = WED + 24 * DAY + 2 * HOUR
+    for k, name in ipairs({ "Practice Blade", "Practice Shield", "Practice Ring" }) do
+      log[#log + 1] = {
+        id = "s-tpu5k0-q4tz-" .. k, rev = 1, at = at + k * 60, date = os.date("!%Y-%m-%d", at), itemId = 920000 + k, item = name,
+        to = k == 2 and "Guild bank" or "Jorren Ashvale", pseudo = k == 2 and "guild-bank" or nil, decision = "council",
+        delivery = { state = "assigned" }, practice = true, session = "s-tpu5k0-q4tz", status = k == 3 and "removed" or nil,
+      }
+    end
+    return log
+  end
+
   local function open(options, log, search)
     local game = story.reset({})
     local ns = {}
     for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
     local kit = ns.UI.Kit.new({ density = options and options.density, chrome = options and options.chrome })
-    local window = ns.UI.HistoryWindow.new(kit)
+    local names = { "Bram Tollet", "Jorren Ashvale", "Mirabel Quint", "Odile Fenwick", "Tavian Marrow", "Disenchant", "Guild bank" }
+    local window = ns.UI.HistoryWindow.new(kit, { names = function() return names end })
     window.open({
       history = ns.History.build(log, clock), year = 2026, limit = 10000, search = search,
       today = ns.History.dayNumber(2027, 1, 2),
@@ -86,6 +101,23 @@ return function(story)
   window, game = open(nil, sampleLog())
   game.fire(window.parts.datesButton, "OnClick", "LeftButton")
   story.snap("The Dates dropdown: the last days, or a month")
+
+  window, game = open(nil, withPractice())
+  story.snap("A practice: its awards say Practice, in orange, and are never exported")
+
+  game.fire(window.parts.awardList.lines[2].frame, "OnClick", "RightButton")
+  story.snap("Right click on a practice award: Log this practice, Change winner, Decided by, Delete")
+
+  window, game = open(nil, withPractice())
+  game.fire(window.parts.awardList.lines[5].frame, "OnClick", "RightButton")
+  story.snap("Right click on a logged award: Change winner, Decided by, Take back")
+
+  game.fire(window.parts.menuLines[1].frame, "OnClick", "LeftButton")
+  story.snap("Change winner: the names, with a find box")
+
+  game.state(window.parts.pickerFind).text = "Ness Coyle"
+  game.fire(window.parts.pickerFind, "OnTextChanged", true)
+  story.snap("Change winner: a name typed that is not listed")
 
   open(nil, sampleLog(), "cloak")
   story.snap("A search for an item: the raids on the left are those with a match, with how many")

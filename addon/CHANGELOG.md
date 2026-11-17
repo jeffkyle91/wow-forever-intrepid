@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Practice or Log it, and cleaning up the History** (build 0.0.36, ADDON-002, the loot owner's decisions of 2026-11-16: test sessions never reached the History, and loot handed out after the group broke up could not be logged).
+  - **Start outside a group asks first:** **Practice** (as before: only you are asked, nothing is sent, nothing is logged), **Log it under** the night loaded (its raid), or **Log it under the date only**; **Import a new night** too when no night is loaded or the one loaded is old. Logged, the session still asks only you and sends nothing, but its awards go to the awards log and the export like a group's. Typed: `/im session start [seconds] practice`, `raid` or `date`.
+  - **Practice awards are in the History,** with the state Practice in orange. They are kept apart from the awards log and are never exported (Export stays off for a night of practice only).
+  - **Right click an award in the History** (the loot master's own; raiders and awards only seen have no menu): **Change winner** (the night's roster, the group and every winner so far, Disenchant and Guild bank, with a find box; a name typed that is not listed can be picked too), **Decided by** Council, Roll or Other, and **Take back** (after a yes). A practice award has **Log this practice** (all its awards, under the night loaded or the date only), **Delete** and **Delete this practice** instead of Take back. An award of the awards log is never deleted, and a taken-back award stays in the list as Taken back.
+  - **For the Raid Desk:** a change of winner takes the award back and makes a new one (a new id) with the same time, date and raid, so it stays in its night; Decided by and Take back are new revisions. Export sends them as the spec says. An award of the session still open in the Loot session tab changes through it, as its Award button would, so the window, the group and the raiders' histories follow.
+  - Not tried in the game yet. No new files: `/reload` is enough after 0.0.35.
+
 - **The session's state at a glance, framed lists, and your own name** (build 0.0.35, ADDON-002, the loot owner's review of 2026-11-16).
   - **A status pill** left of the Loot session tab's status line: NOT STARTED (gray) with items queued, IN PROGRESS (orange) while the session runs, COMPLETE (green) once it is over. The voting window has the same pill at its top right. The status line itself is now plain text; a warning still turns it red.
   - **Framed lists:** the items on the left and the answers on the right (the column heads with them) each sit in a box with a darker ground and an edge, in the Loot session tab and the voting window, so an empty list no longer reads as one black area.

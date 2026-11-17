@@ -3,7 +3,8 @@
 --
 -- The log it is given is the loot master's awards log (game/Exchange) followed by the awards this client saw in other loot masters'
 -- sessions (core/Seen, since 0.0.33): a row of those has seen = true and master, the loot master who announced it. A raider's history
--- is only those.
+-- is only those. Since 0.0.36 the loot master's practice awards (game/Exchange's practice log) are in it too: a row of those has
+-- practice = true, and its state says Practice (they are never exported).
 --
 -- A raid here is a dungeon or raid of the game and a time, never a raid of the Raid Desk: the awards made in one place, each within
 -- History.GAP of the one before, are one raid ("Molten Core - Wed, Dec 9, 2026, 8:05 PM"). The place is the dungeon or raid the loot
@@ -15,7 +16,7 @@
 -- exports for the Raid Desk on its own.
 --
 --   local history = History.build(log, clock)   -- log: the awards, oldest first; clock(at): date("*t", at), the local time
---   History.merge(awards, seen)                  -- the awards log and the seen log as one log for build
+--   History.merge(awards, seen, practice)        -- the awards log, the seen log and the practice log as one log for build
 --   history.rows                                 -- newest first
 --   history.raids                                -- newest first, each with its rows' count
 --   history.nights                               -- newest first, each with its raids in the order they happened
@@ -132,7 +133,8 @@ local function rowOf(award, clock)
     id = award.id, at = award.at, date = award.date, item = award.item or "?", itemId = award.itemId, to = award.to or "?",
     pseudo = award.pseudo, place = award.place, removed = award.status == "removed", received = delivery.state == "received",
     encounter = filled(award.encounter), note = filled(award.note), votes = type(award.votes) == "table" and award.votes or nil,
-    seen = award.seen == true or nil, master = filled(award.master),
+    seen = award.seen == true or nil, master = filled(award.master), practice = award.practice == true or nil,
+    session = award.session, decision = award.decision,
   }
   row.placeText = row.place or History.NO_PLACE
   row.how = DECISIONS[award.decision] or ""
@@ -159,6 +161,8 @@ local function rowOf(award, clock)
   end
   if row.removed then
     row.state = "Taken back"
+  elseif row.practice then
+    row.state = "Practice"
   elseif row.received then
     row.state = "Given"
   else
@@ -168,11 +172,13 @@ local function rowOf(award, clock)
   return row
 end
 
--- The awards log and the awards seen (core/Seen) as one list for History.build (build puts them in time order).
-function History.merge(awards, seen)
+-- The awards log, the awards seen (core/Seen) and the practice awards as one list for History.build (build puts them in time
+-- order).
+function History.merge(awards, seen, practice)
   local list = {}
   for _, award in ipairs(awards or {}) do list[#list + 1] = award end
   for _, award in ipairs(seen or {}) do list[#list + 1] = award end
+  for _, award in ipairs(practice or {}) do list[#list + 1] = award end
   return list
 end
 

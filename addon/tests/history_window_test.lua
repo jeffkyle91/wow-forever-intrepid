@@ -30,8 +30,13 @@ local function setup(options)
   scene.kit = ns.UI.Kit.new({
     density = options.density, chrome = options.chrome, onError = function(err) scene.errors[#scene.errors + 1] = tostring(err) end,
   })
-  scene.calls = {}
-  scene.window = ns.UI.HistoryWindow.new(scene.kit, { export = function(pick) scene.calls[#scene.calls + 1] = pick end })
+  scene.calls, scene.edits = {}, {}
+  scene.names = { "Bram Tollet", "Jorren Ashvale", "Mirabel Quint", "Disenchant", "Guild bank" }
+  scene.window = ns.UI.HistoryWindow.new(scene.kit, {
+    export = function(pick) scene.calls[#scene.calls + 1] = pick end,
+    edit = function(action, row, value) scene.edits[#scene.edits + 1] = { action, row.id, value } end,
+    names = function() return scene.names end,
+  })
   scene.parts = scene.window.parts
   return scene
 end
@@ -45,7 +50,7 @@ local function award(n, options)
     id = "s-tpt2u0-q4tz-" .. n, rev = 1, at = at, date = os.date("!%Y-%m-%d", at), itemId = 900000 + n,
     item = options.item or ("Test Blade " .. n), to = options.to or "Jorren Ashvale", decision = "council",
     delivery = { state = options.received and "received" or "assigned" }, place = options.place or "Molten Test Core",
-    status = options.removed and "removed" or nil,
+    status = options.removed and "removed" or nil, practice = options.practice, session = options.session or "s-tpt2u0-q4tz",
   }
 end
 
@@ -691,5 +696,158 @@ test("a loot master's history holds their awards and the ones they saw; Export i
   local history = scene.ns.History.build(log, clock)
   eq(W.hasOwn(history, history.nights[1]), false) -- Dec 23
   eq(W.hasOwn(history, history.nights[2]), true) -- Dec 16
+  deep_eq(scene.errors, {})
+end)
+
+-------------------------------------------------------------------------------------------------------------------------------
+-- Practice awards and the menu of an award (since 0.0.36)
+-------------------------------------------------------------------------------------------------------------------------------
+
+-- A practice of two awards on Dec 30, the second taken back.
+local function withPractice()
+  local log = twoRaids()
+  local at = WED + 21 * DAY
+  log[#log + 1] = award(6, { at = at, practice = true, session = "s-tpu000-prac", item = "Practice Sword", to = "Jorren Ashvale" })
+  log[#log + 1] = award(7, { at = at + 60, practice = true, session = "s-tpu000-prac", item = "Practice Shield", removed = true })
+  return log
+end
+
+-- The menu's lines on screen, a heading in brackets and the current choice marked with a star.
+local function menuLines(scene)
+  local lines = {}
+  for _, line in ipairs(scene.parts.menuLines) do
+    if shown(scene, line.frame) then
+      local words = text(scene, line.text)
+      if line.entry.heading then words = "[" .. words .. "]" end
+      if scene.game.state(line.selected).shown ~= false then words = words .. " *" end
+      lines[#lines + 1] = words
+    end
+  end
+  return lines
+end
+
+local function rightClick(scene, index) scene.game.fire(scene.parts.awardList.lines[index].frame, "OnClick", "RightButton") end
+
+test("practice awards: listed with the state Practice in orange, in full in the tooltip, and never a reason to export", function()
+  local scene = setup()
+  local W = scene.ns.UI.HistoryWindow
+  local colors = scene.kit.colors
+  scene.window.open(vm(scene, withPractice()))
+  local lines = awardLines(scene)
+  is_true(string.find(lines[1], "Practice Shield | Jorren Ashvale | Molten Test Core | Taken back", 1, true) ~= nil)
+  is_true(string.find(lines[2], "Practice Sword | Jorren Ashvale | Molten Test Core | Practice", 1, true) ~= nil)
+  local practice = scene.parts.awardList.lines[2]
+  deep_eq({ scene.game.state(practice.state).textColor[1], scene.game.state(practice.state).textColor[2] }, { colors.warn[1], colors.warn[2] })
+  eq(W.stateText({ practice = true }), "Practice: Awarded, not given yet")
+  eq(W.stateText({ practice = true, received = true, givenHow = "in a trade" }), "Practice: Given in a trade")
+  eq(W.stateText({ practice = true, removed = true }), "Taken back")
+  -- the practice's night: no Export
+  press(scene, scene.parts.raidList.lines[2].frame)
+  eq(#awardLines(scene), 2)
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  local history = scene.ns.History.build(withPractice(), clock)
+  eq(W.hasOwn(history, history.nights[1]), false)
+  eq(W.hasOwn(history, history.nights[2]), true)
+  deep_eq(scene.errors, {})
+end)
+
+test("the menu of an award, by kind: logged, practice, practice taken back; none for one taken back, one only seen, or a raider", function()
+  local W = setup().ns.UI.HistoryWindow
+  local function words(entries)
+    if not entries then return nil end
+    local list = {}
+    for _, entry in ipairs(entries) do
+      list[#list + 1] = (entry.heading and "[" or "") .. entry.text .. (entry.heading and "]" or "") .. (entry.checked and " *" or "")
+    end
+    return list
+  end
+  deep_eq(words(W.menu({ decision = "council" })), { "Change winner", "[Decided by]", "Council *", "Roll", "Other", "Take back" })
+  deep_eq(words(W.menu({ decision = "roll", practice = true }, 3)),
+    { "Log this practice", "Change winner", "[Decided by]", "Council", "Roll *", "Other", "Delete", "Delete this practice (3)" })
+  deep_eq(words(W.menu({ practice = true }, 1)), { "Log this practice", "Change winner", "[Decided by]", "Council", "Roll", "Other", "Delete" })
+  deep_eq(words(W.menu({ practice = true, removed = true }, 2)), { "Delete", "Delete this practice (2)" })
+  eq(W.menu({ removed = true }), nil)
+  eq(W.menu({ seen = true }), nil)
+  local scene = setup()
+  scene.window.open(vm(scene, withPractice(), { exporter = false }))
+  rightClick(scene, 2)
+  eq(shown(scene, scene.parts.menu), false)
+end)
+
+test("a right click opens the menu at the award; a choice tells the engine, a click elsewhere closes it", function()
+  local scene = setup()
+  scene.window.open(vm(scene, withPractice()))
+  -- the practice award: the whole practice holds two
+  rightClick(scene, 2)
+  is_true(shown(scene, scene.parts.menu))
+  is_true(shown(scene, scene.parts.catcher))
+  deep_eq(menuLines(scene),
+    { "Log this practice", "Change winner", "[Decided by]", "Council *", "Roll", "Other", "Delete", "Delete this practice (2)" })
+  -- a heading does nothing; Roll tells the engine and closes the menu
+  press(scene, scene.parts.menuLines[3].frame)
+  is_true(shown(scene, scene.parts.menu))
+  press(scene, scene.parts.menuLines[5].frame)
+  eq(shown(scene, scene.parts.menu), false)
+  eq(shown(scene, scene.parts.catcher), false)
+  deep_eq(scene.edits, { { "decision", "s-tpt2u0-q4tz-6", "roll" } })
+  rightClick(scene, 2)
+  press(scene, scene.parts.menuLines[1].frame)
+  press(scene, scene.parts.catcher) -- (closed already: nothing)
+  rightClick(scene, 2)
+  press(scene, scene.parts.menuLines[8].frame)
+  deep_eq(scene.edits[2], { "log", "s-tpt2u0-q4tz-6" })
+  deep_eq(scene.edits[3], { "deleteAll", "s-tpt2u0-q4tz-6" })
+  -- a logged award; a click elsewhere in the window closes the menu and tells nothing
+  rightClick(scene, 3)
+  deep_eq(menuLines(scene), { "Change winner", "[Decided by]", "Council *", "Roll", "Other", "Take back" })
+  press(scene, scene.parts.catcher)
+  eq(shown(scene, scene.parts.menu), false)
+  eq(#scene.edits, 3)
+  -- a left click on a line closes it too; a right click on a line taken back opens nothing
+  rightClick(scene, 3)
+  scene.game.fire(scene.parts.awardList.lines[4].frame, "OnClick", "LeftButton")
+  eq(shown(scene, scene.parts.menu), false)
+  local takenBack
+  for index, line in ipairs(scene.parts.awardList.lines) do
+    if line.row and line.row.removed and not line.row.practice then takenBack = index end
+  end
+  rightClick(scene, takenBack)
+  eq(shown(scene, scene.parts.menu), false)
+  deep_eq(scene.errors, {})
+end)
+
+test("Change winner: the names the engine gives with a find box, the winner now marked, and a name typed that is not listed", function()
+  local scene = setup()
+  scene.window.open(vm(scene, withPractice()))
+  rightClick(scene, 3) -- Ring of Stand-ins, Jorren Ashvale
+  press(scene, scene.parts.menuLines[1].frame)
+  eq(shown(scene, scene.parts.menu), false)
+  is_true(shown(scene, scene.parts.picker))
+  is_true(shown(scene, scene.parts.catcher))
+  local function names()
+    local list = {}
+    for _, line in ipairs(scene.parts.pickerList.lines) do
+      if shown(scene, line.frame) then
+        list[#list + 1] = text(scene, line.text) .. (scene.game.state(line.selected).shown ~= false and " *" or "")
+      end
+    end
+    return list
+  end
+  deep_eq(names(), { "Bram Tollet", "Jorren Ashvale *", "Mirabel Quint", "Disenchant", "Guild bank" })
+  scene.game.paste(scene.parts.pickerFind, "mir")
+  deep_eq(names(), { "mir", "Mirabel Quint" })
+  scene.game.paste(scene.parts.pickerFind, "mirabel quint")
+  deep_eq(names(), { "Mirabel Quint" })
+  scene.game.paste(scene.parts.pickerFind, "Ness Coyle")
+  deep_eq(names(), { "Ness Coyle" })
+  press(scene, scene.parts.pickerList.lines[1].frame)
+  eq(shown(scene, scene.parts.picker), false)
+  eq(shown(scene, scene.parts.catcher), false)
+  deep_eq(scene.edits, { { "winner", "s-tpt2u0-q4tz-5", "Ness Coyle" } })
+  -- from the list
+  rightClick(scene, 3)
+  press(scene, scene.parts.menuLines[1].frame)
+  press(scene, scene.parts.pickerList.lines[4].frame)
+  deep_eq(scene.edits[2], { "winner", "s-tpt2u0-q4tz-5", "Disenchant" })
   deep_eq(scene.errors, {})
 end)

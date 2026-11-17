@@ -1011,3 +1011,91 @@ test("on the whole addon, a raider's History shows the award a loot master made 
   eq(string.find(raider.output(), "error", 1, true), nil)
   deep_eq(raider.audit(), {})
 end)
+
+-- The visible font string that says `words`, and the button it is on (its parent), or nil.
+local function onScreen(game, words)
+  for _, widget in ipairs(game.frames) do
+    for _, region in ipairs(game.state(widget).regions) do
+      local state = game.state(region)
+      if state.kind == "FontString" and state.text == words and game.visible(region) then return region, widget end
+    end
+  end
+end
+
+test("on the whole addon, outside a group: a practice, logged from History, its winner changed from the names, then taken back", function()
+  local world = FakeChat.new()
+  local game = load({ chat = world, prepare = function(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    local base = g.clock
+    g.env.GetServerTime = function() return 1796867000 + math.floor(g.clock - base) end
+    -- (the night imported before this login)
+    g.env.IntrepidManagerDB = { night = { id = "n-tonight0001", at = 1796867000 - 3600, phase = 2, priorities = {},
+      roster = { { id = "r-ness", name = "Ness", surname = "Coyle" }, { id = "r-first", name = "Firstonly" } },
+      raid = { id = "raid-20261209", date = "2026-12-09", name = "Molten Core" } } }
+  end })
+  game.client.inGroup = false
+  local db = game.env.IntrepidManagerDB
+  eq(db.night.id, "n-tonight0001")
+  game.say("")
+  game.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r")
+  game.fire(buttonWith(game, "Start session"), "OnClick", "LeftButton")
+  local choice = game.named.IntrepidManagerChoice
+  is_true(game.visible(choice))
+  for _, label in ipairs({ "Practice", "Log it under Molten Core, Wed, Dec 9", "Log it under the date only", "Cancel" }) do
+    is_true(buttonWith(game, label) ~= nil)
+  end
+  game.fire(buttonWith(game, "Practice"), "OnClick", "LeftButton")
+  is_true(string.find(game.output(), "practice (you are not in a group): 1 item", 1, true) ~= nil)
+  game.say("award 1 Jorren Ashvale")
+  eq(#db.practice.log, 1)
+  eq(db.awards, nil)
+  -- History: the practice award, marked; a right click, Log this practice, under tonight's raid
+  game.say("history")
+  local _, line = onScreen(game, "Practice")
+  is_true(line ~= nil)
+  game.fire(line, "OnClick", "RightButton")
+  local _, logIt = onScreen(game, "Log this practice")
+  game.fire(logIt, "OnClick", "LeftButton")
+  is_true(game.visible(choice))
+  is_true(onScreen(game, "Log this practice") ~= nil) -- (the dialog's title)
+  game.fire(buttonWith(game, "Log it under Molten Core, Wed, Dec 9"), "OnClick", "LeftButton")
+  is_true(string.find(game.output(), "1 practice award logged. Filed under: Molten Core, Wed, Dec 9", 1, true) ~= nil)
+  eq(#db.practice.log, 0)
+  deep_eq({ db.awards.log[1].to, db.awards.log[1].raid, db.awards.log[1].practice }, { "Jorren Ashvale", "raid-20261209", nil })
+  -- Change winner: the night's full names, the winners, Disenchant and Guild bank (never a first name alone)
+  line = nil
+  for _, widget in ipairs(game.frames) do
+    local mine = game.state(widget)
+    if mine.kind == "Button" and game.visible(widget) then
+      for _, region in ipairs(mine.regions) do
+        if game.state(region).text == "Crown 401" and game.state(region).kind == "FontString" then line = widget end
+      end
+    end
+  end
+  game.fire(line, "OnClick", "RightButton")
+  game.fire(select(2, onScreen(game, "Change winner")), "OnClick", "LeftButton")
+  for _, name in ipairs({ "Ness Coyle", "Jorren Ashvale", "Disenchant", "Guild bank" }) do is_true(onScreen(game, name) ~= nil) end
+  eq(onScreen(game, "Firstonly"), nil)
+  game.fire(select(2, onScreen(game, "Ness Coyle")), "OnClick", "LeftButton")
+  local list = {}
+  for _, record in ipairs(db.awards.log) do list[#list + 1] = { record.to, record.status or "", record.toId or "" } end
+  deep_eq(list, { { "Jorren Ashvale", "removed", "" }, { "Ness Coyle", "", "r-ness" } })
+  -- Take back, after a yes
+  game.fire(line, "OnClick", "RightButton")
+  game.fire(select(2, onScreen(game, "Take back")), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Take back this award?") ~= nil)
+  eq(db.awards.log[2].status, nil)
+  game.fire(buttonWith(game, "Take back"), "OnClick", "LeftButton")
+  eq(db.awards.log[2].status, "removed")
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)

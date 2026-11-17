@@ -20,7 +20,8 @@
 --   exchange.fileUnder(choice)              -- the session's choice, kept on the session (session.filed): "night" or "date"
 --   exchange.filedParts(filed)              -- the line that says what a session is filed under, for the Loot session tab
 --   exchange.filingQuestion()               -- what Start asks when no night is loaded or the one loaded is old (a dialog's model)
---   exchange.beginSession(key)              -- a loot session starts (key tells it from the others of this load)
+--   exchange.beginSession(key, practice)    -- a loot session starts (key tells it from the others of this load); practice: its
+--                                               awards go to the practice log, never the awards log (below)
 --   exchange.awarded(key, entry, winner, votes, filed, decision) -- item `entry` ({ n, item, name }) goes to `winner` (a full
 --                                               name, or "Disenchant" or "Guild bank"); votes is the session's votes on it
 --                                               (core/Votes snapshot), or nil; filed is the session's choice (session.filed);
@@ -30,12 +31,31 @@
 --   exchange.given(key, entry, how)         -- the item reached the winner: how is "trade", "master-loot" or "manual"
 --   exchange.exportModel(everything)        -- the view-model of ui/ExportWindow
 --   exchange.log()                          -- the awards, oldest first (the loot history reads it)
+--   exchange.practiceLog()                  -- the practice awards, oldest first (the loot history shows them marked Practice)
+--   exchange.find(id)                       -- the award with this id and "awards" or "practice", or nil
+--   exchange.slotOf(id)                     -- the session key and item number whose award it is now, or nil
+--   exchange.reassign(id, winner)           -- the loot history's Change winner: the award is taken back and a new one made
+--   exchange.decide(id, decision)           -- the loot history's Decided by: "council", "roll" or "other"
+--   exchange.takeBack(id)                   -- the loot history's Take back
+--   exchange.deletePractice(ids)            -- practice awards deleted (ids: a list); returns how many
+--   exchange.logPractice(sessionId, filed)  -- the practice's awards logged after all, filed under `filed`; returns how many
+--   exchange.logQuestion()                  -- what Log it asks (a dialog's model, like filingQuestion)
 --   exchange.sessionState(key)              -- the session's id, numbering and current awards as plain data, for the saved session
 --   exchange.restoreSession(key, state)     -- the same again after a /reload (game/CouncilSession keeps it with the session)
 --   exchange.rebuildSession(key, since)     -- what restoreSession did not give, from the awards log (the saved state is missing,
 --                                               does not read, or lacks an item)
 --
 -- The names of players are in these records: they are what the Raid Desk needs, and the saved file is not for sharing.
+--
+-- The practice log (the loot owner's decision of 2026-11-16). A practice (a session started outside a group as a practice) keeps
+-- its awards in db.practice = { schema = 1, log = { ... } }, in the same shape with practice = true and no raid, phase, roster id or
+-- priority. Nothing reads it but the loot history, so it never reaches an export. Log it (the loot history) moves a practice's
+-- standing awards into the awards log, filed as a session would be (its taken-back ones are dropped): their ids were never
+-- exported, so they are new to the Raid Desk. Delete removes practice awards; an award of the awards log is never deleted.
+--
+-- Changes from the loot history follow section 6.1: Change winner takes the award back and makes a new award (a new id, the next
+-- number of its session) with the same time, date, filing and item, so it stays in its night; Decided by and Take back are new
+-- revisions of the award. A taken-back award stays taken back.
 --
 -- What a session is filed under (the loot owner's decision 1a of 2026-11-15). An award carries the raid and the phase of the night
 -- loaded in the loot master's addon, wherever and whenever the loot is handed out (in a city the day after the raid too), so an old
@@ -59,7 +79,7 @@ ns.Game.Exchange = Exchange
 local MAX_LOG = 10000
 Exchange.MAX_LOG = MAX_LOG
 -- The fields an award keeps for the addon alone: the export leaves them out (the spec has no such field).
-local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true }
+local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true, practice = true }
 -- How an award was decided (spec section 6.1), picked by the loot master: the "Decided by" setting of the Loot session tab.
 Exchange.DECISIONS = { council = true, roll = true, other = true }
 Exchange.PSEUDO_LABEL = { disenchant = "Disenchant", ["guild-bank"] = "Guild bank" }
@@ -154,6 +174,40 @@ function Exchange.filingQuestion(filing, now)
   }
 end
 
+-- What Log it asks in the loot history (`filing` is what exchange.filing() said, `now` the server time): the model of the small
+-- dialog, as filingQuestion's, with the choices "night" (only when a night is loaded that names a raid, or names none and is not
+-- old), "import" (when no night is loaded or the one loaded is old) and "date".
+function Exchange.logQuestion(filing, now)
+  local choices, warnings = {}, {}
+  if not filing.loaded then
+    warnings[1] = "No night is loaded."
+  elseif filing.old then
+    warnings[1] = "The night loaded was copied " .. ns.Night.ago(math.max(0, (now or 0) - (filing.copied or 0))) .. "."
+  end
+  local raid = filing.raid
+  if raid then
+    local day = Exchange.dayText(raid.date) or tostring(raid.date or "?")
+    if type(raid.name) == "string" and string.match(raid.name, "[^ ]") then
+      choices[#choices + 1] = { id = "night", before = "Log it under ", name = raid.name, after = ", " .. day }
+    else
+      choices[#choices + 1] = { id = "night", label = "Log it under the raid of " .. day }
+    end
+  elseif filing.loaded and not filing.old then
+    choices[#choices + 1] = { id = "night", label = "Log it under phase " .. tostring(filing.phase or "?") .. " (no raid)" }
+  end
+  if filing.ask then choices[#choices + 1] = { id = "import", label = "Import a new night" } end
+  choices[#choices + 1] = { id = "date", label = "Log it under the date only" }
+  return { title = "Log this practice", warnings = warnings, lines = {}, choices = choices }
+end
+
+-- What Start asks outside a group (`filing` as above): Practice, or the choices of logQuestion ("night", "import", "date").
+function Exchange.soloQuestion(filing, now)
+  local question = Exchange.logQuestion(filing, now)
+  table.insert(question.choices, 1, { id = "practice", label = "Practice" })
+  question.title = "You are not in a group"
+  return question
+end
+
 -- An award as the spec has it: a copy without the fields the addon keeps for itself.
 local function forExport(award)
   local copy = {}
@@ -180,10 +234,16 @@ function Exchange.new(context)
   local sessions = {} -- key -> { id, next }
   local current = {} -- key .. "/" .. n -> the record of the award the item has now
   local rosterIndex, priorityIndex
+  local nextNumber -- (below)
 
   local function log()
     if not db.awards then db.awards = { schema = 1, log = {} } end
     return db.awards.log
+  end
+
+  local function practiceLog()
+    if type(db.practice) ~= "table" or type(db.practice.log) ~= "table" then db.practice = { schema = 1, log = {} } end
+    return db.practice.log
   end
 
   ---------------------------------------------------------------------------------------------------------------
@@ -284,11 +344,42 @@ function Exchange.new(context)
     return Exchange.filingQuestion(self.filing(), now())
   end
 
+  -- What Start asks outside a group, and what Log it asks (Exchange.soloQuestion, Exchange.logQuestion), for the night loaded now.
+  function self.soloQuestion() return Exchange.soloQuestion(self.filing(), now()) end
+  function self.logQuestion() return Exchange.logQuestion(self.filing(), now()) end
+
   if db.night then indexNight() end
 
   ---------------------------------------------------------------------------------------------------------------
   -- The awards
   ---------------------------------------------------------------------------------------------------------------
+
+  -- One more than the number of every award of session `sessionId` in either log (a number is never used twice).
+  local function numberAfter(sessionId)
+    local next, prefix = 1, sessionId .. "-"
+    for _, entries in ipairs({ log(), practiceLog() }) do
+      for _, record in ipairs(entries) do
+        if type(record.id) == "string" and string.sub(record.id, 1, #prefix) == prefix then
+          local number = tonumber(string.sub(record.id, #prefix + 1))
+          if number and number >= next then next = number + 1 end
+        end
+      end
+    end
+    return next
+  end
+
+  -- The number of a new award of session `sessionId` made from the loot history: numberAfter, past this load's numbering of it,
+  -- which then goes on after it.
+  nextNumber = function(sessionId)
+    local next = numberAfter(sessionId)
+    for _, info in pairs(sessions) do
+      if info.id == sessionId and info.next > next then next = info.next end
+    end
+    for _, info in pairs(sessions) do
+      if info.id == sessionId then info.next = next + 1 end
+    end
+    return next
+  end
 
   local function sessionInfo(key)
     local info = sessions[key]
@@ -299,8 +390,8 @@ function Exchange.new(context)
     return info
   end
 
-  function self.beginSession(key)
-    sessions[key] = { id = Ids.sessionId(now(), part), next = 1 }
+  function self.beginSession(key, practice)
+    sessions[key] = { id = Ids.sessionId(now(), part), next = 1, practice = practice == true or nil }
   end
 
   -- The roster entry a full name belongs to, when exactly one entry of the night has it (spec section 2).
@@ -331,7 +422,9 @@ function Exchange.new(context)
     local at = now()
     local itemId = Council.itemId(entry.item)
     local record = { id = Ids.awardId(info.id, number), rev = Ids.nextRev(nil, at), session = info.id, at = at, date = dateOf(at) }
-    if type(filed) == "table" then
+    if info.practice then
+      record.practice = true -- (filed under nothing: Log it files it)
+    elseif type(filed) == "table" then
       -- the session's choice, for every award it makes or changes: the raid and phase of its night, or neither
       if filed.how == "night" then
         record.phase = filed.phase
@@ -351,11 +444,11 @@ function Exchange.new(context)
       record.to = Exchange.PSEUDO_LABEL[pseudo]
     else
       record.to = cut(winner, 121)
-      player = rosterEntry(winner)
+      player = not info.practice and rosterEntry(winner) or nil
       if player then record.toId = player.id end
     end
     record.decision = Exchange.DECISIONS[decision] and decision or "council"
-    local priority = priorityFor(itemId, player)
+    local priority = not info.practice and priorityFor(itemId, player) or nil
     if priority then
       record.priority = priority.id
       record.encounter = priority.encounter
@@ -375,7 +468,7 @@ function Exchange.new(context)
         record.votes[i] = { to = cut(vote.to, 121), by = by }
       end
     end
-    local entries = log()
+    local entries = info.practice and practiceLog() or log()
     entries[#entries + 1] = record
     while #entries > MAX_LOG do table.remove(entries, 1) end
     current[key .. "/" .. entry.n] = record
@@ -409,6 +502,7 @@ function Exchange.new(context)
   end
 
   function self.log() return log() end
+  function self.practiceLog() return practiceLog() end
 
   ---------------------------------------------------------------------------------------------------------------
   -- A session that comes back after a /reload (game/CouncilSession keeps this in the saved variables with its session)
@@ -424,7 +518,7 @@ function Exchange.new(context)
       local record = current[key .. "/" .. n]
       if record then list[#list + 1] = { n = n, id = record.id } end
     end
-    return { id = info.id, next = info.next, current = list }
+    return { id = info.id, next = info.next, current = list, practice = info.practice }
   end
 
   -- Session `key` again after a /reload, from what sessionState gave: its id and numbering, and the award each item has (found in the
@@ -435,17 +529,18 @@ function Exchange.new(context)
     if type(state.next) ~= "number" or state.next < 1 or state.next % 1 ~= 0 or type(state.current) ~= "table" then
       return false, "no numbering"
     end
-    local next, byId = state.next, {}
-    local prefix = state.id .. "-"
-    for _, record in ipairs(log()) do
-      if record.session == state.id and type(record.id) == "string" then
-        byId[record.id] = record
-        -- (the numbering never goes back below an award the log has: a number is never used twice)
-        local number = tonumber(string.sub(record.id, #prefix + 1))
-        if string.sub(record.id, 1, #prefix) == prefix and number and number >= next then next = number + 1 end
+    local byId, practice = {}, nil
+    for _, entries in ipairs({ log(), practiceLog() }) do
+      for _, record in ipairs(entries) do
+        if record.session == state.id and type(record.id) == "string" then
+          byId[record.id] = record
+          practice = record.practice == true or nil -- (a practice logged since is in the awards log now)
+        end
       end
     end
-    sessions[key] = { id = state.id, next = next }
+    if practice == nil and next(byId) == nil then practice = state.practice == true or nil end
+    -- (the numbering never goes back below an award the logs have: a number is never used twice)
+    sessions[key] = { id = state.id, next = math.max(state.next, numberAfter(state.id)), practice = practice }
     for _, pair in ipairs(state.current) do
       local record = type(pair) == "table" and byId[pair.id] or nil
       if record and record.status ~= "removed" and type(pair.n) == "number" and pair.n >= 1 and pair.n <= Council.MAX_ITEMS then
@@ -462,22 +557,18 @@ function Exchange.new(context)
   -- own). Returns the item numbers whose award now is known (n -> true).
   function self.rebuildSession(key, since)
     local latest, byItem = nil, {}
-    for _, record in ipairs(log()) do
-      if record.sid == key and type(record.n) == "number" and type(record.at) == "number" and record.at >= since
-        and Ids.isId(record.session) and type(record.id) == "string" then
-        latest = record
-        byItem[record.n] = record
+    -- (a session's awards are in one of the two logs; a practice logged while it was open went to the awards log in order)
+    for _, entries in ipairs({ log(), practiceLog() }) do
+      for _, record in ipairs(entries) do
+        if record.sid == key and type(record.n) == "number" and type(record.at) == "number" and record.at >= since
+          and Ids.isId(record.session) and type(record.id) == "string" then
+          latest = record
+          byItem[record.n] = record
+        end
       end
     end
     if latest and not sessions[key] then
-      local next, prefix = 1, latest.session .. "-"
-      for _, record in ipairs(log()) do
-        if record.session == latest.session and type(record.id) == "string" and string.sub(record.id, 1, #prefix) == prefix then
-          local number = tonumber(string.sub(record.id, #prefix + 1))
-          if number and number >= next then next = number + 1 end
-        end
-      end
-      sessions[key] = { id = latest.session, next = next }
+      sessions[key] = { id = latest.session, next = numberAfter(latest.session), practice = latest.practice == true or nil }
     end
     local found = {}
     for n = 1, Council.MAX_ITEMS do
@@ -486,6 +577,154 @@ function Exchange.new(context)
       if current[slot] then found[n] = true end
     end
     return found
+  end
+
+  ---------------------------------------------------------------------------------------------------------------
+  -- Changes from the loot history (see the top of the file)
+  ---------------------------------------------------------------------------------------------------------------
+
+  -- The award with this id, and the log it is in ("awards" or "practice"), or nil.
+  function self.find(id)
+    if type(id) ~= "string" then return nil end
+    for _, record in ipairs(log()) do
+      if record.id == id then return record, "awards" end
+    end
+    for _, record in ipairs(practiceLog()) do
+      if record.id == id then return record, "practice" end
+    end
+    return nil
+  end
+
+  -- The session key and item number whose award `id` is now (an item of a session of this load, or one restored after a /reload),
+  -- or nil.
+  function self.slotOf(id)
+    for slot, record in pairs(current) do
+      if record.id == id then
+        local key, n = string.match(slot, "^(.*)/(%d+)$")
+        return key, tonumber(n)
+      end
+    end
+    return nil
+  end
+
+  -- The item slot that holds `record` now, or nil.
+  local function slotHolding(record)
+    for slot, held in pairs(current) do
+      if held == record then return slot end
+    end
+  end
+
+  -- A copy of plain data (an award's delivery, its votes).
+  local function copy(value)
+    if type(value) ~= "table" then return value end
+    local made = {}
+    for key, inner in pairs(value) do made[key] = copy(inner) end
+    return made
+  end
+
+  -- Item `id` goes to `winner` instead (a full name, or "Disenchant" or "Guild bank"): the award is taken back and a new one made
+  -- with the next number of its session, and the same time, date, filing, item and delivery (the loot history's Change winner fixes
+  -- who got it, wherever the item went). Returns the new award, or nil and why.
+  function self.reassign(id, winner)
+    local record, which = self.find(id)
+    if not record then return nil, "that award is not in the log" end
+    if record.status == "removed" then return nil, "that award was taken back" end
+    if type(winner) ~= "string" or not string.match(winner, "[^ ]") then return nil, "no winner" end
+    local pseudo = Exchange.pseudoOf(winner)
+    if not pseudo and Names.key(winner) == Names.key(record.to) then return nil, "it is awarded to " .. tostring(record.to) end
+    local made = {}
+    for key, value in pairs(record) do made[key] = copy(value) end
+    made.status, made.to, made.toId, made.pseudo = nil, nil, nil, nil
+    made.id = Ids.awardId(record.session, nextNumber(record.session))
+    made.rev = Ids.nextRev(nil, now())
+    if pseudo then
+      made.pseudo, made.to = pseudo, Exchange.PSEUDO_LABEL[pseudo]
+    else
+      made.to = cut(winner, 121)
+      local player = which == "awards" and rosterEntry(winner) or nil
+      if player then made.toId = player.id end
+    end
+    removeRecord(record)
+    local entries = which == "practice" and practiceLog() or log()
+    entries[#entries + 1] = made
+    while #entries > MAX_LOG do table.remove(entries, 1) end
+    local slot = slotHolding(record)
+    if slot then current[slot] = made end
+    return made
+  end
+
+  -- How award `id` was decided: "council", "roll" or "other" (a new revision). Returns true, or nil and why.
+  function self.decide(id, decision)
+    local record = self.find(id)
+    if not record then return nil, "that award is not in the log" end
+    if record.status == "removed" then return nil, "that award was taken back" end
+    if not Exchange.DECISIONS[decision] then return nil, "decided by council, roll or other" end
+    if record.decision == decision then return true end
+    record.decision = decision
+    record.rev = Ids.nextRev(record.rev, now())
+    return true
+  end
+
+  -- Award `id` is taken back (a new revision; it stays taken back). Returns true, or nil and why.
+  function self.takeBack(id)
+    local record = self.find(id)
+    if not record then return nil, "that award is not in the log" end
+    if record.status == "removed" then return nil, "that award was taken back" end
+    removeRecord(record)
+    local slot = slotHolding(record)
+    if slot then current[slot] = nil end
+    return true
+  end
+
+  -- Practice awards deleted (`ids`, a list; an award of the awards log is never deleted). Returns how many.
+  function self.deletePractice(ids)
+    local wanted = {}
+    for _, id in ipairs(type(ids) == "table" and ids or {}) do wanted[id] = true end
+    local kept, gone = {}, 0
+    for _, record in ipairs(practiceLog()) do
+      if wanted[record.id] then
+        gone = gone + 1
+        local slot = slotHolding(record)
+        if slot then current[slot] = nil end
+      else
+        kept[#kept + 1] = record
+      end
+    end
+    db.practice.log = kept
+    return gone
+  end
+
+  -- The standing awards of practice `sessionId` go to the awards log, filed under `filed` (a session's choice, as fileUnder made
+  -- it), with the roster id and the priority of the night loaded now, and a new revision; its taken-back ones are dropped. A session
+  -- of this load that is that practice files its next awards in the awards log too. Returns how many were logged.
+  function self.logPractice(sessionId, filed)
+    if type(sessionId) ~= "string" then return 0 end
+    local kept, moved, entries = {}, 0, log()
+    for _, record in ipairs(practiceLog()) do
+      if record.session ~= sessionId then
+        kept[#kept + 1] = record
+      elseif record.status ~= "removed" then
+        record.practice = nil
+        if type(filed) == "table" and filed.how == "night" then
+          record.phase, record.raid = filed.phase, filed.raid
+        end
+        local player = not record.pseudo and rosterEntry(record.to) or nil
+        if player then record.toId = player.id end
+        local priority = priorityFor(record.itemId, player)
+        if priority then
+          record.priority, record.encounter, record.npcId, record.zoneId = priority.id, priority.encounter, priority.npcId, priority.zoneId
+        end
+        record.rev = Ids.nextRev(record.rev, now())
+        entries[#entries + 1] = record
+        moved = moved + 1
+      end
+    end
+    db.practice.log = kept
+    while #entries > MAX_LOG do table.remove(entries, 1) end
+    for _, info in pairs(sessions) do
+      if info.id == sessionId then info.practice = nil end
+    end
+    return moved
   end
 
   ---------------------------------------------------------------------------------------------------------------

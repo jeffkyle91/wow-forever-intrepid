@@ -665,10 +665,10 @@ test("a saved session that does not read is dropped with a line, never an error;
   eq(count(master, "is back"), 0)
 end)
 
-test("a practice comes back after a /reload and still sends nothing and logs nothing", function()
+test("a practice comes back after a /reload and still sends nothing and logs nothing in the awards log", function()
   local scene = group({ alone = true })
   local master = scene.master
-  start(scene, 60, 101, 102)
+  start(scene, "60 practice", 101, 102)
   eq(master.council.masterModel().practice, true)
   master.council.respond("1 up")
   master.council.award(1, MASTER)
@@ -688,6 +688,54 @@ test("a practice comes back after a /reload and still sends nothing and logs not
   eq(master.exchange.exportModel(true).count, 0)
   eq(scene.world.sends, sends)
   eq(master.db.council.sessions[1].practice, true)
+  -- its awards are in the practice log once each: the award before the /reload, and the one after
+  local practice = {}
+  for _, record in ipairs(master.exchange.practiceLog()) do practice[#practice + 1] = record.to .. " " .. (record.status or "") end
+  deep_eq(practice, { MASTER .. " ", "Guild bank " })
+end)
+
+test("a practice saved by 0.0.35 (no awards log state, no solo flag) comes back as a practice: its next awards go to the practice log", function()
+  local scene = group({ alone = true })
+  local master = scene.master
+  start(scene, "60 practice", 101, 102)
+  master.council.award(1, MASTER)
+  master.db.practice = nil -- (0.0.35 kept no practice log)
+  reload(scene, master, { edit = function(saved)
+    local mine = saved.live.players["jorren ashvale"].master
+    mine.exchange, mine.solo = nil, nil
+    return saved
+  end })
+  eq(master.council.masterModel().practice, true)
+  master.council.award(2, "guild bank")
+  master.council.award(1, "disenchant")
+  eq(#master.exchange.log(), 0)
+  local list = {}
+  for _, record in ipairs(master.exchange.practiceLog()) do list[#list + 1] = record.to end
+  deep_eq(list, { "Guild bank", "Disenchant" })
+  eq(master.db.council.exchangeErrors, nil)
+end)
+
+test("a practice logged from the loot history comes back after a /reload as a logged session: nothing is sent, its awards are logged", function()
+  local scene = group({ alone = true })
+  local master = scene.master
+  start(scene, "60 practice", 101, 102)
+  master.council.award(1, MASTER)
+  local practiceId = master.exchange.practiceLog()[1].session
+  eq(master.council.logPractice(practiceId, "date"), 1)
+  local sends = scene.world.sends
+  scene.world.advance(5)
+  reload(scene, master)
+  near(numberAfter(master, "your loot session of 1:30 AM is back: 2 items, 1 awarded, 1 to hand out, "), 55)
+  eq(master.council.masterModel().practice, nil)
+  master.council.award(2, "guild bank")
+  master.council.award(1, "disenchant") -- the award before the /reload is found again: it is taken back, not doubled
+  local list = {}
+  for _, record in ipairs(master.exchange.log()) do list[#list + 1] = record.to .. " " .. (record.status or "") end
+  deep_eq(list, { MASTER .. " removed", "Guild bank ", "Disenchant " })
+  eq(#master.exchange.practiceLog(), 0)
+  scene.world.advance(70)
+  is_true(said(master, "over (time is up): 0 raiders answered."))
+  eq(scene.world.sends, sends)
 end)
 
 test("an older build reads the group's offers as before and never sees the whispered ones: the loot master's /reload still reaches it", function()

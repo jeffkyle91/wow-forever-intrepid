@@ -17,6 +17,11 @@
 --
 -- Both lists draw only the lines on screen, so ten thousand awards cost no more frames than twenty.
 --
+-- The loot master's practice awards (since 0.0.36) are listed with the state Practice, in orange; Export never holds them. A right
+-- click on one of the loot master's own awards (never on one only seen, and never in a raider's window) opens its menu
+-- (HistoryWindow.menu): Change winner (a list of names with a find box), Decided by, Take back, and for a practice award Log this
+-- practice, Delete and Delete this practice. The engine asks before what cannot be undone.
+--
 -- The view-model (read only; the engine builds it):
 --   vm = {
 --     history = History.build(log, clock),   -- the rows, the raids and the nights
@@ -24,11 +29,14 @@
 --     today   = 20796,                       -- History.dayNumber of today, for "the last 7 days"
 --     limit   = 10000,                       -- how many awards the log keeps
 --     search  = "dec 9",                     -- optional: put in the search box when the window opens
---     exporter = false,                      -- optional: false for a raider (no Export button, the raider's lines); default true
+--     exporter = false,                      -- optional: false for a raider (no Export button, no menu); default true
 --   }
 --
 -- The callbacks (each in kit.safe):
 --   export(pick)   Export was pressed; pick = { kind = "night" or "raid", key = its key, label = its label }
+--   edit(action, row, value)   a menu choice: "winner" (value: the name picked), "decision" (value: "council", "roll" or
+--                  "other"), "takeback", "log", "delete" or "deleteAll" (row.session: the practice)
+--   names()        the names Change winner offers: { "Bram Tollet", ... } (the engine adds Disenchant and Guild bank)
 --
 -- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
 
@@ -75,16 +83,52 @@ function HistoryWindow.raidLine(raid)
   return raid.placeText .. (raid.time and (", " .. raid.time) or "")
 end
 
--- Where an award stands, in full: "Given in a trade, 9:47 PM", "Awarded, not given yet" or "Taken back". An award this client only
--- saw is "Awarded" (whether it was given, only the loot master knows).
+-- Where an award stands, in full: "Given in a trade, 9:47 PM", "Awarded, not given yet" or "Taken back"; a practice award's begins
+-- "Practice: ". An award this client only saw is "Awarded" (whether it was given, only the loot master knows).
 function HistoryWindow.stateText(row)
   if row.removed then return "Taken back" end
   if row.seen then return "Awarded" end
-  if not row.received then return "Awarded, not given yet" end
-  local text = "Given"
-  if row.givenHow then text = text .. " " .. row.givenHow end
-  if row.givenWhen then text = text .. ", " .. row.givenWhen end
-  return text
+  local text
+  if not row.received then
+    text = "Awarded, not given yet"
+  else
+    text = "Given"
+    if row.givenHow then text = text .. " " .. row.givenHow end
+    if row.givenWhen then text = text .. ", " .. row.givenWhen end
+  end
+  return row.practice and ("Practice: " .. text) or text
+end
+
+-- The color of an award's state: taken back red, practice orange, given green, else muted.
+function HistoryWindow.stateColor(row, colors)
+  if row.removed then return colors.bad end
+  if row.practice then return colors.warn end
+  return row.received and colors.good or colors.muted
+end
+
+HistoryWindow.DECISIONS = { { "council", "Council" }, { "roll", "Roll" }, { "other", "Other" } }
+
+-- The menu of one of the loot master's awards (a right click), or nil: none for an award only seen, nor for one taken back unless it
+-- is a practice award (which can still be deleted). `count`: how many awards its practice has. Each entry is { id, text, value,
+-- checked } or { heading = true, text }.
+function HistoryWindow.menu(row, count)
+  if row.seen then return nil end
+  local entries = {}
+  local function add(entry) entries[#entries + 1] = entry end
+  if not row.removed then
+    if row.practice then add({ id = "log", text = "Log this practice" }) end
+    add({ id = "winner", text = "Change winner" })
+    add({ heading = true, text = "Decided by" })
+    for _, pair in ipairs(HistoryWindow.DECISIONS) do
+      add({ id = "decision", value = pair[1], text = pair[2], checked = row.decision == pair[1] })
+    end
+    if not row.practice then add({ id = "takeback", text = "Take back" }) end
+  end
+  if row.practice then
+    add({ id = "delete", text = "Delete" })
+    if (count or 0) > 1 then add({ id = "deleteAll", text = "Delete this practice (" .. string.format("%.0f", count) .. ")" }) end
+  end
+  return #entries > 0 and entries or nil
 end
 
 -- The lines of an award's tooltip under the item: { label, value } pairs, then the note (nil when there is none).
@@ -137,7 +181,7 @@ function HistoryWindow.showTooltip(tip, owner, row, colors)
   local label, value = colors.muted, colors.text
   for _, pair in ipairs(lines) do
     local right = value
-    if pair[1] == "State" then right = row.removed and colors.bad or (row.received and colors.good or colors.muted) end
+    if pair[1] == "State" then right = HistoryWindow.stateColor(row, colors) end
     tip:AddDoubleLine(pair[1], pair[2], label[1], label[2], label[3], right[1], right[2], right[3])
   end
   if note then tip:AddLine(note, value[1], value[2], value[3], true) end
@@ -186,11 +230,11 @@ function HistoryWindow.entries(history, counts, total, selected)
   return list
 end
 
--- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master, not only awards it saw? Export
--- copies only those.
+-- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master and logged, not only awards it saw
+-- or practice awards? Export copies only those.
 function HistoryWindow.hasOwn(history, entry)
   for _, row in ipairs(history.rows or {}) do
-    if (row.night == entry or row.raid == entry) and not row.seen then return true end
+    if (row.night == entry or row.raid == entry) and not row.seen and not row.practice then return true end
   end
   return false
 end
@@ -319,13 +363,24 @@ function HistoryWindow.new(kit, callbacks, options)
   local raider, period -- the filters picked: a winner as the rows write it, a choice of History.periods; nil for all
   local paintAll
 
-  -- A dropdown: a button that says what is picked and, under it, a list to pick from, with a find box when `spec.find`. One is open
-  -- at a time; picking, its button again, Clear, and opening the window close it.
-  -- spec = { title, width, popupWidth, find, choices() -> { { text, count, value, current, always } }, pick(choice) }
+  -- The popups: the dropdowns' lists, the name list of Change winner and the menu of an award. One is open at a time; picking,
+  -- the dropdown's button again, Clear, a click elsewhere in the window (the menu and the name list), and opening the window close
+  -- it. Each has close().
   local dropdowns = {}
-  local function dropdown(spec)
-    local dd = {}
-    local button = kit.button(body, spec.title, { width = spec.width })
+  -- (under the menu and the name list: a click on the window elsewhere closes them)
+  local catcher = CreateFrame("Button", nil, window.frame)
+  catcher:SetFrameStrata("DIALOG")
+  catcher:SetAllPoints(window.frame)
+  catcher:Hide()
+  local function closeDropdowns()
+    for _, each in ipairs(dropdowns) do each.close() end
+  end
+  catcher:SetScript("OnClick", kit.safe(function() closeDropdowns() end))
+
+  -- A popup with a list to pick from, with a find box when `spec.find`; `spec.caught`: a click elsewhere in the window closes it.
+  -- spec = { popupWidth, find, caught, choices(typed) -> { { text, count, value, current, always } }, pick(choice) }
+  local function popupList(spec)
+    local pl = {}
     local popupWidth = spec.popupWidth
     local listWidth = popupWidth - gap * 2
     local lineWidth = listWidth - m.bar - 2
@@ -334,7 +389,6 @@ function HistoryWindow.new(kit, callbacks, options)
     local popup = CreateFrame("Frame", nil, window.frame)
     popup:SetFrameStrata("FULLSCREEN_DIALOG")
     popup:SetSize(popupWidth, findHeight + CHOICES * rowHeight + gap * 2)
-    popup:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
     popup:EnableMouse(true) -- a click on it never reaches the window under it
     kit.fill(popup, colors.thumb)
     local inside = popup:CreateTexture(nil, "BORDER")
@@ -367,7 +421,7 @@ function HistoryWindow.new(kit, callbacks, options)
       frame:SetScript("OnClick", kit.safe(function()
         local choice = line.choice
         if not choice then return end
-        dd.close()
+        pl.close()
         spec.pick(choice)
       end))
       line.frame = frame
@@ -384,9 +438,10 @@ function HistoryWindow.new(kit, callbacks, options)
     list.frame:SetPoint("TOPLEFT", gap, -(gap + findHeight))
 
     local function refresh()
-      local words = History.words(find and find:GetText() or "")
+      local typed = find and find:GetText() or ""
+      local words = History.words(typed)
       shown = {}
-      for _, choice in ipairs(spec.choices()) do
+      for _, choice in ipairs(spec.choices(typed)) do
         if choice.always or HistoryWindow.startsWords(choice.text, words) then shown[#shown + 1] = choice end
       end
       -- as tall as its choices, up to CHOICES lines (then it scrolls)
@@ -396,25 +451,39 @@ function HistoryWindow.new(kit, callbacks, options)
       list.set(#shown)
     end
 
-    function dd.close() popup:Hide() end
-    function dd.open()
+    function pl.close()
+      popup:Hide()
+      if spec.caught then catcher:Hide() end
+    end
+    function pl.open()
       for _, other in ipairs(dropdowns) do
-        if other ~= dd then other.close() end
+        if other ~= pl then other.close() end
       end
       if find then find:SetText("") end
       refresh()
+      if spec.caught then catcher:Show() end
       popup:Show()
       if find then find:SetFocus() end
     end
-    function dd.isOpen() return popup:IsShown() end
-    function dd.say(text) button:SetText(kit.fit(spec.title .. ": " .. text, spec.width - 14)) end
-    button:SetScript("OnClick", kit.safe(function()
-      if popup:IsShown() then dd.close() else dd.open() end
-    end))
+    function pl.isOpen() return popup:IsShown() end
     if find then find:SetScript("OnTextChanged", kit.safe(function() refresh() end)) end
     popup:Hide()
-    dd.button, dd.popup, dd.find, dd.list = button, popup, find, list
-    dropdowns[#dropdowns + 1] = dd
+    pl.popup, pl.find, pl.list = popup, find, list
+    dropdowns[#dropdowns + 1] = pl
+    return pl
+  end
+
+  -- A dropdown: a button that says what is picked and, under it, a popupList.
+  -- spec = { title, width, popupWidth, find, choices() -> { { text, count, value, current, always } }, pick(choice) }
+  local function dropdown(spec)
+    local dd = popupList(spec)
+    local button = kit.button(body, spec.title, { width = spec.width })
+    dd.popup:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
+    function dd.say(text) button:SetText(kit.fit(spec.title .. ": " .. text, spec.width - 14)) end
+    button:SetScript("OnClick", kit.safe(function()
+      if dd.popup:IsShown() then dd.close() else dd.open() end
+    end))
+    dd.button = button
     return dd
   end
 
@@ -458,8 +527,123 @@ function HistoryWindow.new(kit, callbacks, options)
   local count = kit.label(body, "", { width = 180, justify = "RIGHT", color = colors.muted })
   count:SetPoint("TOPRIGHT", -pad, -searchTop - 1)
 
-  -- the list on the left: "All raids", then each night (and the raids of a night of more than one) on two lines
   local function setColor(label, color) label:SetTextColor(color[1], color[2], color[3]) end
+
+  -- Change winner: the names the engine offers (and Disenchant and Guild bank), with a find box; a name typed that is not listed is
+  -- offered first, for a player the addon has never seen.
+  local pickerRow, pickerNames
+  local picker = popupList({
+    popupWidth = math.floor(240 * scale), find = true, caught = true,
+    choices = function(typed)
+      local list = {}
+      local wanted = string.match(typed or "", "^%s*(.-)%s*$")
+      local listed = false
+      for _, name in ipairs(pickerNames or {}) do
+        if string.lower(name) == string.lower(wanted) then listed = true end
+      end
+      if string.len(wanted) >= 2 and not listed then list[1] = { text = wanted, value = wanted, always = true } end
+      for _, name in ipairs(pickerNames or {}) do
+        list[#list + 1] = { text = name, value = name, current = pickerRow ~= nil and name == pickerRow.to }
+      end
+      return list
+    end,
+    pick = function(choice)
+      if pickerRow then call("edit", "winner", pickerRow, choice.value) end
+    end,
+  })
+
+  -- The menu of an award (HistoryWindow.menu), at the line right-clicked: a line each, a heading muted, the choices under it set in,
+  -- the current one marked.
+  local MENU_LINES = 10
+  local menuWidth = math.floor(200 * scale)
+  local menu = { lines = {} }
+  local menuFrame = CreateFrame("Frame", nil, window.frame)
+  menuFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+  menuFrame:EnableMouse(true)
+  kit.fill(menuFrame, colors.thumb)
+  local menuInside = menuFrame:CreateTexture(nil, "BORDER")
+  menuInside:SetPoint("TOPLEFT", 1, -1)
+  menuInside:SetPoint("BOTTOMRIGHT", -1, 1)
+  menuInside:SetColorTexture(colors.window[1], colors.window[2], colors.window[3], 1)
+  for index = 1, MENU_LINES do
+    local line = {}
+    local frame = CreateFrame("Button", nil, menuFrame)
+    frame:SetSize(menuWidth - gap * 2, rowHeight)
+    frame:SetPoint("TOPLEFT", gap, -(gap + (index - 1) * rowHeight))
+    line.selected = frame:CreateTexture(nil, "ARTWORK")
+    line.selected:SetAllPoints()
+    line.selected:SetColorTexture(colors.selected[1], colors.selected[2], colors.selected[3], 1)
+    line.text = kit.label(frame, "", { width = menuWidth - gap * 6 })
+    frame:SetScript("OnClick", kit.safe(function()
+      local entry = line.entry
+      if entry and not entry.heading then menu.pick(entry) end
+    end))
+    line.frame = frame
+    menu.lines[index] = line
+  end
+  menuFrame:Hide()
+
+  function menu.close()
+    menuFrame:Hide()
+    catcher:Hide()
+  end
+  function menu.isOpen() return menuFrame:IsShown() end
+
+  -- Open the menu of `row` at `anchor` (the line right-clicked, the `index`th on screen). Nothing for an award with no menu.
+  function menu.open(row, anchor, index)
+    closeDropdowns()
+    local inPractice = 0
+    if row.practice then
+      for _, other in ipairs(current.history.rows or {}) do
+        if other.practice and other.session == row.session then inPractice = inPractice + 1 end
+      end
+    end
+    local entries = HistoryWindow.menu(row, inPractice)
+    if not entries then return end
+    menu.row, menu.entries, menu.anchor, menu.index = row, entries, anchor, index
+    for i, line in ipairs(menu.lines) do
+      local entry = entries[i]
+      line.entry = entry
+      line.frame:SetShown(entry ~= nil)
+      if entry then
+        line.text:ClearAllPoints()
+        line.text:SetPoint("LEFT", entry.value and gap * 4 or gap, 0)
+        line.text:SetText(kit.fit(entry.text, menuWidth - gap * 6))
+        setColor(line.text, entry.heading and colors.muted or colors.text)
+        line.selected:SetShown(entry.checked == true)
+      end
+    end
+    menuFrame:SetSize(menuWidth, math.min(#entries, MENU_LINES) * rowHeight + gap * 2)
+    menuFrame:ClearAllPoints()
+    -- (under the line, or above it in the lower half of the list, so it stays on the window)
+    if index > VISIBLE / 2 then
+      menuFrame:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", whenWidth + gap, 0)
+    else
+      menuFrame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", whenWidth + gap, 0)
+    end
+    catcher:Show()
+    menuFrame:Show()
+  end
+
+  function menu.pick(entry)
+    local row, anchor, index = menu.row, menu.anchor, menu.index
+    menu.close()
+    if entry.id == "winner" then
+      pickerRow, pickerNames = row, call("names") or {}
+      picker.popup:ClearAllPoints()
+      if index > VISIBLE / 2 then
+        picker.popup:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", whenWidth + gap, 0)
+      else
+        picker.popup:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", whenWidth + gap, 0)
+      end
+      picker.open()
+      return
+    end
+    call("edit", entry.id, row, entry.value)
+  end
+  dropdowns[#dropdowns + 1] = menu
+
+  -- the list on the left: "All raids", then each night (and the raids of a night of more than one) on two lines
   local raidLines = math.floor(VISIBLE / 2)
   local raidList = pagedList(body, leftWidth, rowHeight * 2, raidLines, function(parent, index)
     local line = {}
@@ -545,6 +729,16 @@ function HistoryWindow.new(kit, callbacks, options)
       if line.row then HistoryWindow.showTooltip(GameTooltip, self_, line.row, colors) end
     end))
     frame:SetScript("OnLeave", kit.safe(function() GameTooltip:Hide() end))
+    -- a right click opens the award's menu, for the loot master
+    frame:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    frame:SetScript("OnClick", kit.safe(function(self_, button)
+      if button == "RightButton" and line.row and current.exporter then
+        if GameTooltip then GameTooltip:Hide() end
+        menu.open(line.row, self_, index)
+      else
+        closeDropdowns()
+      end
+    end))
     line.frame = frame
     return line
   end, function(line, index)
@@ -562,7 +756,7 @@ function HistoryWindow.new(kit, callbacks, options)
     setColor(line.who, text)
     setColor(line.raid, text)
     setColor(line.item, row.removed and colors.muted or colors.gold)
-    setColor(line.state, row.removed and colors.bad or (row.received and colors.good or colors.muted))
+    setColor(line.state, HistoryWindow.stateColor(row, colors))
   end)
   awardList.frame:SetPoint("TOPLEFT", rightX, -listTop)
 
@@ -602,10 +796,6 @@ function HistoryWindow.new(kit, callbacks, options)
     else
       emptyLine:SetText("")
     end
-  end
-
-  local function closeDropdowns()
-    for _, each in ipairs(dropdowns) do each.close() end
   end
 
   searchBox:SetScript("OnTextChanged", kit.safe(function() paintAll() end))
@@ -667,6 +857,8 @@ function HistoryWindow.new(kit, callbacks, options)
     status = status, raidList = raidList, awardList = awardList, emptyLine = emptyLine, exportButton = exportButton,
     raiderButton = raiderDrop.button, raiderPopup = raiderDrop.popup, raiderFind = raiderDrop.find, raiderList = raiderDrop.list,
     datesButton = datesDrop.button, datesPopup = datesDrop.popup, datesList = datesDrop.list,
+    menu = menuFrame, menuLines = menu.lines, picker = picker.popup, pickerFind = picker.find, pickerList = picker.list,
+    catcher = catcher,
   }
 
   self.update({})

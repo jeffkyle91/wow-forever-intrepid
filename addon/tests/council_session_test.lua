@@ -148,13 +148,13 @@ local function alone(options)
   return scene
 end
 
-test("outside a group a session is a practice: only the loot master is asked, nothing is sent, and its awards never reach the awards log", function()
+test("a practice outside a group: only the loot master is asked, nothing is sent, and its awards go to the practice log, never the awards log", function()
   local scene = alone({ exchange = true })
   local master, raider = scene.master, scene.raider
   queue(scene, 101, 102, 103)
   local sends = scene.world.sends
-  master.council.command("start 30")
-  is_true(said(master, "practice (you are not in a group): 3 items, 30 seconds. Only you are asked and nothing is sent; its awards stay out of the awards log and the export."))
+  master.council.command("start 30 practice")
+  is_true(said(master, "practice (you are not in a group): 3 items, 30 seconds. Only you are asked and nothing is sent; its awards are not logged."))
   eq(said(master, "started:"), false)
   eq(master.council.session().state, "running")
   eq(master.council.masterModel().practice, true)
@@ -185,16 +185,25 @@ test("outside a group a session is a practice: only the loot master is asked, no
   is_true(said(master, "1 item stays with you: marked as given."))
   is_true(said(master, "1 item is marked as given to Guild bank: you hand it over yourself."))
   eq(master.council.masterModel().pending, 0)
-  -- a take-back and a new award change nothing in the log either
+  -- a take-back and a new award change nothing in the awards log either: they are in the practice log, with no raid or phase
   master.council.award(3, "disenchant")
   master.council.unaward(3)
   eq(#master.exchange.log(), 0)
   eq(master.exchange.exportModel(true).count, 0)
   eq(master.exchange.exportModel(true).text, nil)
+  local practice = {}
+  for _, record in ipairs(master.exchange.practiceLog()) do
+    practice[#practice + 1] = { record.item, record.to, record.status or "", record.practice, record.raid, record.phase, record.delivery.state }
+  end
+  deep_eq(practice, {
+    { "Thing 101", "Jorren Ashvale", "", true, nil, nil, "received" },
+    { "Thing 102", "Guild bank", "", true, nil, nil, "received" },
+    { "Thing 103", "Disenchant", "removed", true, nil, nil, "assigned" },
+  })
   -- the end: the results say it was a practice, and the record marks it
   master.council.command("end")
   is_true(said(master, "over (you ended it): 1 raider answered."))
-  is_true(said(master, "a practice session: only you were asked, and its awards stay out of the awards log."))
+  is_true(said(master, "a practice: only you were asked, and its awards are not logged."))
   eq(said(master, "said hello"), false)
   eq(master.db.council.sessions[1].practice, true)
   eq(master.db.council.exchangeErrors, nil)
@@ -207,7 +216,7 @@ test("a practice ends by its timer, and the next session in a group is a real on
   local scene = alone({ exchange = true })
   local master, raider = scene.master, scene.raider
   queue(scene, 101)
-  master.council.command("start 10")
+  master.council.command("start 10 practice")
   master.council.award(1, "Jorren Ashvale")
   scene.world.advance(20)
   is_true(said(master, "over (time is up): 0 raiders answered."))
@@ -452,7 +461,7 @@ test("respond and offers say what to do when the words are wrong or nothing is o
   raider.council.offers()
   is_true(said(raider, "nothing is on offer."))
   raider.council.command("whatever")
-  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>."))
+  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, date or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>."))
 end)
 
 test("the windows hear about the queue, the offers, the answers and the end through their hooks", function()
@@ -1347,14 +1356,19 @@ test("a night copied within 18 hours starts without asking, and the chat and the
   eq(master.exchange.log()[2].phase, 2)
 end)
 
-test("a practice never asks, even with an old night or none, and has no filed line", function()
+test("outside a group Start asks Practice or Log it first; a practice is filed under nothing and has no filed line", function()
   local scene = alone({ exchange = true })
   local master = scene.master
   local requests = asking(master)
   queue(scene, 101)
   deep_eq({ filedLine(master) }, { nil, false })
   master.council.command("start 30")
-  eq(#requests, 0)
+  eq(#requests, 1)
+  eq(master.council.session().state, "building") -- nothing started
+  eq(requests[1].question.title, "You are not in a group")
+  deep_eq(requests[1].question.warnings, { "No night is loaded." })
+  deep_eq(ids(requests[1].question.choices), { "practice", "import", "date" })
+  requests[1].choose("practice")
   is_true(said(master, "practice (you are not in a group)"))
   deep_eq({ filedLine(master) }, { nil, false })
   eq(said(master, "Filed under"), false)
@@ -1363,8 +1377,66 @@ test("a practice never asks, even with an old night or none, and has no filed li
   master.council.command("new")
   queue(scene, 102)
   master.council.command("start 30")
-  eq(#requests, 0)
+  eq(#requests, 2)
+  deep_eq(ids(requests[2].question.choices), { "practice", "night", "import", "date" })
+  eq(requests[2].question.choices[2].before .. requests[2].question.choices[2].name .. requests[2].question.choices[2].after,
+    "Log it under Molten Core, Wed, Dec 9")
+  requests[2].choose("practice")
   eq(master.council.session().filed, nil)
+  eq(master.council.masterModel().practice, true)
+end)
+
+test("Log it outside a group: nothing is sent, only the loot master is asked, and its awards are logged and filed like a group's", function()
+  local scene = alone({ exchange = true })
+  local master, raider = scene.master, scene.raider
+  local requests = asking(master)
+  loadNight(master, 2, RAID)
+  queue(scene, 101, 102)
+  local sends = scene.world.sends
+  master.council.command("start 30")
+  eq(#requests, 1)
+  -- a night loaded and new: no warning, and no new night to import
+  deep_eq(requests[1].question.warnings, {})
+  deep_eq(ids(requests[1].question.choices), { "practice", "night", "date" })
+  requests[1].choose("night")
+  is_true(said(master, "started (you are not in a group): 2 items, 30 seconds. Only you are asked and nothing is sent; its awards are logged."))
+  is_true(said(master, "Filed under: Molten Core, Wed, Dec 9"))
+  eq(master.council.masterModel().practice, nil)
+  eq(filedLine(master), "Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours ago)")
+  master.council.respond("1 bis")
+  master.council.award(1, "Jorren Ashvale")
+  master.council.award(2, "disenchant")
+  eq(#master.exchange.practiceLog(), 0)
+  eq(#master.exchange.log(), 2)
+  eq(master.exchange.log()[1].raid, "raid-20261209")
+  eq(master.exchange.log()[1].phase, 2)
+  eq(master.exchange.log()[2].pseudo, "disenchant")
+  master.council.command("end")
+  is_true(said(master, "outside a group: only you were asked."))
+  scene.world.advance(10)
+  eq(scene.world.sends, sends)
+  eq(#raider.said, 0)
+  -- typed: the date only, with no question
+  master.council.command("new")
+  master.council.command("new")
+  queue(scene, 103)
+  master.council.command("start 30 date")
+  eq(#requests, 1)
+  master.council.award(1, "Jorren Ashvale")
+  eq(#master.exchange.log(), 3)
+  eq(master.exchange.log()[3].raid, nil)
+end)
+
+test("typed outside a group with no window: the chat says how to choose, and nothing starts", function()
+  local scene = alone({ exchange = true })
+  local master = scene.master
+  loadNight(master, 2, RAID)
+  queue(scene, 101)
+  master.council.command("start 45")
+  eq(master.council.session().state, "building")
+  is_true(said(master, "you are not in a group, so nothing has started. Type /im session start 45 practice for a practice that is not logged, /im session start 45 raid to log the awards under the night loaded, /im session start 45 date to log them under the date only."))
+  master.council.command("start 45 practice")
+  eq(master.council.masterModel().practice, true)
 end)
 
 test("typed, without a window: the chat says how to choose, and raid or date after the timer answers", function()
@@ -1428,4 +1500,119 @@ test("an answer to a question about another night: File under asks again about t
   asked[1].choose("date")
   eq(again.master.council.session().state, "running")
   deep_eq(again.master.council.session().filed, { how = "date", why = "chosen" })
+end)
+
+-------------------------------------------------------------------------------------------------------------------------------
+-- Changes from the loot history (since 0.0.36)
+-------------------------------------------------------------------------------------------------------------------------------
+
+local function tos(mine)
+  local list = {}
+  for _, record in ipairs(mine.exchange.log()) do list[#list + 1] = record.to .. (record.status == "removed" and " (removed)" or "") end
+  return list
+end
+
+test("Change winner and Take back on an item of the session in the Loot session tab go through the session, as its Award button", function()
+  local scene = pair({ exchange = true })
+  local master, raider = scene.master, scene.raider
+  loadNight(master, 2, RAID)
+  queue(scene, 101, 102)
+  master.council.command("start 30")
+  scene.world.advance(1)
+  raider.council.respond("1 bis")
+  scene.world.advance(1)
+  master.council.award(1, "Mirelle Dunmore")
+  local id = master.exchange.log()[1].id
+  -- to the loot master: the window shows it as the loot master's own row, and the group is told
+  eq(master.council.editAward(id, "winner", "Jorren Ashvale"), true)
+  eq(master.council.session().items()[1].winner, "(you)")
+  deep_eq(tos(master), { "Mirelle Dunmore (removed)", "Jorren Ashvale" })
+  is_true(said(master, "item 1 (" .. link(101, "Thing 101") .. ") is awarded to (you)."))
+  scene.world.advance(1)
+  eq(raider.council.votingModel().items[1].winner, "Jorren Ashvale")
+  -- Decided by changes the award alone
+  local now = master.exchange.log()[2].id
+  eq(master.council.editAward(now, "decision", "roll"), true)
+  eq(master.exchange.log()[2].decision, "roll")
+  -- Take back: the item is not awarded any more
+  eq(master.council.editAward(now, "takeback"), true)
+  eq(master.council.session().items()[1].winner, nil)
+  deep_eq(tos(master), { "Mirelle Dunmore (removed)", "Jorren Ashvale (removed)" })
+  -- a taken-back award changes no more; nor does one that is not there
+  eq(master.council.editAward(now, "decision", "other"), false)
+  is_true(said(master, "that award was taken back."))
+  eq(master.council.editAward("s-nothing-x1y2-1", "takeback"), false)
+  is_true(said(master, "that award is not in the log any more."))
+  -- only a practice award can be deleted
+  master.council.award(2, "Mirelle Dunmore")
+  eq(master.council.editAward(master.exchange.log()[3].id, "delete"), false)
+  is_true(said(master, "only a practice award can be deleted."))
+  eq(#master.exchange.log(), 3)
+end)
+
+test("an award of a session no longer in the Loot session tab changes in the awards log alone", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 2, RAID)
+  queue(scene, 101)
+  master.council.command("start 10")
+  master.council.award(1, "Mirelle Dunmore")
+  scene.world.advance(20)
+  master.council.command("new")
+  master.council.command("new")
+  eq(master.council.session(), nil)
+  local id = master.exchange.log()[1].id
+  local sends = scene.world.sends
+  eq(master.council.editAward(id, "winner", "Bram Tollet"), true)
+  deep_eq(tos(master), { "Mirelle Dunmore (removed)", "Bram Tollet" })
+  eq(master.exchange.log()[2].raid, "raid-20261209")
+  eq(master.council.editAward(master.exchange.log()[2].id, "winner", "guild bank"), true)
+  eq(master.exchange.log()[3].pseudo, "guild-bank")
+  eq(master.council.editAward(master.exchange.log()[3].id, "takeback"), true)
+  deep_eq(tos(master), { "Mirelle Dunmore (removed)", "Bram Tollet (removed)", "Guild bank (removed)" })
+  eq(scene.world.sends, sends) -- (nothing goes to the group)
+  eq(master.db.council.exchangeErrors, nil)
+end)
+
+test("Log this practice: the practice in the Loot session tab is logged from then on, filed where the loot master chose", function()
+  local scene = alone({ exchange = true })
+  local master = scene.master
+  loadNight(master, 2, RAID)
+  queue(scene, 101, 102)
+  master.council.command("start 30 practice")
+  master.council.award(1, "Jorren Ashvale")
+  local practiceId = master.exchange.practiceLog()[1].session
+  eq(master.council.logPractice(practiceId, "night"), 1)
+  is_true(said(master, "1 practice award logged. Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours ago)."))
+  eq(master.council.masterModel().practice, nil)
+  eq(filedLine(master), "Filed under: Molten Core, Wed, Dec 9 (night copied 2 hours ago)")
+  local saved = master.db.live.players["jorren ashvale"].master
+  deep_eq({ saved.practice, saved.solo, saved.filed.raid }, { nil, true, "raid-20261209" })
+  master.council.award(2, "guild bank")
+  deep_eq(tos(master), { "Jorren Ashvale", "Guild bank" })
+  eq(master.exchange.log()[2].raid, "raid-20261209")
+  eq(#master.exchange.practiceLog(), 0)
+  -- a choice that is neither: nothing
+  eq(master.council.logPractice(practiceId, "practice"), 0)
+end)
+
+test("Delete from the loot history: one practice award, then a whole practice; its items in the Loot session tab are taken back first", function()
+  local scene = alone({ exchange = true })
+  local master = scene.master
+  queue(scene, 101, 102, 103)
+  master.council.command("start 30 practice")
+  master.council.award(1, "Jorren Ashvale")
+  master.council.award(2, "guild bank")
+  master.council.award(3, "disenchant")
+  local log = master.exchange.practiceLog()
+  local practiceId, first = log[1].session, log[1].id
+  eq(master.council.editAward(first, "delete"), true)
+  eq(master.council.session().items()[1].winner, nil)
+  eq(#master.exchange.practiceLog(), 2)
+  eq(master.council.deletePractice(practiceId), 2)
+  is_true(said(master, "2 practice awards deleted."))
+  eq(master.council.session().items()[2].winner, nil)
+  eq(master.council.session().items()[3].winner, nil)
+  eq(#master.exchange.practiceLog(), 0)
+  eq(#master.exchange.log(), 0)
 end)

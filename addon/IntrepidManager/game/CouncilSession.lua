@@ -137,7 +137,8 @@ function CouncilSession.new(context)
   local answersPrinted = 0
   local bagRows = {}
   local lastSid -- the session whose offers came last
-  local practiceIds = {} -- the practice sessions of this load (started outside a group): id -> true
+  local practiceIds = {} -- the practice sessions of this load (their awards go to the practice log, never the awards log): id -> true
+  local soloIds = {} -- the sessions of this load started outside a group (a practice, or logged): nothing is sent; id -> true
   local rosters = {} -- who each session asked: id -> { { who, class }, ... } (the group at the start; kept with the saved session)
   -- The votes of each session this client knows: id -> { votes (a core/Votes board), master (who sent the council), voting (true: the
   -- loot master sent a council, so answers and votes go to the group chat), answers (n -> key -> { who, code, label, note, at, key }:
@@ -177,9 +178,9 @@ function CouncilSession.new(context)
   end
 
   -- Tell the exchange (the awards for the Raid Desk) of something about session `key`; a failure there never reaches the loot master's
-  -- session. Nothing of a practice session is told: its awards never reach the awards log or the export.
+  -- session. A practice session's awards go to the exchange's practice log (beginSession was told), never the awards log or the export.
   local function exchange(method, key, ...)
-    if not context.exchange or practiceIds[key] then return end
+    if not context.exchange then return end
     local ok, problem = pcall(context.exchange[method], key, ...)
     if not ok then
       local saved = store()
@@ -567,7 +568,7 @@ function CouncilSession.new(context)
     -- A raider of a build before the council's answers whispers to us alone: the council cannot see the answer or vote for them.
     local board = boards[head.sid]
     local warnKey = head.sid .. "/" .. tostring(key)
-    if board and board.voting and not practiceIds[head.sid] and not oldBuildWarned[warnKey]
+    if board and board.voting and not soloIds[head.sid] and not oldBuildWarned[warnKey]
       and ns.Version.relation(COUNCIL_BUILD, head.version) == "older" then
       oldBuildWarned[warnKey] = true
       say(sender .. " has Intrepid Manager " .. tostring(head.version) .. ": their answers reach only you, so the council cannot see them or vote for them. Please ask them to update.")
@@ -753,6 +754,13 @@ function CouncilSession.new(context)
       end
     end
     return members
+  end
+
+  -- The full names of the group now (the player too): Change winner in the loot history offers them.
+  function self.groupNames()
+    local names = {}
+    for _, member in ipairs(groupMembers()) do names[#names + 1] = member.name end
+    return names
   end
 
   ---------------------------------------------------------------------------------------------------------------
@@ -990,7 +998,7 @@ function CouncilSession.new(context)
 
   -- game/Exchange's ids, numbering and current awards of session `key` (plain data), or nil.
   local function exchangeState(key)
-    if not context.exchange or practiceIds[key] or not context.exchange.sessionState then return nil end
+    if not context.exchange or not context.exchange.sessionState then return nil end
     local ok, state = pcall(context.exchange.sessionState, key)
     if ok and type(state) == "table" then return state end
   end
@@ -1003,7 +1011,8 @@ function CouncilSession.new(context)
     local left = current.remaining() or 0
     local saved = {
       id = current.id, state = current.state, timer = current.timer, startedAt = now - (current.timer - left), endsAt = now + left,
-      savedAt = now, practice = practiceIds[current.id] or nil, filed = current.filed, items = current.store(),
+      savedAt = now, practice = practiceIds[current.id] or nil, solo = soloIds[current.id] or nil, filed = current.filed,
+      items = current.store(),
       council = board and board.votes.council() or {}, votes = board and board.votes.list() or {}, roster = rosters[current.id] or {},
       hellos = acks, exchange = exchangeState(current.id),
     }
@@ -1231,7 +1240,8 @@ function CouncilSession.new(context)
         end
       end
     end
-    if practiceIds[session.id] then return say("a practice session: only you were asked, and its awards stay out of the awards log.") end
+    if practiceIds[session.id] then return say("a practice: only you were asked, and its awards are not logged.") end
+    if soloIds[session.id] then return say("outside a group: only you were asked.") end
     local acksCount = 0
     for _ in pairs(acks) do acksCount = acksCount + 1 end
     say(acksCount .. plural(acksCount, " raider", " raiders") .. " said hello" .. (GetNumGroupMembers and (" of " .. GetNumGroupMembers() .. " in the group") or "") .. ".")
@@ -1252,14 +1262,14 @@ function CouncilSession.new(context)
   local function finishSession(how)
     if not session or session.state ~= "running" then return false end
     session.close()
-    if not practiceIds[session.id] then lastOver = session.id end
+    if not soloIds[session.id] then lastOver = session.id end
     -- (a session whose time ran out while the loot master was away changed then, not when it came back)
     local endsAt = how == "time is up" and masterLive and masterLive.id == session.id and masterLive.endsAt or nil
     touched(nil, type(endsAt) == "number" and endsAt + Council.GRACE + 1 or nil)
     offers.endSession(session.id)
     if #offers.open() == 0 then fire("onOffersClosed") end
     local chat = groupChat()
-    if chat and not practiceIds[session.id] then ensureOutbox().push(Wire.finish(session.id), chat) end
+    if chat and not soloIds[session.id] then ensureOutbox().push(Wire.finish(session.id), chat) end
     recordSession(how)
     trace("end", nil, session.responders())
     say("over (" .. how .. "): " .. session.responders() .. plural(session.responders(), " raider", " raiders") .. " answered.")
@@ -1324,14 +1334,15 @@ function CouncilSession.new(context)
   -- award or none (none takes back an award their /reload brought back that was taken back while they were away).
   local function pushAwards(current, chat, target)
     local board = boards[current.id]
-    if not board or not board.voting or practiceIds[current.id] then return end
+    if not board or not board.voting or soloIds[current.id] then return end
     for _, entry in ipairs(current.items()) do
       if entry.winner or target then ensureOutbox().push(Wire.award(current.id, entry.n, realName(entry.winner)), chat, target) end
     end
   end
 
-  -- The words of /im session start that answer the question of what the awards are filed under: "raid" (the night loaded) or "date".
-  local CHOICE_WORDS = { raid = "night", night = "night", date = "date" }
+  -- The words of /im session start that answer the question of what the awards are filed under: "raid" (the night loaded) or "date",
+  -- and outside a group "practice" (not logged).
+  local CHOICE_WORDS = { raid = "night", night = "night", date = "date", practice = "practice" }
   local function choiceOf(argument)
     for word in string.gmatch(string.lower(argument or ""), "%a+") do
       if CHOICE_WORDS[word] then return CHOICE_WORDS[word] end
@@ -1352,16 +1363,22 @@ function CouncilSession.new(context)
   -- Ask what the session's awards are filed under: the dialog (hooks.onFilingChoice), or the chat when no window can ask. Nothing
   -- starts and nothing is sent until the answer, which starts the session again from the top (the queue, the group or the night may
   -- have changed meanwhile: a night other than the one asked about is asked about again).
-  local function askFiling(argument, filing)
-    local okQuestion, question = pcall(context.exchange.filingQuestion)
+  -- Outside a group (`solo`) it asks first whether the session is a practice or is logged (and where).
+  local function askFiling(argument, filing, solo)
+    local okQuestion, question = pcall(solo and context.exchange.soloQuestion or context.exchange.filingQuestion)
     local request = {
       filing = filing, question = okQuestion and question or nil,
       choose = function(choice) self.start(argument, choice, filing.night or false) end,
     }
-    trace("ask", nil, filing.loaded and "old" or "none")
+    trace("ask", nil, solo and "solo" or (filing.loaded and "old" or "none"))
     if request.question and self.hooks.onFilingChoice and pcall(self.hooks.onFilingChoice, request) then return end
     local seconds = string.match(argument or "", "%d+")
     local typed = "/im session start" .. (seconds and (" " .. seconds) or "")
+    if solo then
+      return say("you are not in a group, so nothing has started. Type " .. typed .. " practice for a practice that is not logged, "
+        .. ((filing.raid or (filing.loaded and not filing.ask)) and (typed .. " raid to log the awards under the night loaded, ") or "")
+        .. typed .. " date to log them under the date only.")
+    end
     local why = filing.loaded and ("the night loaded was copied from the Raid Desk " .. ns.Night.ago(filing.age or 0)) or "no night is loaded"
     say(why .. ", so nothing has started. Type " .. (filing.raid and (typed .. " raid to file the awards under its raid, ") or "")
       .. typed .. " date to file them under the date only (no raid), or import a new night first (/im import).")
@@ -1374,11 +1391,12 @@ function CouncilSession.new(context)
     if not session or session.count() == 0 or session.state ~= "building" then
       return say("queue items first: /im session add [item] or /im session bags.")
     end
-    -- Outside a group nobody else could be asked: the session is a practice, for the loot master alone (the windows, the answers, the
-    -- awards and the countdown), and nothing is sent.
+    -- Outside a group nobody else could be asked: the session is the loot master's alone (the windows, the answers, the awards and the
+    -- countdown) and nothing is sent. It is a practice (its awards are not logged) or logged, as the loot master chose (the loot owner's
+    -- decision of 2026-11-16); without an exchange there is nothing to log it in, so it is a practice.
     local chat = groupChat()
-    local practice = chat == nil
-    if not practice then
+    local solo = chat == nil
+    if not solo then
       -- Ordinary combat is no obstacle (messages go out in it, and the windows are not secure frames); during a boss fight the game
       -- blocks addon messages, so nobody would get the offer while the timer ran.
       if IsEncounterInProgress() then
@@ -1391,19 +1409,21 @@ function CouncilSession.new(context)
     if seconds and (seconds < Council.MIN_TIMER or seconds > Council.MAX_TIMER) then
       return say("The timer is " .. Council.MIN_TIMER .. " to " .. Council.MAX_TIMER .. " seconds.")
     end
-    -- What the awards are filed under: asked first in a real session with no night loaded or an old one (never in a practice, whose
-    -- awards are not filed at all).
+    -- What the awards are filed under: asked first in a session in a group with no night loaded or an old one, and in every session
+    -- outside a group (practice, or logged and where). A practice's awards are not filed at all.
+    choice = choice or choiceOf(argument)
+    if choice == "practice" and not solo then choice = nil end
+    local filing = filingNow()
+    local practice = solo and (choice == "practice" or not filing)
     local filed
-    local filing = not practice and filingNow() or nil
-    if filing then
-      choice = choice or choiceOf(argument)
+    if filing and not practice then
       -- "night" answered a question about another night than the one loaded now (a new one was imported meanwhile): ask again
       if choice == "night" and asked ~= nil and asked ~= (filing.night or false) then choice = nil end
       if choice == "night" and filing.ask and not filing.raid then
         say(filing.loaded and "the night loaded names no raid." or "no night is loaded.")
         choice = nil
       end
-      if filing.ask and not choice then return askFiling(argument, filing) end
+      if (filing.ask or solo) and not choice then return askFiling(argument, filing, solo) end
       local okFiled, made = pcall(context.exchange.fileUnder, choice or "night")
       if okFiled and type(made) == "table" then filed = made end
     end
@@ -1412,9 +1432,10 @@ function CouncilSession.new(context)
     local current = session
     current.filed = filed
     if practice then practiceIds[current.id] = true end
-    -- who is asked: the group as it is now (the loot master as SELF), or the loot master alone in a practice
+    if solo then soloIds[current.id] = true end
+    -- who is asked: the group as it is now (the loot master as SELF), or the loot master alone outside a group
     local roster = {}
-    if practice then
+    if solo then
       roster[1] = { who = SELF, class = classToken() }
     else
       for _, member in ipairs(groupMembers()) do roster[#roster + 1] = { who = member.me and SELF or member.name, class = member.class } end
@@ -1425,14 +1446,14 @@ function CouncilSession.new(context)
     -- clients know to copy their answers to the group chat, where everyone sees the candidates.
     local board = boardOf(current.id, true)
     board.voting, board.master, board.opened = true, myName(), true
-    if practice then
+    if solo then
       board.votes.setCouncil({ myName() })
     else
       local names, rank, alone = guildCouncil()
       board.votes.setCouncil(names)
       say(councilLine(names, rank, alone))
     end
-    exchange("beginSession", current.id)
+    exchange("beginSession", current.id, practice)
     -- the chat keeps what the session is filed under
     if filed and ns.Game.Exchange then
       local okParts, parts = pcall(context.exchange.filedParts, filed)
@@ -1445,10 +1466,13 @@ function CouncilSession.new(context)
       offer.mine = true
       lastSid = current.id
     end
-    trace(practice and "practice" or "start", current.count(), current.timer)
+    trace(practice and "practice" or (solo and "solo" or "start"), current.count(), current.timer)
     if practice then
       say("practice (you are not in a group): " .. current.count() .. plural(current.count(), " item", " items") .. ", " .. current.timer
-        .. " seconds. Only you are asked and nothing is sent; its awards stay out of the awards log and the export. Answer in the window or with /im respond.")
+        .. " seconds. Only you are asked and nothing is sent; its awards are not logged. Answer in the window or with /im respond.")
+    elseif solo then
+      say("started (you are not in a group): " .. current.count() .. plural(current.count(), " item", " items") .. ", " .. current.timer
+        .. " seconds. Only you are asked and nothing is sent; its awards are logged. Answer in the window or with /im respond.")
     else
       pushOffers(current, chat)
       say("started: " .. current.count() .. plural(current.count(), " item", " items") .. ", " .. current.timer .. " seconds. Raiders with the addon are asked; answer yourself with /im respond.")
@@ -1463,7 +1487,7 @@ function CouncilSession.new(context)
       if session == current then finishSession("time is up") end
     end)
     C_Timer.After(5, function()
-      if session ~= current or practice then return end
+      if session ~= current or solo then return end
       local count = 0
       for _ in pairs(acks) do count = count + 1 end
       say(count .. plural(count, " raider", " raiders") .. " answered the hello" .. (GetNumGroupMembers and (" of " .. GetNumGroupMembers() .. " in the group") or "") .. ".")
@@ -1516,7 +1540,7 @@ function CouncilSession.new(context)
   local function tellAward(n, winner)
     local board = session and boards[session.id]
     local chat = groupChat()
-    if not board or not board.voting or practiceIds[session.id] or not chat then return end
+    if not board or not board.voting or soloIds[session.id] or not chat then return end
     ensureOutbox().push(Wire.award(session.id, n, winner), chat)
   end
 
@@ -1531,15 +1555,7 @@ function CouncilSession.new(context)
 
   -- Award item n to `who`: the window's Award button passes the name of an answer, the chat command a typed name. Only what is awarded
   -- to a player is ever put into a trade with them.
-  function self.award(n, who)
-    if not session then return say("there is no session to award from.") end
-    local entry = session.item(n)
-    if not entry then return say("there is no item " .. tostring(n) .. ".") end
-    if lockedLine(entry) then return say(lockedLine(entry)) end
-    local name = winnerName(n, who)
-    if not name then
-      return say(tostring(who) .. " is not in your group and has not answered: there is nobody to award item " .. n .. " to.")
-    end
+  local function awardTo(n, entry, name)
     if entry.winner and tradeEngine and tradeEngine.holds(entry.item) then
       return say("item " .. n .. " is in the trade with " .. entry.winner .. ": finish or close the trade before changing who gets it.")
     end
@@ -1557,6 +1573,18 @@ function CouncilSession.new(context)
         or (pseudo and ". Press Trade next to it once you have handed the item over."
           or (". Press Trade next to their name, or type /im trade " .. name .. "."))))
     fire("onAwarded", n, name)
+  end
+
+  function self.award(n, who)
+    if not session then return say("there is no session to award from.") end
+    local entry = session.item(n)
+    if not entry then return say("there is no item " .. tostring(n) .. ".") end
+    if lockedLine(entry) then return say(lockedLine(entry)) end
+    local name = winnerName(n, who)
+    if not name then
+      return say(tostring(who) .. " is not in your group and has not answered: there is nobody to award item " .. n .. " to.")
+    end
+    return awardTo(n, entry, name)
   end
 
   -- Take the award of item n back (until it is given).
@@ -1578,6 +1606,151 @@ function CouncilSession.new(context)
     tellAward(n, nil)
     say("item " .. n .. " is not awarded to " .. was .. " any more.")
     fire("onAwarded", n, nil)
+  end
+
+  ---------------------------------------------------------------------------------------------------------------
+  -- Changes from the loot history (the loot owner's decision of 2026-11-16; game/Exchange says what each one writes)
+  ---------------------------------------------------------------------------------------------------------------
+
+  -- The name an award goes to when the loot history picked it (anyone, not only the group): "Disenchant", "Guild bank", SELF for
+  -- the loot master, else the name as picked.
+  local function pickedName(typed)
+    if type(typed) ~= "string" or not string.match(typed, "[^ ]") then return nil end
+    if PSEUDO_LABEL[ns.Names.key(typed)] then return PSEUDO_LABEL[ns.Names.key(typed)] end
+    if isMe(typed) then return SELF end
+    return typed
+  end
+
+  local function exchangeFailed(problem)
+    local saved = store()
+    saved.exchangeErrors = (saved.exchangeErrors or 0) + 1
+    saved.lastExchangeError = string.sub(tostring(problem), 1, 120)
+  end
+
+  -- The item of the session in the Loot session tab whose award `id` is now, and its number, or nil.
+  local function liveItem(id)
+    local okSlot, key, n = pcall(context.exchange.slotOf, id)
+    if okSlot and session and key == session.id and n then return session.item(n), n end
+  end
+
+  -- A change to one of the loot master's awards from the loot history: action "winner" (value: the new winner's full name, or
+  -- "Disenchant" or "Guild bank"), "decision" (value: "council", "roll" or "other"), "takeback", or "delete" (a practice award). The
+  -- award an item of the session in the Loot session tab has now changes through that session, as its Award button would (the
+  -- window, the group and the raiders' histories follow); any other in the exchange alone. Returns true when something changed.
+  function self.editAward(id, action, value)
+    local ex = context.exchange
+    if not ex then return false end
+    local okFind, record, which = pcall(ex.find, id)
+    if not okFind or not record then
+      say("that award is not in the log any more.")
+      return false
+    end
+    if action ~= "delete" and record.status == "removed" then
+      say("that award was taken back.")
+      return false
+    end
+    local entry, n = liveItem(id)
+    local ok, done, why
+    if action == "winner" then
+      local name = pickedName(value)
+      if not name then return false end
+      if entry then
+        if lockedLine(entry) then
+          say(lockedLine(entry))
+          return false
+        end
+        awardTo(n, entry, name)
+        return entry.winner == name
+      end
+      ok, done, why = pcall(ex.reassign, id, realName(name))
+    elseif action == "decision" then
+      ok, done, why = pcall(ex.decide, id, value)
+    elseif action == "takeback" then
+      if entry then
+        self.unaward(n)
+        return entry.winner == nil
+      end
+      ok, done, why = pcall(ex.takeBack, id)
+    elseif action == "delete" then
+      if which ~= "practice" then
+        say("only a practice award can be deleted.")
+        return false
+      end
+      if entry and entry.winner then
+        self.unaward(n)
+        if entry.winner then return false end
+      end
+      ok, done = pcall(ex.deletePractice, { id })
+      done = ok and done == 1
+    else
+      return false
+    end
+    if not ok then
+      exchangeFailed(done)
+      return false
+    end
+    if not done then
+      if why then say(why .. ".") end
+      return false
+    end
+    touched("exchange")
+    fire("onAwarded")
+    return true
+  end
+
+  -- Every award of practice `sessionId` deleted (the loot history's Delete practice). Its items in the Loot session tab, when it is
+  -- the session there, are taken back first. Returns how many were deleted.
+  function self.deletePractice(sessionId)
+    local ex = context.exchange
+    if not ex then return 0 end
+    local okLog, entries = pcall(ex.practiceLog)
+    if not okLog or type(entries) ~= "table" then return 0 end
+    local ids = {}
+    for _, record in ipairs(entries) do
+      if record.session == sessionId then
+        local entry, n = liveItem(record.id)
+        if entry and entry.winner then self.unaward(n) end
+        if not (entry and entry.winner) then ids[#ids + 1] = record.id end
+      end
+    end
+    local ok, count = pcall(ex.deletePractice, ids)
+    if not ok then
+      exchangeFailed(count)
+      return 0
+    end
+    touched("exchange")
+    say(count .. plural(count, " practice award", " practice awards") .. " deleted.")
+    fire("onAwarded")
+    return count
+  end
+
+  -- The standing awards of practice `sessionId` logged after all (the loot history's Log it), filed under `choice` ("night": the
+  -- night loaded now, "date": the date only). When it is the session in the Loot session tab, its next awards are logged too.
+  -- Returns how many were logged.
+  function self.logPractice(sessionId, choice)
+    local ex = context.exchange
+    if not ex or (choice ~= "night" and choice ~= "date") then return 0 end
+    local okFiled, filed = pcall(ex.fileUnder, choice)
+    if not okFiled or type(filed) ~= "table" then return 0 end
+    local ok, count = pcall(ex.logPractice, sessionId, filed)
+    if not ok then
+      exchangeFailed(count)
+      return 0
+    end
+    if session and practiceIds[session.id] then
+      local state = exchangeState(session.id)
+      if state and state.id == sessionId then
+        practiceIds[session.id] = nil
+        session.filed = filed
+        if masterLive and masterLive.id == session.id then masterLive.practice, masterLive.filed = nil, filed end
+      end
+    end
+    touched("exchange")
+    local okParts, parts = pcall(ex.filedParts, filed)
+    local line = okParts and parts and ns.Game.Exchange and (" " .. ns.Game.Exchange.partsText(parts) .. ".") or "."
+    say(count .. plural(count, " practice award", " practice awards") .. " logged." .. (line ~= "." and line or ""))
+    fire("onAwarded")
+    return count
   end
 
   -- Say who has won what.
@@ -1730,7 +1903,7 @@ function CouncilSession.new(context)
       end
       touched()
       -- the raiders' voting windows list the loot master's own answer too
-      if board and board.voting and chat and not practiceIds[offer.sid] then
+      if board and board.voting and chat and not soloIds[offer.sid] then
         ensureOutbox().push(Wire.response(offer.sid, n, code, cleaned), chat)
       end
       fire("onVotes", offer.sid, n)
@@ -1827,11 +2000,11 @@ function CouncilSession.new(context)
     return keys
   end
 
-  -- The council members in the group now and online (in a practice, the loot master): the M of "N out of M have voted".
+  -- The council members in the group now and online (outside a group, the loot master): the M of "N out of M have voted".
   local function councilPresent(sid)
     local board = boards[sid]
     if not board then return {} end
-    if practiceIds[sid] then return board.votes.council() end
+    if soloIds[sid] then return board.votes.council() end
     local present = {}
     for _, member in ipairs(groupMembers()) do
       local name = member.me and myName() or member.name
@@ -1911,7 +2084,7 @@ function CouncilSession.new(context)
     end
     board.votes.vote(n, me, chosen)
     local chat = groupChat()
-    if chat and not practiceIds[sid] then
+    if chat and not soloIds[sid] then
       -- the loot master counts the whisper (on time: whispers have no allowance); the copy on the group chat is for the voting windows
       local own = session ~= nil and session.id == sid
       if not own and board.master then ensureOutbox().push(Wire.vote(sid, n, chosen), "WHISPER", board.master) end
@@ -2044,10 +2217,10 @@ function CouncilSession.new(context)
   end
 
   -- Our latest session when its offers are over (it ended, or its time ran out): the one whose end a raider who comes back is told.
-  -- Nil while its offers are open, for a practice, and once a new session started.
+  -- Nil while its offers are open, for a session started outside a group, and once a new session started.
   local function overSid()
     if session and session.state == "running" then
-      if practiceIds[session.id] or (session.remaining() or 0) >= 1 then return nil end
+      if soloIds[session.id] or (session.remaining() or 0) >= 1 then return nil end
       return session.id
     end
     return lastOver
@@ -2071,7 +2244,7 @@ function CouncilSession.new(context)
       trace("late-end", nil, nil)
       return
     end
-    if not (session and session.state == "running") or practiceIds[session.id] or resendWanted then return end
+    if not (session and session.state == "running") or soloIds[session.id] or resendWanted then return end
     local left = session.remaining()
     if not left or left < 1 or not unitFor(sender) then return end
     if sentTo[key] and now - sentTo[key] < RESEND_GAP then return end
@@ -2161,12 +2334,13 @@ function CouncilSession.new(context)
   local function readMaster(saved, now)
     if type(saved) ~= "table" then return nil, "unreadable" end
     if not isNumber(saved.savedAt) then return nil, "unreadable" end
-    if now - saved.savedAt > KEEP_LIVE then return nil, "old", saved.practice == true end
+    if now - saved.savedAt > KEEP_LIVE then return nil, "old" end
     if not isSid(saved.id) or (saved.state ~= "running" and saved.state ~= "closed") then return nil, "unreadable" end
     local timer = saved.timer
     if not (isNumber(timer) and timer >= Council.MIN_TIMER and timer <= Council.MAX_TIMER) then return nil, "unreadable" end
     if not isNumber(saved.startedAt) or not isNumber(saved.endsAt) then return nil, "unreadable" end
     if saved.practice ~= nil and saved.practice ~= true then return nil, "unreadable" end
+    if saved.solo ~= nil and saved.solo ~= true then return nil, "unreadable" end
     local filed = cleanFiled(saved.filed)
     local items = Council.cleanItems(saved.items)
     local council = cleanNames(saved.council)
@@ -2192,7 +2366,8 @@ function CouncilSession.new(context)
     if saved.exchange ~= nil and type(saved.exchange) ~= "table" then return nil, "unreadable" end
     return {
       id = saved.id, state = saved.state, timer = timer, startedAt = saved.startedAt, endsAt = saved.endsAt,
-      practice = saved.practice, filed = filed.value, items = items, council = council, votes = votes, roster = roster, hellos = hellos,
+      practice = saved.practice, solo = saved.solo or saved.practice, filed = filed.value, items = items, council = council, votes = votes,
+      roster = roster, hellos = hellos,
       exchange = saved.exchange, savedAt = saved.savedAt,
     }
   end
@@ -2210,6 +2385,7 @@ function CouncilSession.new(context)
     session = current
     answersPrinted, resetWarnedAt = 0, nil
     practiceIds[current.id] = parts.practice
+    soloIds[current.id] = parts.solo
     rosters[current.id] = parts.roster
     acks = parts.hellos
     local board = boardOf(current.id, true)
@@ -2217,7 +2393,7 @@ function CouncilSession.new(context)
     board.votes.setCouncil(parts.council)
     for _, vote in ipairs(parts.votes) do board.votes.vote(vote.n, vote.voter, vote.target) end
     lockedAwards = {}
-    if context.exchange and not parts.practice then
+    if context.exchange then
       if parts.exchange and context.exchange.restoreSession then
         local ok, done, why = pcall(context.exchange.restoreSession, current.id, parts.exchange)
         if not (ok and done) then
@@ -2234,8 +2410,14 @@ function CouncilSession.new(context)
         local ok, result = pcall(context.exchange.rebuildSession, current.id, parts.startedAt - 2)
         if ok and type(result) == "table" then found = result end
       end
+      -- (a practice's awards are not for the Raid Desk, and one saved before 0.0.36 has none in the practice log: never locked)
       for _, entry in ipairs(current.items()) do
-        if entry.winner and not (found and found[entry.n]) then lockedAwards[current.id .. "/" .. entry.n] = true end
+        if entry.winner and not parts.practice and not (found and found[entry.n]) then lockedAwards[current.id .. "/" .. entry.n] = true end
+      end
+      -- A practice the exchange knows nothing of (saved before 0.0.36): its next awards go to the practice log, never the awards log.
+      if parts.practice then
+        local okState, state = pcall(context.exchange.sessionState, current.id)
+        if not (okState and state) then exchange("beginSession", current.id, true) end
       end
     end
     local left = current.remaining()
@@ -2254,12 +2436,12 @@ function CouncilSession.new(context)
       C_Timer.After(math.max(0, left) + Council.GRACE + 0.5, function()
         if session == current then finishSession("time is up") end
       end)
-      if not parts.practice and left >= 1 then
+      if not parts.solo and left >= 1 then
         resendWanted = current.id
         if IsInGroup() then resendSoon() end
       end
     end
-    if current.state == "closed" and not parts.practice then lastOver = current.id end
+    if current.state == "closed" and not parts.solo then lastOver = current.id end
     keepMaster(current)
     -- (a restore is no change: the start, the end and the time of the last change stay the session's own, so the 12 hours go on)
     masterLive.startedAt, masterLive.endsAt = parts.startedAt, parts.endsAt
@@ -2388,10 +2570,10 @@ function CouncilSession.new(context)
   -- The loot master's part: the session back (or the line that says why not).
   local function restoreMaster(saved, now)
     if session then return end -- (never over a session of this load)
-    local parts, why, practice = readMaster(saved, now)
+    local parts, why = readMaster(saved, now)
     if not parts then
       if why == "old" then
-        say("a loot session older than 12 hours was dropped" .. (practice and " (a practice: nothing was filed)." or " (its awards stay in the History)."))
+        say("a loot session older than 12 hours was dropped (its awards stay in the History).")
       else
         say("your saved loot session could not be read and was dropped (its awards stay in the History).")
       end
@@ -2488,7 +2670,7 @@ function CouncilSession.new(context)
     else
       text = "no session"
     end
-    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid or date] (outside a group: a practice just for you), results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
+    say(text .. ". Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, date or practice], results [n], end, new, decided [council, roll or other]. Then /im award <n> <name> and /im trade <name>. Raiders: /im offers, /im respond <n> <bis, up, os or pass> [note].")
   end
 
   -- What follows /im session.

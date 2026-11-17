@@ -105,6 +105,16 @@ return function(story)
   choiceNs.UI.Confirm.newChoice(choiceKit).ask(question, function() end)
   story.snap("Start with a night copied 3 days ago: the line says what the awards would be filed under, and Start asks first")
 
+  -- Start outside a group: Practice (not logged) or Log it, in the same small dialog
+  _, _, choiceNs, choiceKit = open(nil, function(model, _, rows)
+    for n in pairs(rows) do rows[n] = nil end
+    model.state, model.remaining, model.answers, model.expected, model.councilSize, model.group = "building", nil, nil, nil, nil, 0
+    model.filed, model.filedWarn = nil, false -- (outside a group there is no line before the start: the question decides)
+    for _, item in ipairs(model.items) do item.counts, item.winner, item.voted, item.asked = { b = 0, u = 0, o = 0, p = 0, total = 0 }, nil, nil, nil end
+  end)
+  choiceNs.UI.Confirm.newChoice(choiceKit).ask(choiceNs.UI.Sample.soloQuestion(), function() end)
+  story.snap("Start outside a group asks first: Practice, or Log it under tonight's raid or the date")
+
   open({ density = "roomy" })
   story.snap("The same window roomy")
 

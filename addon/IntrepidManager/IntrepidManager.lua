@@ -127,15 +127,16 @@ local function audience()
   return { lootMaster = true }
 end
 
--- The view-model of the loot history window (ui/HistoryWindow): every award of the log and every award seen, in local time. Export
--- is the loot master's.
+-- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen and every practice award,
+-- in local time. Export and the awards' menu are the loot master's.
 local function historyModel(search)
   local now = date("*t")
   local seenLog = {}
   local ok, list = pcall(function() return getSeen().log() end)
   if ok and type(list) == "table" then seenLog = list end
   return {
-    history = ns.History.build(ns.History.merge(getExchange().log(), seenLog), function(at) return date("*t", at) end),
+    history = ns.History.build(ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog()),
+      function(at) return date("*t", at) end),
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
     exporter = audience().lootMaster,
   }
@@ -221,6 +222,65 @@ local function getCouncil()
     })
   end
   return council
+end
+
+-- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
+-- every winner of the history, A to Z, then Disenchant and Guild bank.
+local function historyNames()
+  local list, known = {}, {}
+  local function add(name)
+    if type(name) ~= "string" or not string.match(name, "[^ ]") then return end
+    local key = ns.Names.key(name)
+    if not key or known[key] then return end
+    known[key], list[#list + 1] = true, name
+  end
+  local okNight, night = pcall(function() return getExchange().night() end)
+  for _, player in ipairs(okNight and type(night) == "table" and night.roster or {}) do
+    if type(player.name) == "string" and type(player.surname) == "string" and string.match(player.surname, "[^ ]") then
+      add(player.name .. " " .. player.surname)
+    end
+  end
+  local okGroup, group = pcall(function() return getCouncil().groupNames() end)
+  for _, name in ipairs(okGroup and type(group) == "table" and group or {}) do add(name) end
+  for _, winner in ipairs(ns.History.winners(historyModel().history)) do
+    if not ns.Game.Exchange.pseudoOf(winner.name) then add(winner.name) end
+  end
+  table.sort(list, function(a, b) return string.lower(a) < string.lower(b) end)
+  add("Disenchant")
+  add("Guild bank")
+  return list
+end
+
+-- A choice from an award's menu in the loot history (ui/HistoryWindow's edit): Change winner and Decided by at once, Take back and
+-- Delete after a yes, Log this practice after asking where (the night loaded, the date only, or a new night first).
+local function historyEdit(windows, action, row, value)
+  local session = getCouncil()
+  local what = tostring(row.item) .. " - " .. tostring(row.to)
+  if action == "winner" or action == "decision" then
+    session.editAward(row.id, action, value)
+  elseif action == "takeback" then
+    windows.choice.ask({ title = "Take back this award?", lines = { what }, choices = { { id = "yes", label = "Take back" } } },
+      function() session.editAward(row.id, "takeback") end)
+  elseif action == "delete" then
+    windows.choice.ask({ title = "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
+      function() session.editAward(row.id, "delete") end)
+  elseif action == "deleteAll" then
+    local count = 0
+    for _, other in ipairs(historyModel().history.rows) do
+      if other.practice and other.session == row.session then count = count + 1 end
+    end
+    local awards = count == 1 and "1 award" or (string.format("%.0f", count) .. " awards")
+    windows.choice.ask({ title = "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
+      function() session.deletePractice(row.session) end)
+  elseif action == "log" then
+    windows.choice.ask(getExchange().logQuestion(), function(id)
+      if id == "import" then
+        windows.import.open(importModel())
+      else
+        session.logPractice(row.session, id)
+      end
+    end)
+  end
 end
 
 -- The windows (ui/MainWindow, ui/SessionPanel, ui/BagPicker, ui/ResponseFrame, ui/VotingWindow and the others) sit on the session above.
@@ -349,6 +409,8 @@ local function getCouncilWindows()
       exportPick = pick
       windows.export.open(exportModel())
     end,
+    names = historyNames,
+    edit = function(action, row, value) historyEdit(windows, action, row, value) end,
   }, { dock = windows.main.dock("history") })
   windows.drops = ns.UI.DropsWindow.new(kit, {
     journal = function(on)

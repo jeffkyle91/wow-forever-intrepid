@@ -81,6 +81,19 @@ function Council.isText(value, limit)
   return #value <= limit or characters(value) <= limit -- (bytes never count fewer than characters)
 end
 
+-- A name the loot master typed for a session or a raid (Custom, Rename), made fit to keep: a typed "|" back from the "||" the game's
+-- edit boxes give (spec section 10), a middle dot (U+00B7, the mark between the dungeon and the boss in the Raid Desk's text) made a
+-- hyphen, the spaces at its ends trimmed, cut to `limit` characters. Nil when nothing is left. game/Exchange and core/Seen share it,
+-- so a raid renamed keeps one name for every award in it.
+function Council.cleanLabel(text, limit)
+  if type(text) ~= "string" then return nil end
+  text = string.gsub(text, "||", "|")
+  text = string.gsub(text, "\194\183", "-")
+  text = string.match(text, "^%s*(.-)%s*$")
+  if text == "" then return nil end
+  return (string.match(Council.cutText(text, limit), "^(.-)%s*$"))
+end
+
 -- `text` cut to at most `limit` characters, never inside one.
 function Council.cutText(text, limit)
   if #text <= limit then return text end

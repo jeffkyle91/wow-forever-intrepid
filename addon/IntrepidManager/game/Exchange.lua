@@ -113,14 +113,9 @@ end
 -- The longest label (spec section 6.1).
 Exchange.LABEL_MAX = 60
 
--- A label as typed, made fit to keep: the spaces at its ends trimmed, a middle dot (U+00B7, the mark between the dungeon and the boss
--- in the Raid Desk's "dungeon - boss" text) made a hyphen, cut to Exchange.LABEL_MAX characters. Nil when nothing is left.
+-- A label as typed, made fit to keep (core/Council's cleanLabel, at Exchange.LABEL_MAX characters). Nil when nothing is left.
 function Exchange.cleanLabel(text)
-  if type(text) ~= "string" then return nil end
-  text = string.gsub(text, "\194\183", "-")
-  text = string.match(text, "^%s*(.-)%s*$")
-  if text == "" then return nil end
-  return (string.match(cut(text, Exchange.LABEL_MAX), "^(.-)%s*$"))
+  return ns.Council.cleanLabel(text, Exchange.LABEL_MAX)
 end
 
 -- The dungeon or raid the player is in, by the game's name, or nil outside one (GetInstanceInfo; any failure is nil).
@@ -844,7 +839,11 @@ function Exchange.new(context)
     db.practice.log = kept
     while #entries > MAX_LOG do table.remove(entries, 1) end
     for _, info in pairs(sessions) do
-      if info.id == sessionId then info.practice = nil end
+      if info.id == sessionId then
+        info.practice = nil
+        -- (Custom's name, when Log it gave one, is the session's from now on, over a rename's)
+        if type(filed) == "table" and type(filed.label) == "string" then info.label = filed.label end
+      end
     end
     return moved
   end

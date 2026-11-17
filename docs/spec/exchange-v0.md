@@ -355,7 +355,7 @@ A changed `delivery` is never a conflict yet: the app doesn't store delivery (se
 | --- | --- |
 | `recipientId` | `toId` (or the leader's pick) |
 | `recipient` | **The roster entry's current `name`** (the app's rules require it), not `to`. `to` is shown in the preview. |
-| `item`, `encounter` | `item`, and `encounter` (the boss). The place is `label` when there is one, else the night's raid when the app has it. |
+| `item`, `encounter` | `item`, and `encounter` (the boss). The place is `label` when there is one, else the night's raid when the app has it. A `label` takes the place of the dungeon part of an `encounter` the app wrote as "dungeon · boss" on a priority; the whole text keeps the 120-character limit (award-import section 3). |
 | `awardedAt` | The date of the raid `raid` names, when the app has it; else `date`. A raid past midnight keeps its own date. |
 | `phaseNo` | `phase`; when absent, the leader picks it (default: the current phase). |
 | `decision` | `decision` |

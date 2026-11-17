@@ -1009,3 +1009,60 @@ test("a raid renamed stays picked: the raid that begins with the same award is t
   deep_eq(leftLines(scene), { "All raids", "Wed, Dec 16, 2026", "Wed, Dec 9, 2026", "MC alt run *", "Onyx Test Lair" })
   eq(#awardLines(scene), 3)
 end)
+
+test("review fixes: a menu choice after the history was built again acts on the night it was opened for; each question's close unmarks only its award", function()
+  local scene = setup()
+  local log = twoRaidNight()
+  scene.window.open(vm(scene, log))
+  rightClickLeft(scene, 3) -- the night of two raids
+  scene.window.update(vm(scene, log)) -- (a new award elsewhere, a repaint: the history is built again)
+  press(scene, scene.parts.menuLines[1].frame)
+  deep_eq({ scene.groups[1][1], scene.groups[1][2].count }, { "deleteGroup", 4 })
+  -- a raid renamed meanwhile is still found, by the award it begins with
+  rightClickLeft(scene, 4) -- Molten Test Core
+  for i = 1, 3 do log[i].label = "MC alt run" end
+  scene.window.update(vm(scene, log))
+  press(scene, scene.parts.menuLines[1].frame)
+  deep_eq({ scene.groups[2][1], scene.groups[2][2].name, scene.groups[2][2].count }, { "rename", "MC alt run", 3 })
+  -- gone meanwhile: nothing is asked
+  rightClickLeft(scene, 2)
+  scene.window.update(vm(scene, { log[1], log[2], log[3], log[6] }))
+  press(scene, scene.parts.menuLines[2].frame)
+  eq(#scene.groups, 2)
+  -- the first question's close does not take the mark of the award asked about next
+  local marks = setup()
+  marks.window.open(vm(marks, withPractice()))
+  rightClick(marks, 3)
+  press(marks, marks.parts.menuLines[6].frame) -- Take back: asked
+  local firstDone = marks.done
+  rightClick(marks, 4)
+  press(marks, marks.parts.menuLines[6].frame)
+  local second = text(marks, marks.parts.awardList.lines[4].item)
+  deep_eq(markedLines(marks), { second })
+  firstDone() -- (the first question closed when the second replaced it)
+  deep_eq(markedLines(marks), { second })
+  marks.done()
+  deep_eq(markedLines(marks), {})
+end)
+
+test("review fixes: the menu of a night or a raid opens at the line it is on after the list was painted again", function()
+  local scene = setup()
+  scene.window.open(vm(scene, twoRaidNight()))
+  typeSearch(scene, "ring")
+  press(scene, scene.parts.raidList.lines[2].frame) -- Dec 16 picked
+  typeSearch(scene, "helm") -- Dec 16 stays listed only because it is picked
+  local function lineOf(words)
+    for i, line in ipairs(scene.parts.raidList.lines) do
+      if shown(scene, line.frame) and text(scene, line.day) == words then return i end
+    end
+  end
+  eq(lineOf("Wed, Dec 16, 2026"), 2)
+  eq(lineOf("Wed, Dec 9, 2026"), 3)
+  rightClickLeft(scene, 3) -- Dec 9: picking it drops Dec 16, so Dec 9 moves up a line
+  eq(lineOf("Wed, Dec 16, 2026"), nil)
+  eq(lineOf("Wed, Dec 9, 2026"), 2)
+  is_true(shown(scene, scene.parts.menu))
+  local point = scene.game.state(scene.parts.menu).points[1]
+  is_true(point ~= nil)
+  eq(point.relativeTo, scene.parts.raidList.lines[2].frame)
+end)

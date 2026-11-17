@@ -287,15 +287,19 @@ local function historyEdit(windows, action, row, value, done)
     windows.choice.ask({ title = "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
       function() session.deletePractice(row.session) end, done)
   elseif action == "log" then
+    local named = false -- (Custom asks the name next: the mark stays until that closes)
     windows.choice.ask(getExchange().logQuestion(), function(id)
       if id == "import" then
         windows.import.open(importModel())
       elseif id == "date" then
-        askLabel(windows, "Custom", "Log it", function(name) session.logPractice(row.session, "date", name) end)
+        named = true
+        askLabel(windows, "Custom", "Log it", function(name) session.logPractice(row.session, "date", name) end, done)
       else
         session.logPractice(row.session, id)
       end
-    end, done)
+    end, function()
+      if not named and done then done() end
+    end)
   elseif done then
     done()
   end

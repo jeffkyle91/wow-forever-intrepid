@@ -130,14 +130,10 @@ function Seen.new(db, options)
     return gone
   end
 
-  -- The awards `ids` (a list) named `label`, cut to 60 characters (nil or blank: no name). Returns how many changed.
+  -- The awards `ids` (a list) named `label`, cleaned as game/Exchange cleans it (core/Council's cleanLabel, 60 characters; nil or
+  -- blank: no name). Returns how many changed.
   function self.rename(ids, label)
-    if type(label) == "string" then
-      label = string.match(label, "^%s*(.-)%s*$")
-      label = label ~= "" and Council.cutText(label, 60) or nil
-    else
-      label = nil
-    end
+    label = Council.cleanLabel(label, 60)
     local wanted, changed = wantedOf(ids), 0
     for _, record in ipairs(log()) do
       if wanted[record.id] and record.label ~= label then

@@ -547,3 +547,12 @@ test("a correction from the loot history changes even a given item: a new winner
   building.add(ITEM)
   eq(select(2, building.correct(1, "Tavian Holt")), "Start the session first.")
 end)
+
+test("a name typed for a session: a typed | back from the edit box's ||, a middle dot made a hyphen, trimmed, cut in characters", function()
+  local Council = load()
+  eq(Council.cleanLabel("  MC || Ony split  ", 60), "MC | Ony split")
+  eq(Council.cleanLabel("Molten Core \194\183 alts", 60), "Molten Core - alts")
+  eq(Council.cleanLabel(string.rep("x", 59) .. " yz", 60), string.rep("x", 59))
+  eq(Council.cleanLabel(" ", 60), nil)
+  eq(Council.cleanLabel(nil, 60), nil)
+end)

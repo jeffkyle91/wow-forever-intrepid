@@ -1750,3 +1750,33 @@ test("Delete this session: the awards go from the logs, the session's items are 
   eq(master.exchange.log()[1].id, string.match(listed[1], "^(.*)-%d+$") .. "-4")
   eq(master.council.deleteGroup(nil), 0)
 end)
+
+test("review fixes: a name typed with digits never sets the timer; Log it under Custom after a Rename names the next awards too", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  queue(scene, 101)
+  master.council.command("start custom AQ20 alts")
+  deep_eq({ master.council.session().state, master.council.session().timer, master.council.session().filed.label },
+    { "running", 60, "AQ20 alts" })
+  local other = pair({ exchange = true })
+  queue(other, 101)
+  other.master.council.command("start 45 custom Run 2")
+  deep_eq({ other.master.council.session().timer, other.master.council.session().filed.label }, { 45, "Run 2" })
+  local third = pair({ exchange = true })
+  queue(third, 101)
+  third.master.council.command("start date Dec 9 2026")
+  deep_eq({ third.master.council.session().timer, third.master.council.session().filed.label }, { 60, "Dec 9 2026" })
+  -- a practice renamed, then logged under Custom: one name for all of it
+  local alone_ = alone({ exchange = true })
+  local m = alone_.master
+  queue(alone_, 101, 102)
+  m.council.command("start 30 practice")
+  m.council.award(1, "Jorren Ashvale")
+  local first = m.exchange.practiceLog()[1]
+  m.council.renameGroup({ first.id }, "Practice A")
+  eq(m.council.logPractice(first.session, "date", "Alt run"), 1)
+  m.council.award(2, "guild bank")
+  local labels = {}
+  for i, record in ipairs(m.exchange.log()) do labels[i] = record.label end
+  deep_eq(labels, { "Alt run", "Alt run" })
+end)

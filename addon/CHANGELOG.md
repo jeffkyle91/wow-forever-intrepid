@@ -10,6 +10,7 @@
   - **For the Raid Desk:** the name travels as the award's new `label` (exchange spec draft 5; a new optional field, so older readers ignore it). The Raid Desk's importer, still to be built (LOOT-005), will show it where the dungeon goes. A rename is a new revision of each award, so the next export carries it; a rename after an award was imported does not change it in the Raid Desk yet (an open question in the import design).
   - **Delete this session:** the same right click offers **Delete this session** for a raid or a night: it asks for the words "delete this session" typed, and only then deletes every award listed under it (logged, practice, and those only seen), from this account only. The Raid Desk keeps any it imported already. Items of the session in the Loot session tab whose awards go are taken back first (the group hears it); nothing is deleted while one of them is in a trade window. A deleted award's number is never used again.
   - `/im trade <your own name>` now finds the items awarded to you, as the Trade button does.
+  - Once 0.0.37 has named or deleted anything, do not go back to 0.0.36: its Export refuses the new `label`, and it does not know which award numbers were deleted.
   - Not tried in the game yet. No new files: `/reload` is enough after 0.0.36.
 
 - **Practice or Log it, and cleaning up the History** (build 0.0.36, ADDON-002, the loot owner's decisions of 2026-11-16: test sessions never reached the History, and loot handed out after the group broke up could not be logged).

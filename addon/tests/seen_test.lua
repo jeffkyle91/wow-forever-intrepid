@@ -143,3 +143,11 @@ test("the loot master's Delete this session and Rename reach the awards seen too
   deep_eq({ #scene.seen.log(), scene.seen.log()[1].item }, { 1, "Ring of Stand-ins" })
   eq(scene.seen.delete(nil), 0)
 end)
+
+test("a rename cleans the name as the loot master's own awards get it, so a raid of both stays one raid", function()
+  local scene = make()
+  scene.seen.heard("ab121", 1, "Mirelle Dunmore", offer(101, "Cloak of Fixtures"))
+  local record = scene.seen.log()[1]
+  scene.seen.rename({ record.id }, " Naxx \194\183 alts || 2 ")
+  eq(record.label, "Naxx - alts | 2")
+end)

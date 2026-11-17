@@ -255,7 +255,7 @@ test("a long raid name is cut on its button, never the day; Enter does nothing; 
   end
 end)
 
-test("the question's closed callback: once whenever it closes, answered or not, before the answer", function()
+test("the question's closed callback: once whenever it closes, answered or not, after the answer", function()
   local game, ns, kit = setup()
   local choice = ns.UI.Confirm.newChoice(kit)
   local said = {}
@@ -270,8 +270,16 @@ test("the question's closed callback: once whenever it closes, answered or not, 
   choice.window.frame:Hide() -- Escape
   ask()
   ask() -- (asked again while open: the first is closed unanswered)
-  deep_eq(said, { "closed", "answer import", "closed", "closed", "closed" })
+  deep_eq(said, { "answer import", "closed", "closed", "closed", "closed" })
   eq(choice.isShown(), true)
+  -- an answer that fails is reported, and the closed callback is still told
+  choice.window.frame:Hide()
+  said = {}
+  choice.ask(question(), function() error("failed answer") end, function() said[#said + 1] = "closed" end)
+  game.fire(choice.parts.buttons[1], "OnClick")
+  deep_eq(said, { "closed" })
+  is_true(string.find(table.concat(game.printed, "|"), "failed answer", 1, true) ~= nil)
+  eq(choice.isShown(), false)
   deep_eq(game.audit(), {})
 end)
 
@@ -306,10 +314,14 @@ test("a name: the box starts with it selected and focused; the button acts on an
   deep_eq(answers, {})
   eq(box.isShown(), true)
   game.paste(parts.box, "  Alt run ")
+  local closedBefore
+  box.ask({ title = "Custom", text = "Alt run", confirm = "Start" },
+    function(words) answers[#answers + 1] = words; closedBefore = closed end, function() closed = closed + 1 end)
   game.fire(parts.box, "OnEnterPressed")
   deep_eq(answers, { "Alt run" })
   eq(box.isShown(), false)
-  eq(closed, 1)
+  eq(closed, 2) -- (the first question, asked over, closed unanswered; this one after its answer)
+  eq(closedBefore, 1)
   -- Cancel, Escape in the box, and the window's Escape answer nothing
   ask({ title = "Rename", text = "Molten Core", confirm = "Rename" })
   game.fire(parts.cancelButton, "OnClick")
@@ -318,7 +330,7 @@ test("a name: the box starts with it selected and focused; the button acts on an
   ask({ title = "Rename", text = "Molten Core", confirm = "Rename" })
   box.window.frame:Hide()
   deep_eq(answers, { "Alt run" })
-  eq(closed, 4)
+  eq(closed, 5)
   deep_eq(game.audit(), {})
 end)
 

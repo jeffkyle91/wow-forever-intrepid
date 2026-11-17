@@ -1348,6 +1348,13 @@ function CouncilSession.new(context)
       if CHOICE_WORDS[word] then return CHOICE_WORDS[word] end
     end
   end
+  -- /im session start's words before a name ("custom" or "date" and what follows): the seconds are read there, never in a name
+  -- ("custom AQ20 alts" keeps the timer).
+  local function beforeLabel(argument)
+    local text = " " .. (argument or "")
+    local at = string.find(text, "[%s][Cc][Uu][Ss][Tt][Oo][Mm]%f[%A]") or string.find(text, "[%s][Dd][Aa][Tt][Ee]%f[%A]")
+    return at and string.sub(text, 1, at) or text
+  end
   -- The name typed after "date" or "custom" in /im session start, or nil.
   local function labelOf(argument)
     local rest = string.match(" " .. (argument or ""), "[%s][Cc][Uu][Ss][Tt][Oo][Mm]%s+(.-)%s*$")
@@ -1379,7 +1386,7 @@ function CouncilSession.new(context)
     }
     trace("ask", nil, solo and "solo" or (filing.loaded and "old" or "none"))
     if request.question and self.hooks.onFilingChoice and pcall(self.hooks.onFilingChoice, request) then return end
-    local seconds = string.match(argument or "", "%d+")
+    local seconds = string.match(beforeLabel(argument), "%d+")
     local typed = "/im session start" .. (seconds and (" " .. seconds) or "")
     if solo then
       return say("you are not in a group, so nothing has started. Type " .. typed .. " practice for a practice that is not logged, "
@@ -1413,7 +1420,7 @@ function CouncilSession.new(context)
       if not frame then self.listen() end
       if not registered then return say("the game would not register the message prefix, so nothing can be sent.") end
     end
-    local seconds = tonumber(string.match(argument or "", "%d+"))
+    local seconds = tonumber(string.match(beforeLabel(argument), "%d+"))
     if seconds and (seconds < Council.MIN_TIMER or seconds > Council.MAX_TIMER) then
       return say("The timer is " .. Council.MIN_TIMER .. " to " .. Council.MAX_TIMER .. " seconds.")
     end

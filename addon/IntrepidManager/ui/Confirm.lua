@@ -104,9 +104,17 @@ end
 --   spec.choices   { { id, label } or { id, before, name, after }, ... }: a button each, in order (at most Confirm.MAX_CHOICES);
 --                  a label in three parts has its `name` (text from the Raid Desk) cut first when it is too long for the button
 --   onChoice(id)   the id of the button pressed, once the dialog has closed
---   onClosed()     whenever it closes, answered or not (before onChoice)
+--   onClosed()     whenever it closes, answered or not (after onChoice when answered)
 local CHOICE_NAME = "IntrepidManagerChoice"
 Confirm.MAX_CHOICES = 4
+
+-- An answer, then the closed callback held back while the window hid, even when the answer fails (its error is raised after).
+local function answerThenClosed(callback, value, closed)
+  local ok, err = true, nil
+  if callback then ok, err = pcall(callback, value) end
+  if closed then closed() end
+  if not ok then error(err, 0) end
+end
 
 function Confirm.newChoice(kit)
   local m, colors = kit.m, kit.colors
@@ -117,14 +125,18 @@ function Confirm.newChoice(kit)
   local inner = width - 10 - m.pad * 2
   local texts, buttons = {}, {}
   for i = 1, MAX_LINES do texts[i] = kit.label(body, "", { width = inner }) end
-  local onChoice, onClosed
+  local onChoice, onClosed, answering, held
   for i = 1, Confirm.MAX_CHOICES do
     local button = kit.button(body, "", { width = inner })
     button:SetScript("OnClick", kit.safe(function()
       local callback, id = onChoice, button.choiceId -- hiding the window forgets the callback, so take it first
       onChoice = nil
+      answering = true -- (the closed callback waits for the answer)
       window.hide()
-      if callback then callback(id) end
+      answering = false
+      local closed = held
+      held = nil
+      answerThenClosed(callback, id, closed)
     end))
     buttons[i] = button
   end
@@ -137,7 +149,7 @@ function Confirm.newChoice(kit)
     onChoice = nil
     local closed = onClosed
     onClosed = nil
-    if closed then closed() end
+    if answering then held = closed elseif closed then closed() end
   end)
   window.frame:Hide()
 
@@ -210,7 +222,7 @@ end
 --   spec.match       the words the box must hold for the button to act (any case, spaces at the ends aside); without it, anything
 --                    not blank
 --   onDone(text)     the box's text, once the dialog has closed
---   onClosed()       whenever it closes, answered or not (before onDone)
+--   onClosed()       whenever it closes, answered or not (after onDone when answered)
 local TEXT_NAME = "IntrepidManagerText"
 
 function Confirm.newText(kit)
@@ -225,7 +237,7 @@ function Confirm.newText(kit)
   local box = kit.input(body, { width = inner - 8 })
   local confirmButton = kit.button(body, "", { primary = true, width = 120 })
   local cancelButton = kit.button(body, "Cancel", { width = 90 })
-  local onDone, onClosed, need
+  local onDone, onClosed, need, answering, held
 
   local function trimmed() return string.match(box:GetText() or "", "^%s*(.-)%s*$") end
   local function ready()
@@ -240,8 +252,12 @@ function Confirm.newText(kit)
     if not ready() then return end
     local callback, text = onDone, trimmed() -- hiding the window forgets the callback, so take it first
     onDone = nil
+    answering = true -- (the closed callback waits for the answer)
     window.hide()
-    if callback then callback(text) end
+    answering = false
+    local closed = held
+    held = nil
+    answerThenClosed(callback, text, closed)
   end
   local function cancel()
     onDone = nil
@@ -256,7 +272,7 @@ function Confirm.newText(kit)
     onDone = nil
     local closed = onClosed
     onClosed = nil
-    if closed then closed() end
+    if answering then held = closed elseif closed then closed() end
   end)
   window.frame:Hide()
 

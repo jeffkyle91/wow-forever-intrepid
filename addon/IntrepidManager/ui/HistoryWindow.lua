@@ -395,6 +395,12 @@ function HistoryWindow.new(kit, callbacks, options)
     markedId = nil
     if repaintAwards then repaintAwards() end
   end
+  -- (the engine's question about award `id` closed: its mark goes, never another award's marked since)
+  local function unmarkFor(id)
+    return function()
+      if markedId == id then unmark() end
+    end
+  end
 
   -- The popups: the dropdowns' lists, the name list of Change winner and the menu of an award. One is open at a time; picking,
   -- the dropdown's button again, Clear, a click elsewhere in the window (the menu and the name list), and opening the window close
@@ -584,7 +590,7 @@ function HistoryWindow.new(kit, callbacks, options)
       return list
     end,
     pick = function(choice)
-      if pickerRow then call("edit", "winner", pickerRow, choice.value, unmark) end
+      if pickerRow then call("edit", "winner", pickerRow, choice.value, unmarkFor(pickerRow.id)) end
       unmark()
     end,
   })
@@ -682,9 +688,23 @@ function HistoryWindow.new(kit, callbacks, options)
     showMenu(entries, anchor, index > VISIBLE / 4, gap * 4)
   end
 
+  -- The night or the raid `group` is in the history on screen now (the history may have been built again since the menu opened: a new
+  -- award, a raider's, a repaint), found by its key, or a raid renamed by the award it begins with; nil when it is gone.
+  local function groupNow(group)
+    local list = (group.kind == "night" and current.history.nights or current.history.raids) or {}
+    for _, each in ipairs(list) do
+      if each.key == group.key then return each end
+    end
+    for _, each in ipairs(list) do
+      if group.first and each.first == group.first and each.day == group.day then return each end
+    end
+  end
+
   -- What a choice of the menu of a night or a raid hands the engine: its awards (every one listed, the filters aside) and its name.
   local function groupPick(entry)
-    local group = entry.raid or entry.night
+    local group = groupNow(entry.raid or entry.night)
+    if not group then return nil end
+    entry = group.kind == "raid" and { raid = group } or { night = group }
     local ids = {}
     for _, row in ipairs(current.history.rows or {}) do
       if row.raid == group or row.night == group then ids[#ids + 1] = row.id end
@@ -697,7 +717,8 @@ function HistoryWindow.new(kit, callbacks, options)
     local row, anchor, index, group = menu.row, menu.anchor, menu.index, menu.group
     menu.close()
     if group then
-      call("group", entry.id, groupPick(group), function() end)
+      local pick = groupPick(group)
+      if pick then call("group", entry.id, pick, function() end) end
       return
     end
     if entry.id == "winner" then
@@ -712,18 +733,19 @@ function HistoryWindow.new(kit, callbacks, options)
       return
     end
     if entry.id == "decision" then
-      call("edit", entry.id, row, entry.value, unmark)
+      call("edit", entry.id, row, entry.value, unmarkFor(row.id))
       unmark()
       return
     end
     -- (the engine asks first: the mark stays until its question closes)
-    call("edit", entry.id, row, entry.value, unmark)
+    call("edit", entry.id, row, entry.value, unmarkFor(row.id))
   end
   dropdowns[#dropdowns + 1] = menu
 
   -- the list on the left: "All raids", then each night (and the raids of a night of more than one) on two lines
   local raidLines = math.floor(VISIBLE / 2)
-  local raidList = pagedList(body, leftWidth, rowHeight * 2, raidLines, function(parent, index)
+  local raidList
+  raidList = pagedList(body, leftWidth, rowHeight * 2, raidLines, function(parent, index)
     local line = {}
     local frame = CreateFrame("Button", nil, parent)
     frame:SetSize(leftRowWidth, rowHeight * 2)
@@ -747,7 +769,17 @@ function HistoryWindow.new(kit, callbacks, options)
       unmark()
       selected = entry.night or entry.raid -- nil for All raids
       paintAll(false, true)
-      if button == "RightButton" and current.exporter and not entry.all then menu.openGroup(entry, self_, index) end
+      if button == "RightButton" and current.exporter and not entry.all then
+        -- (the list was painted again: the entry may be on another line now)
+        local anchor, at = self_, index
+        for i, other in ipairs(raidList.lines) do
+          local shownEntry = other.entry
+          if shownEntry and not shownEntry.all and (shownEntry.night or shownEntry.raid) == (entry.night or entry.raid) then
+            anchor, at = other.frame, i
+          end
+        end
+        menu.openGroup(entry, anchor, at)
+      end
     end))
     line.frame = frame
     return line

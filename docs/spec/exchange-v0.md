@@ -1,6 +1,6 @@
 # Exchange strings, v0 (ADDON-001)
 
-Status: **draft 4, 2026-11-14** (ADDON-001, #193). Draft 4 adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
+Status: **draft 5, 2026-11-17** (ADDON-002, #193). Draft 5 adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
 Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side (the importer and "Copy for addon") is not built.
 
@@ -292,13 +292,14 @@ An **award**, in canonical order:
 | `priority` | id | no | The priority the award was made from. |
 | `encounter` | text | no | The boss name, from the corpse's NPC id. |
 | `npcId`, `zoneId` | integer | no | From the corpse. |
+| `label` | text, 60 | no | The name the loot master gave the award's session or raid in the addon: picked at the session's start ("Custom", which starts as the date) or given later ("Rename" in the loot history). The app shows it where the dungeon goes (section 6.3). Draft 5. |
 | `note` | text | no | The loot master's note. |
 | `delivery` | object | yes | `state`: `assigned` or `received`. When received, `at` (time) and `how` (`master-loot`, `trade` or `manual`) are required; when assigned, they are ignored. |
 | `status` | `removed` | no | The loot master removed the award in the game. |
 
 An unknown `pseudo`, `decision`, `delivery.state`, `delivery.how` or `status` value is a row error. So are a `pseudo` with a `toId`, and an award with neither `pseudo` nor `decision` (draft 2 let a `priority` stand in for `decision`).
 
-**What a revision may change:** `delivery`, `note`, `decision`, and `status` (to `removed`).
+**What a revision may change:** `delivery`, `note`, `decision`, `label`, and `status` (to `removed`).
 - **Recipient, item or priority.** To change any of these, the addon removes the award (a new `rev` with `status: removed`) and makes a new award with a new `id`. The app's award edit cannot change a priority award's priority or snapshots anyway.
 - **No un-removing.** A removed award stays removed. The loot master makes a new award instead.
 
@@ -346,7 +347,7 @@ The importer is designed in [`docs/design/award-import.md`](../design/award-impo
 | **Unmatched** | No `toId`, not a pseudo award, and `to` matches no roster character (section 2) | Waits for a leader to pick the character. The pick is remembered for that `id`. |
 | **New** | Anything else | Creates a manual award, as below. |
 
-A changed `delivery` is never a conflict yet: the app doesn't store delivery (section 8).
+A changed `delivery` is never a conflict yet: the app doesn't store delivery (section 8). Nor is a changed `label`: the importer names the place once, when it creates the award, so a rename in the addon after an import doesn't reach that award (award-import, Open questions).
 
 **How a new award is written:**
 
@@ -354,7 +355,7 @@ A changed `delivery` is never a conflict yet: the app doesn't store delivery (se
 | --- | --- |
 | `recipientId` | `toId` (or the leader's pick) |
 | `recipient` | **The roster entry's current `name`** (the app's rules require it), not `to`. `to` is shown in the preview. |
-| `item`, `encounter` | `item`, and `encounter` (the boss). The night's raid names the place when the app has it. |
+| `item`, `encounter` | `item`, and `encounter` (the boss). The place is `label` when there is one, else the night's raid when the app has it. |
 | `awardedAt` | The date of the raid `raid` names, when the app has it; else `date`. A raid past midnight keeps its own date. |
 | `phaseNo` | `phase`; when absent, the leader picks it (default: the current phase). |
 | `decision` | `decision` |

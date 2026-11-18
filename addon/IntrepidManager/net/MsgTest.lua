@@ -7,6 +7,7 @@
 --   local test = ns.Net.MsgTest.new({ out = print, db = IntrepidManagerDB })
 --   test.listen()     -- once, at load: registers the prefix and starts recording
 --   test.run()        -- about three minutes of pings, bursts and paced streams on the group chat, then by whisper
+--   test.run("GUILD") -- a shorter run on the guild channel (no group needed): pings and two bursts, for the priority sync (ADDON-004)
 --   test.stop()
 --
 -- Message shapes (prefix IMTEST, and IMTES2 for the two-prefix phase; at most 255 bytes):  K:sid:run:phase:seq:total:rest
@@ -39,6 +40,10 @@ local PHASES = {
   { phase = "p250", kind = "D", count = 20, size = "large", gap = 0.25, drain = 12 },
 }
 MsgTest.PHASES = PHASES
+-- On the guild channel every guildmate with the build hears the run, so it is kept short: does a message of ours arrive, what does a
+-- burst cost, and how long is a round trip.
+local GUILD_PHASES = { PHASES[1], PHASES[2], PHASES[3] }
+MsgTest.GUILD_PHASES = GUILD_PHASES
 MsgTest.PREFIX = PREFIX
 MsgTest.PREFIX2 = PREFIX2
 
@@ -127,7 +132,7 @@ function MsgTest.summary(run, received)
     if group.chat ~= "WHISPER" then text = text .. ", " .. group.back .. " came back" end
     lines[#lines + 1] = text
   end
-  for _, name in ipairs({ "PARTY", "RAID", "WHISPER" }) do
+  for _, name in ipairs({ "PARTY", "RAID", "GUILD", "WHISPER" }) do
     local list = trips[name]
     if list then
       table.sort(list)
@@ -362,7 +367,7 @@ function MsgTest.new(context)
     if not chat then return finish(current) end
     local function phaseAt(number)
       if not live(current) then return end
-      local phase = PHASES[number]
+      local phase = current.phases[number]
       if not phase then return runChat(current, chats, index + 1) end
       runPhase(current, chat, phase, function() phaseAt(number + 1) end)
     end
@@ -388,11 +393,12 @@ function MsgTest.new(context)
     end
     say("largest message the game accepted: " .. current.large .. " bytes")
     C_Timer.After(3, function()
-      if live(current) then runChat(current, { current.chat, "WHISPER" }, 1) end
+      if live(current) then runChat(current, current.chat == "GUILD" and { "GUILD" } or { current.chat, "WHISPER" }, 1) end
     end)
   end
 
-  function self.run()
+  -- chatOverride "GUILD": the run goes on the guild channel instead of the group's.
+  function self.run(chatOverride)
     if state then
       say("a run is already going. Type /im msgtest stop to end it.")
       return
@@ -405,10 +411,19 @@ function MsgTest.new(context)
       say("the game blocks addon messages during a boss fight. Try again afterwards.")
       return
     end
-    local chat = groupChat()
-    if not chat then
-      say("join a group with the other client first (a party is enough), then type /im msgtest run.")
-      return
+    local chat
+    if chatOverride == "GUILD" then
+      if not IsInGuild() then
+        say("you are not in a guild, so there is no guild channel to test.")
+        return
+      end
+      chat = "GUILD"
+    else
+      chat = groupChat()
+      if not chat then
+        say("join a group with the other client first (a party is enough), then type /im msgtest run.")
+        return
+      end
     end
     if not frame then self.listen() end
     if not registered then
@@ -420,9 +435,12 @@ function MsgTest.new(context)
       id = sid .. "r" .. runCount, sid = sid, startedAt = time and time() or nil, chat = chat, raid = IsInRaid() or nil,
       members = GetNumGroupMembers(), sent = {}, marks = {},
     }
+    -- Inside a dungeon or raid the game may throttle whispers too: the record says where the run was.
+    local okInside, inside, kind = pcall(IsInInstance)
+    if okInside and inside then run.instance = kind or "yes" end
     local saved = store()
     saved.runs[#saved.runs + 1] = run
-    local current = { run = run, chat = chat, cancelled = false }
+    local current = { run = run, chat = chat, cancelled = false, phases = chat == "GUILD" and GUILD_PHASES or PHASES }
     state = current
     mark(current, chat, "hello")
     say("run " .. run.id .. " on " .. chat .. ". Asking the other client to answer first.")
@@ -449,7 +467,7 @@ function MsgTest.new(context)
     local saved = db.msgtest
     local text = "prefix " .. (registered and "registered" or "not registered") .. ", " .. (state and ("run " .. state.run.id .. " is going") or "idle")
     if saved then text = text .. ", " .. #saved.received .. " messages recorded, " .. #saved.runs .. " runs" end
-    say(text .. ". Commands: /im msgtest run, stop, clear.")
+    say(text .. ". Commands: /im msgtest run, guild, stop, clear.")
   end
 
   function self.clear()
@@ -468,6 +486,8 @@ function MsgTest.new(context)
     local word = string.lower(string.match(argument or "", "^%s*(%S*)") or "")
     if word == "run" or word == "start" then
       self.run()
+    elseif word == "guild" then
+      self.run("GUILD")
     elseif word == "stop" then
       self.stop()
     elseif word == "clear" then

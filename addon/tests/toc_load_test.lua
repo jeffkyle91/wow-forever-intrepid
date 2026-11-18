@@ -155,9 +155,9 @@ test("the whole addon listens for the message test from the first moment, and /i
   game.say("msgtest run") -- nobody else is in the group: the first ping stays unanswered
   game.advance(5)
   is_true(string.find(game.output(), "nobody answered", 1, true) ~= nil)
-  is_true(string.find(game.output(), "/im msgtest [run, stop or clear]", 1, true) == nil) -- (that is the help line, not this output)
+  is_true(string.find(game.output(), "/im msgtest [run, guild, stop or clear]", 1, true) == nil) -- (that is the help line, not this output)
   game.say("help")
-  is_true(string.find(game.output(), "/im msgtest [run, stop or clear]", 1, true) ~= nil)
+  is_true(string.find(game.output(), "/im msgtest [run, guild, stop or clear]", 1, true) ~= nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
 end)
 
@@ -168,6 +168,27 @@ test("a client without the message API still loads and says why the message test
   game.say("msgtest run")
   game.say("msgtest") -- the slash command keeps answering after a failure: errors become a chat line
   is_true(string.find(game.output(), "error: ", 1, true) ~= nil)
+end)
+
+test("/im rolltest records rolls from the first moment and answers one only when typed, on the whole addon", function()
+  local sent = {}
+  local game = load({ prepare = function(g)
+    g.env.GetLootRollItemLink = function() return "|cff1eff00|Hitem:101::::::::70:::::|h[Odd Ring]|h|r" end
+    g.env.GetLootRollItemInfo = function() return 1, "Odd Ring", 1, 2, false, true, true, false, nil, nil, nil, 0, false end
+    g.env.RollOnLoot = function(rollId, rollType) sent[#sent + 1] = { rollId, rollType } end
+  end })
+  game.send("START_LOOT_ROLL", 31, 60000)
+  game.advance(5)
+  eq(#sent, 0)
+  eq(game.env.IntrepidManagerDB.rolltest.rolls[1].itemId, 101)
+  game.say("rolltest pass")
+  deep_eq(sent, { { 31, 0 } })
+  game.say("rolltest")
+  is_true(string.find(game.output(), "Roll test: not armed, 1 roll open, 1 recorded.", 1, true) ~= nil)
+  game.say("help")
+  is_true(string.find(game.output(), "/im rolltest [pass, need, arm, confirm, off, optout, method or report]", 1, true) ~= nil)
+  eq(string.find(game.output(), "error: ", 1, true), nil)
+  eq(string.find(game.output(), "the roll test could not start listening", 1, true), nil)
 end)
 
 test("/im loot lists the loot window and sweeps it from the slash command, on the whole addon", function()

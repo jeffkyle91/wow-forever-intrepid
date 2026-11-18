@@ -27,6 +27,8 @@
 -- that joined, in the order they joined: UnitExists, GetUnitName, UnitClass (only for clients that have a class) and UnitIsConnected
 -- answer for them.
 --
+-- The guild channel (GUILD) reaches every joined client of the sender's guild, the sender too, grouped or not; IsInGuild says
+-- whether the client has a guild.
 -- The guild, for the council: a client's guild = { name, rank, index } (nil: not in a guild). GetGuildInfo(unit) answers for the
 -- group as the game does (the guild's name, the rank's name and its index, 0 being the Guild Master), and GetGuildRosterInfo(i) lists
 -- the joined clients of the player's guild, then world.roster ({ { name, rank, index }, ... }: members who are not in the group).
@@ -70,6 +72,7 @@ function FakeChat.new(options)
     env.Enum = { SendAddonMessageResult = SEND, RegisterAddonMessagePrefixResult = REGISTER }
     env.IsInGroup = function() return client.inGroup end
     env.IsInRaid = function() return client.inGroup and client.raid or false end
+    env.IsInGuild = function() return client.guild ~= nil end
     env.GetNumGroupMembers = function()
       if not client.inGroup then return 0 end
       return #world.clients
@@ -134,10 +137,12 @@ function FakeChat.new(options)
         if client.encounter then return SEND.AddOnMessageLockdown end
         if not client.prefixes[prefix] then return SEND.InvalidPrefix end
         if type(text) ~= "string" or #text > (options.maxLength or 255) then return SEND.InvalidMessage end
-        if chat ~= "PARTY" and chat ~= "RAID" and chat ~= "WHISPER" then return SEND.InvalidChatType end
+        if chat ~= "PARTY" and chat ~= "RAID" and chat ~= "WHISPER" and chat ~= "GUILD" then return SEND.InvalidChatType end
         if chat == "WHISPER" then
           if not target then return SEND.TargetRequired end
           if not byName(target) then return SEND.TargetOffline end
+        elseif chat == "GUILD" then
+          if not client.guild then return SEND.NotInGuild end
         elseif not client.inGroup then
           return SEND.NotInGroup
         end
@@ -149,6 +154,10 @@ function FakeChat.new(options)
         local recipients = {}
         if chat == "WHISPER" then
           recipients[1] = byName(target)
+        elseif chat == "GUILD" then
+          for _, other in ipairs(world.clients) do
+            if other.guild and other.guild.name == client.guild.name then recipients[#recipients + 1] = other end
+          end
         else
           for _, other in ipairs(world.clients) do
             if other.inGroup then recipients[#recipients + 1] = other end

@@ -80,6 +80,17 @@ local function getLoot()
   return loot
 end
 
+-- /im rolltest: the group loot test (game/RollTest.lua). Every client records what the game does with Group Loot rolls; a roll is
+-- answered only from a typed command or after a typed arm. A test build tool: nothing else uses it.
+local rollTest
+local function getRollTest()
+  if not rollTest then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    rollTest = ns.Game.RollTest.new({ out = out, db = IntrepidManagerDB })
+  end
+  return rollTest
+end
+
 -- Random whole numbers from 1 to n for ids. The ids of a load must differ from the ids of the loads before: the clock's milliseconds
 -- are mixed into the random numbers.
 local function random(n) return (math.floor(math.random() * n + (GetTime() % 1) * 1000) % n) + 1 end
@@ -779,7 +790,7 @@ local function runFacts(argument)
   IntrepidManagerDB.run = label ~= "" and { label = label } or nil
 end
 
--- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
+-- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, rolltest, window, dj) are typed commands only; the rest
 -- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
 -- a raider uses; the others still work.
 local function raiderHelpText()
@@ -788,7 +799,7 @@ end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -852,6 +863,8 @@ local function handle(input)
     getInspect().run()
   elseif command == "msgtest" then
     getMsgTest().command(argument)
+  elseif command == "rolltest" then
+    getRollTest().command(argument)
   elseif command == "loot" then
     getLoot().command(argument)
   elseif command == "session" then
@@ -924,6 +937,9 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     if not lootOk then out("the loot test could not start listening: " .. tostring(lootErr)) end
     local dropsOk, dropsErr = pcall(function() getDropWatch().listen() end)
     if not dropsOk then out("the drop log could not start listening: " .. tostring(dropsErr)) end
+    -- (after the drop log: it reads each roll's item before this test may answer the roll)
+    local rollOk, rollErr = pcall(function() getRollTest().listen() end)
+    if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end
     local councilOk, councilErr = pcall(function()
       getCouncil().listen()
       wireCouncilWindows()

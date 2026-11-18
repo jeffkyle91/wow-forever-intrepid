@@ -389,7 +389,43 @@ test("the command word picks run, stop, clear or the status", function()
   scene.one.test.command("  STOP ")
   eq(scene.one.db.msgtest.runs[1].stopped, "you stopped it.")
   scene.one.test.command("whatever")
-  is_true(said(scene.one, "Commands: /im msgtest run, stop, clear."))
+  is_true(said(scene.one, "Commands: /im msgtest run, guild, stop, clear."))
+end)
+
+test("guild: a short run on the guild channel needs no group, every guildmate with the build hears it, and the record says so", function()
+  local scene = pair({
+    prepare = function(mine) mine.client.guild = { name = "Test Guild", rank = "Officer", index = 1 } end,
+  })
+  scene.one.client.inGroup, scene.two.client.inGroup = false, false
+  local MsgTest = scene.one.ns.Net.MsgTest
+  scene.one.test.command("guild")
+  scene.world.advance(120)
+  local run = scene.one.db.msgtest.runs[1]
+  is_true(run.finished)
+  eq(run.chat, "GUILD")
+  local guildPhases = 0
+  for _, phase in ipairs(MsgTest.GUILD_PHASES) do guildPhases = guildPhases + phase.count end
+  -- 1 hello, 3 size probes, then the guild phases only: no whisper part
+  eq(#run.sent, 1 + 3 + guildPhases)
+  eq(#rows(run.sent, function(row) return row.chat == "WHISPER" end), 0)
+  eq(#rows(scene.two.db.msgtest.received, function(row) return row.from == "other" and row.chat == "GUILD" end), 1 + 1 + guildPhases)
+  is_true(said(scene.one, "GUILD round trips: "))
+end)
+
+test("guild: outside a guild the run does not start, and says why", function()
+  local scene = pair({ single = true })
+  scene.one.test.command("guild")
+  eq(#(scene.one.db.msgtest.runs or {}), 0)
+  is_true(said(scene.one, "you are not in a guild"))
+end)
+
+test("a run inside a dungeon or raid says so in its record; outside one it says nothing", function()
+  local scene = pair({ prepare = function(mine) mine.game.env.IsInInstance = function() return true, "party" end end })
+  scene.one.test.run()
+  eq(scene.one.db.msgtest.runs[1].instance, "party")
+  local outside = pair({ prepare = function(mine) mine.game.env.IsInInstance = function() return false, "none" end end })
+  outside.one.test.run()
+  eq(outside.one.db.msgtest.runs[1].instance, nil)
 end)
 
 test("parse reads our own shapes and nothing else", function()

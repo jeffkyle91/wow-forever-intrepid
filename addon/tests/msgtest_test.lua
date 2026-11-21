@@ -410,6 +410,9 @@ test("guild: a short run on the guild channel needs no group, every guildmate wi
   eq(#rows(run.sent, function(row) return row.chat == "WHISPER" end), 0)
   eq(#rows(scene.two.db.msgtest.received, function(row) return row.from == "other" and row.chat == "GUILD" end), 1 + 1 + guildPhases)
   is_true(said(scene.one, "GUILD round trips: "))
+  -- the guildmate answered its pings without a word in the chat: a guild run reaches people who are not testing, mid-raid too
+  is_true(#rows(scene.two.db.msgtest.replies, function(row) return row.chat == "GUILD" end) > 0)
+  eq(#scene.two.said, 0)
 end)
 
 test("guild: outside a guild the run does not start, and says why", function()

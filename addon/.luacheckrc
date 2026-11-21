@@ -89,6 +89,7 @@ read_globals = {
   "C_Spell",
   "GetInstanceInfo",
   "GetLootRollItemInfo",
+  "GetActiveLootRollIDs",
   "GetLootRollItemLink",
   "GetLootSourceInfo",
   "GetSpellInfo",

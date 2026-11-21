@@ -212,7 +212,9 @@ function MsgTest.new(context)
     heard = { count = 0 }
   end
 
-  local function noteHeard(head, now)
+  -- A guild run reaches every guildmate with the build, mid-raid too: they answer its pings and keep its messages, without a word.
+  local function noteHeard(head, now, chat)
+    if chat == "GUILD" then return end
     if heard.count == 0 then
       if head.kind == "P" and head.phase == "hello" then
         say("another client started run " .. head.run .. ". It takes about three minutes. I will say when it is quiet.")
@@ -256,7 +258,7 @@ function MsgTest.new(context)
     end
     add(saved.received, row)
     if mine then return end
-    noteHeard(head, now)
+    noteHeard(head, now, chat)
     if head.kind == "P" then
       -- Answer on the channel the ping came on, so the pinger measures that channel.
       local target

@@ -10,7 +10,9 @@ local NAMES = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet" }
 local function link(id, name) return "|cff1eff00|Hitem:" .. id .. "::::::::70:::::|h[" .. name .. "]|h|r" end
 
 -- options: bop (the items bind on pickup), canNeed, canGreed, canTransmog (default true, true, false), raises (RollOnLoot raises it),
--- leader (default true), bags (the rows Bags.scan gives), optout (the game's Pass on Loot at the start)
+-- leader (default true), bags (5 bags of slots, each a C_Container item info table or nil, read by the real Bags.find; a slot's
+-- `lines` are its tooltip lines), optout (the game's Pass on Loot at the start), active (the roll ids GetActiveLootRollIDs gives at
+-- load: rolls open before a /reload)
 local function setup(options)
   options = options or {}
   local game = UI.new()
@@ -46,6 +48,22 @@ local function setup(options)
   env.IsInInstance = function() return true, "party" end
   env.UnitIsGroupLeader = function() return options.leader ~= false end
   env.UnitName = function(unit) if unit == "player" then return "Jorren" end end
+  scene.inGroup = true
+  env.IsInGroup = function() return scene.inGroup end
+  env.GetActiveLootRollIDs = function() return options.active or {} end
+  local bags = options.bags or {}
+  env.C_Container = {
+    GetContainerNumSlots = function(bag) return bags[bag + 1] and #bags[bag + 1] or 0 end,
+    GetContainerItemInfo = function(bag, slot) return bags[bag + 1] and bags[bag + 1][slot] or nil end,
+  }
+  env.C_TooltipInfo = {
+    GetBagItem = function(bag, slot)
+      local info = bags[bag + 1] and bags[bag + 1][slot]
+      local lines = {}
+      for _, text in ipairs(info and info.lines or {}) do lines[#lines + 1] = { leftText = text } end
+      return { lines = lines }
+    end,
+  }
   env.Enum = { LootMethod = { Freeforall = 0, Roundrobin = 1, Masterlooter = 2, Group = 3, Needbeforegreed = 4, Personal = 5 } }
   scene.method = 3
   env.C_PartyInfo = {
@@ -65,10 +83,10 @@ local function setup(options)
   env.LOOT_ROLL_ROLLED_NEED = "Need Roll - %d for %s by %s"
   env.LOOT_ROLL_ALL_PASSED = "Everyone passed on: %s"
   local ns = {}
+  game.load("IntrepidManager/game/Bags.lua", ns)
   game.load("IntrepidManager/game/RollTest.lua", ns)
   scene.ns = ns
-  local bags = { scan = function() return options.bags or {} end }
-  scene.test = ns.Game.RollTest.new({ out = function(text) scene.said[#scene.said + 1] = text end, db = scene.db, bags = bags })
+  scene.test = ns.Game.RollTest.new({ out = function(text) scene.said[#scene.said + 1] = text end, db = scene.db })
   scene.test.listen()
   -- A roll starts for every client of the group: the game gives its id and time (60 seconds, in milliseconds).
   function scene.start(rollId, id, name)
@@ -172,6 +190,61 @@ test("armed: the rolls that start get the answer after the delay (or at once wit
   eq(scene.test.isArmed(), false)
 end)
 
+test("armed: off after a roll started stops the answer the arm had scheduled for it", function()
+  local scene = setup()
+  scene.test.command("arm pass 5")
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(1)
+  scene.test.command("off")
+  scene.game.advance(10)
+  eq(#scene.sent, 0)
+  eq(scene.db.rolltest.actions[3].result, "not sent: disarmed")
+  -- a new arm does not send what an older one scheduled either: the new one is for the rolls that start after it
+  scene.test.command("arm pass 5")
+  scene.start(12, 102, "Thing 102")
+  scene.test.command("arm need 5")
+  scene.game.advance(6)
+  eq(#scene.sent, 0)
+  eq(scene.db.rolltest.actions[#scene.db.rolltest.actions].result, "not sent: armed again")
+end)
+
+test("armed: a roll answered by a typed command meanwhile is not answered again by the arm", function()
+  local scene = setup({ bop = true }) -- the game asks first, so the roll stays open
+  scene.test.command("arm pass 5")
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(1)
+  scene.test.command("need")
+  scene.game.advance(10)
+  eq(#scene.sent, 1)
+  eq(scene.sent[1].type, 1)
+  local last = scene.db.rolltest.actions[#scene.db.rolltest.actions]
+  eq(last.result, "not sent: answered")
+end)
+
+test("armed: the arm runs out after ten minutes with no roll, and a loading screen or leaving the group disarms it", function()
+  local scene = setup()
+  scene.test.command("arm pass")
+  scene.game.advance(599)
+  is_true(scene.test.isArmed())
+  scene.game.advance(2)
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "the arm ran out"))
+  scene.test.command("arm pass")
+  scene.game.send("PLAYER_ENTERING_WORLD", false, false)
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "disarmed: a loading screen."))
+  scene.test.command("arm pass")
+  scene.game.send("GROUP_ROSTER_UPDATE")
+  is_true(scene.test.isArmed())
+  scene.inGroup = false
+  scene.game.send("GROUP_ROSTER_UPDATE")
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "disarmed: you left the group."))
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(5)
+  eq(#scene.sent, 0)
+end)
+
 test("armed: off stops it; a delay is kept between 0 and 10 seconds; an arm needs a roll type", function()
   local scene = setup()
   scene.test.command("arm need 99")
@@ -207,6 +280,47 @@ test("bind on pickup: armed with confirm presses OK on the game's question; with
   is_true(said(waiting, "the game is not asking about any roll now."))
 end)
 
+test("bind on pickup: a question that follows the player's own click is not this test's, and the arm never answers it", function()
+  local scene = setup({ bop = true })
+  scene.game.env.RollOnLoot = function(rollId, rollType) scene.sent[#scene.sent + 1] = { rollId = rollId, type = rollType } end -- did nothing
+  scene.test.command("arm need 0 confirm")
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(3)
+  scene.game.send("CONFIRM_LOOT_ROLL", 11, 1, "LOOT_NO_DROP") -- the player clicked Need
+  local question = scene.db.rolltest.confirms[1]
+  deep_eq({ question.ours, question.sync, question.confirmed }, { false, false, nil })
+  eq(#scene.confirmed, 0)
+  -- the test's own call, answered by the game inside the call, is
+  local own = setup({ bop = true })
+  own.test.command("arm need 0 confirm")
+  own.start(12, 102, "Thing 102")
+  deep_eq({ own.db.rolltest.confirms[1].ours, own.db.rolltest.confirms[1].sync }, { true, true })
+end)
+
+test("all rolls cancelled at once: none is open any more, and a typed answer or confirm finds nothing", function()
+  local scene = setup({ bop = true })
+  scene.start(11, 101, "Thing 101")
+  scene.test.command("need")
+  scene.game.send("CANCEL_ALL_LOOT_ROLLS")
+  scene.test.command("")
+  is_true(said(scene, "not armed, 0 rolls open"))
+  scene.test.command("confirm")
+  is_true(said(scene, "the game is not asking about any roll now."))
+  scene.test.command("pass")
+  is_true(said(scene, "no roll is open."))
+  eq(#scene.sent, 1)
+  eq(scene.db.rolltest.rolls[1].ended, 0)
+end)
+
+test("after a /reload the rolls the game still has open are found again, without being recorded twice", function()
+  local scene = setup({ active = { 11 } })
+  scene.rolls[11] = { link = link(101, "Thing 101"), name = "Thing 101" }
+  scene.game.send("PLAYER_ENTERING_WORLD", false, true) -- the stand-in's rolls are known only now; the load found none yet
+  scene.test.command("pass")
+  deep_eq(scene.sent, { { rollId = 11, type = 0, at = scene.game.clock } })
+  eq(#scene.db.rolltest.rolls, 0)
+end)
+
 test("a call the game refuses is recorded with its error, and so are the game's blocked-action events and error texts", function()
   local scene = setup({ raises = "blocked: RollOnLoot is protected" })
   scene.start(11, 101, "Thing 101")
@@ -224,7 +338,8 @@ test("a call the game refuses is recorded with its error, and so are the game's 
   scene.game.advance(5)
   scene.game.send("UI_ERROR_MESSAGE", 52, "Later text")
   eq(#scene.db.rolltest.uiErrors, 1)
-  deep_eq({ scene.db.rolltest.uiErrors[1].type, scene.db.rolltest.uiErrors[1].text, scene.db.rolltest.uiErrors[1].after }, { 51, "You can't do that right now.", 1 })
+  -- the type only: an error's text could name a player
+  deep_eq(scene.db.rolltest.uiErrors[1], { t = scene.db.rolltest.uiErrors[1].t, type = 51, after = 1 })
 end)
 
 test("a second later the record says whether the roll is still open and whether the game's own roll frame still shows it", function()
@@ -239,8 +354,42 @@ test("a second later the record says whether the roll is still open and whether 
   eq(action.frameShown, true)
 end)
 
-test("a win: the bags are read two seconds later for the item's trade time", function()
-  local scene = setup({ bags = { { itemId = 101, minutes = 239, tradeLine = true, bound = true }, { itemId = 5, minutes = 10, tradeLine = true } } })
+test("after a Need the game plays its roll for 5 seconds before the frame closes: the late look sees it closed, with the need roll", function()
+  local scene = setup()
+  local shown = true
+  scene.game.env.GroupLootFrame1 = { rollID = 11, IsShown = function() return shown end }
+  -- as the Forever client does it: the need roll at once, the frame removed when its 5-second animation is over
+  scene.game.env.RollOnLoot = function(rollId, rollType)
+    scene.sent[#scene.sent + 1] = { rollId = rollId, type = rollType }
+    scene.game.send("MAIN_SPEC_NEED_ROLL", rollId, 87, true)
+    scene.game.env.C_Timer.After(5, function()
+      shown = false
+      scene.game.send("CANCEL_LOOT_ROLL", rollId)
+    end)
+  end
+  scene.start(11, 101, "Thing 101")
+  scene.test.command("need")
+  scene.game.advance(6.1)
+  local action = scene.db.rolltest.actions[1]
+  deep_eq({ action.stillOpen, action.frameShown, action.lateOpen, action.lateFrame }, { true, true, false, false })
+  deep_eq({ action.needRoll, action.needWinning, action.needAfter }, { 87, true, 0 })
+end)
+
+-- Five full bags of 16 unbound common items each (itemId 5), with `last` in the last slot of the last bag.
+local function fullBags(last)
+  local bags = {}
+  for bag = 1, 5 do
+    bags[bag] = {}
+    for slot = 1, 16 do bags[bag][slot] = { itemID = 5, hyperlink = link(5, "Water"), quality = 1, isBound = false } end
+  end
+  bags[5][16] = last
+  return bags
+end
+
+local TRADE_LINE = "You may trade this item with players that were also eligible to loot this item for the next 3 hrs 59 min."
+
+test("a win: two seconds later every bag slot is read for the item's trade time, behind a full bag of other things too", function()
+  local scene = setup({ bags = fullBags({ itemID = 101, hyperlink = link(101, "Thing 101"), quality = 3, isBound = true, lines = { "Thing 101", "Binds when picked up", TRADE_LINE } }) })
   scene.game.send("LOOT_ITEM_ROLL_WON", link(101, "Thing 101"), 1, 1, 87, false)
   local won = scene.db.rolltest.won[1]
   deep_eq({ won.itemId, won.quantity, won.type, won.roll, won.upgraded, won.inBags }, { 101, 1, 1, 87, false, nil })
@@ -248,6 +397,21 @@ test("a win: the bags are read two seconds later for the item's trade time", fun
   deep_eq({ won.inBags, won.minutes, won.tradeLine, won.bound }, { 1, 239, true, true })
   scene.test.command("report")
   is_true(said(scene, "won item 101: 239 min left to trade."))
+end)
+
+test("a win the bags cannot show is told apart: not found, bound with no trade line, not bound", function()
+  local cases = {
+    { slot = nil, text = "not found in the bags" },
+    { slot = { itemID = 101, hyperlink = link(101, "Thing 101"), quality = 3, isBound = true, lines = { "Thing 101", "Soulbound" } }, text = "bound, no trade line" },
+    { slot = { itemID = 101, hyperlink = link(101, "Thing 101"), quality = 3, isBound = false, lines = { "Thing 101" } }, text = "not bound" },
+  }
+  for _, case in ipairs(cases) do
+    local scene = setup({ bags = fullBags(case.slot) })
+    scene.game.send("LOOT_ITEM_ROLL_WON", link(101, "Thing 101"), 1, 1, 87, false)
+    scene.game.advance(2.1)
+    scene.test.command("report")
+    is_true(said(scene, "won item 101: " .. case.text .. "."))
+  end
 end)
 
 test("the loot chat: which roll line it was and the item, never who; the longest format wins over a shorter one it contains", function()
@@ -353,8 +517,10 @@ test("status lists the open rolls and the commands; report sums up; clear emptie
   is_true(said(scene, "open: " .. link(101, "Thing 101")))
   scene.test.command("arm pass 0")
   scene.start(12, 102, "Thing 102")
+  scene.test.command("arm transmog 0") -- not offered: nothing is sent, and the report does not count it
+  scene.start(13, 103, "Thing 103")
   scene.test.command("report")
-  is_true(said(scene, "2 rolls seen; this client answered 0 typed and 1 armed; 0 calls raised an error; 0 blocked by the game"))
+  is_true(said(scene, "3 rolls seen; this client answered 0 typed and 1 armed; 0 calls raised an error; 0 blocked by the game"))
   is_true(said(scene, link(102, "Thing 102") .. ", pass (armed), ended after 0 s"))
   is_true(said(scene, "Type /reload to save the record to a file."))
   scene.test.command("clear")

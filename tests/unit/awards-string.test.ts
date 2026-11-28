@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { ExchangeReadError, readEnvelopes } from '../../src/shared/lib/exchangeString.ts'
 import { awardProblems, checkAwards, pasteKind, readAwardsPaste, unreadableText } from '../../src/features/loot/awardsString.ts'
 import { envelope } from '../../src/features/loot/nightString.ts'
-import { SHEET_COLUMNS } from '../../src/features/loot/sheetReader.ts'
+import { readSheet, SHEET_COLUMNS } from '../../src/features/loot/sheetReader.ts'
 
 // The addon's awards string as Import awards reads it (LOOT-005, docs/spec/exchange-v0.md sections 1 to 3 and 6.1, award-import.md section 8). The
 // fixtures of docs/spec/fixtures/ are the authority (section 12): the Python reference reader and its content checks give these answers. Every name
@@ -158,6 +158,14 @@ describe('telling an addon string from a spreadsheet (pasteKind)', () => {
     assert.equal(pasteKind(fixture('cases/awards-ok-wrapped.txt')), 'string')
   })
 
+  it('is a string when the words before it hold a column\'s name: only a row with every required column is the sheet\'s header', () => {
+    for (const words of ["Note, here's the string:", 'Boss, here it is', 'Item', 'Item\tlist', 'Raid date, Character, Item, then the string']) {
+      const text = `${words}\n${SAMPLE}`
+      assert.equal(pasteKind(text), 'string', words)
+      assert.equal(readAwardsPaste(text).ok, true, words)
+    }
+  })
+
   it('is a string even when a note in it reads like a column header', () => {
     const text = envelope('awards', JSON.stringify({ schema: 1, id: 'a-test-0001', at: 1796875200, by: 'IntrepidManager/test', awards: [{ id: 's-a-1', note: 'Gave it, Item, Note' }] }))
     assert.equal(pasteKind(text), 'string')
@@ -178,6 +186,11 @@ describe('telling an addon string from a spreadsheet (pasteKind)', () => {
     assert.equal(pasteKind(`${header.join('\t')}\n2026-12-09\tJorren Ashvale\tExample Helm\t\t\t\tRoll\tIM1: see the string\t`), 'sheet')
     assert.equal(pasteKind(`﻿${header.join(',')}\n2026-12-09,Jorren Ashvale,Example Helm,,,,Roll,"IM1:awards",`), 'sheet')
     assert.equal(pasteKind(`"Raid date",Character\n`), 'sheet')
+    const required = SHEET_COLUMNS.filter((column) => column.required).map((column) => column.header)
+    assert.equal(pasteKind(`${required.join(', ')}\n2026-12-09, Jorren Ashvale, Example Helm IM1:, Roll`), 'sheet', 'the required columns alone')
+    const quoted = `${required.map((name) => `"${name.toUpperCase()}"`).join('\t')}\n2026-12-09\tJorren Ashvale\tExample Helm\tRoll IM1:`
+    assert.equal(pasteKind(quoted), 'sheet')
+    assert.deepEqual(readSheet(quoted).problems, [], 'a header readSheet takes')
   })
 
   it('is a sheet when there is no envelope prefix, so text that is neither gets the sheet\'s own message', () => {

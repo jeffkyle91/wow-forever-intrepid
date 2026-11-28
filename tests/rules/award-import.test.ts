@@ -379,20 +379,42 @@ for (const who of RAID_STAFF as readonly Staff[]) {
   })
 }
 
-// Saving into a finished phase is not allowed yet (award-import.md section 9 item 4 waits for the maintainer): an import is filed like any manual award.
+// Saving into a finished phase (award-import.md section 9 item 4): an import, and only an import, may name any phase up to the current one, so a raid night
+// uploaded after the next phase started is filed under the phase it belongs to. An award recorded by hand stays in the current phase.
 describe('the phase of an imported award', () => {
-  test('is the current phase', async () => {
+  test('is the current phase or a finished one', async () => {
     await inPhase(2)
-    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 2 })))
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 2 })), 'the current phase')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 1, sourceId: 'sheet-0123456789abcdef0123-2' })), 'a spreadsheet row, the phase before')
+    await expectAllowed(importAward(dbFor('guildLeader'), 'guildLeader', addonAwardDoc({ phaseNo: 0 })), 'an addon row, the first phase')
   })
-  test('a finished phase is refused', async () => {
+  test('an import into a finished phase is logged with where it came from and its phase', async () => {
     await inPhase(2)
-    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 1 })), 'a spreadsheet row')
-    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ phaseNo: 0 })), 'an addon row')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 0 })))
+    const logged = await stored(`auditLog/${entryId('award', SHEET, 1)}`)
+    assert.equal(logged?.after.sourceKind, 'sheet')
+    assert.equal(logged?.after.phaseNo, 0)
   })
-  test('the next phase is refused', async () => {
+  test('the next phase, or one further on, is refused', async () => {
     await inPhase(2)
-    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 3 })))
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 3 })), 'the next phase')
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ phaseNo: 30 })), 'phase 30')
+  })
+  test('with no phase closed, only phase 0 is accepted', async () => {
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 1 })), 'phase 1, with no settings stored')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 0 })), 'phase 0')
+  })
+  test('an award recorded by hand is still refused in a finished phase, with or without an item ID', async () => {
+    await inPhase(2)
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', manualAwardDoc({ phaseNo: 1 }), { id: 'award-manual' }), 'without an item ID')
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', manualAwardDoc({ phaseNo: 1, itemId: 900001 }), { id: 'award-manual' }), 'with an item ID')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', manualAwardDoc({ phaseNo: 2 }), { id: 'award-manual' }), 'the current phase')
+  })
+  test('an imported award in a finished phase is corrected like any other', async () => {
+    await inPhase(2)
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ phaseNo: 1 })), 'the import')
+    await expectAllowed(fixAward(dbFor('guildLeader'), 'guildLeader', SHEET, { awardNote: 'won the roll-off' }, 'edit', CHANGED_BY_SHEET))
+    assert.equal((await stored(`awards/${SHEET}`))?.phaseNo, 1)
   })
 })
 

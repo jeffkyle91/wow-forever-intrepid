@@ -324,9 +324,12 @@ service cloud.firestore {
     // character, by id, and the recipient name is the one the roster has now (a later rename does not rewrite the award).
     // `decision` says how it was decided and `phaseNo` is the loot phase it belongs to (see validPhaseHistory). awardedAt is the raid date and is kept apart from createdAt, the time of entry. The
     // audit entry (type 'award', revision 1) has to be written in the same batch; its own rule ties it back to this document. An imported award (LOOT-005)
-    // is a manual award that also says where it came from (validAwardSource).
+    // is a manual award that also says where it came from (validAwardSource). It may also be saved into a finished phase, for a raid night uploaded after
+    // the next phase started (award-import.md section 9 item 4, decided by the loot owner on 2026-10-19); its entry lists `sourceKind`, so the Log says it
+    // was imported. Any other award is recorded in the current phase only.
     function validManualAward(guildId, awardId) {
       let data = request.resource.data;
+      let current = currentPhaseNo(guildId);
       return data.keys().hasOnly(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId'])
         && data.keys().hasAll(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
         && data.rev is int && data.rev == 1
@@ -341,7 +344,8 @@ service cloud.firestore {
         && data.awardNote is string && data.awardNote.size() <= 500
         && data.decision in ['roll', 'council', 'other']
         && validPhaseNo(data.phaseNo)
-        && data.phaseNo == currentPhaseNo(guildId)
+        && data.phaseNo <= current
+        && (data.phaseNo == current || 'sourceKind' in data)
         && validAwardSource(data, awardId)
         && writtenNow(auditEntryPath(guildId, 'award', awardId, 1));
     }

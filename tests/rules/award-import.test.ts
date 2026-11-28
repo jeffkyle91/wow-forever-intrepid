@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { deleteField, getDoc, serverTimestamp, setDoc, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore'
-import { LABEL, PERSONAS, PLAYER_2, PLAYER_3, RAID_STAFF, UID, awardDoc, rosterDoc, without } from './support/fixtures.ts'
+import { LABEL, PERSONAS, PLAYER_2, PLAYER_3, RAID_STAFF, UID, awardDoc, rosterDoc, without, type SignedInPersona } from './support/fixtures.ts'
 import { asAdmin, dbFor, expectAllowed, expectDenied, guildDoc, stored, setUpGuildEmulator } from './support/harness.ts'
 import { clean, entry, entryId, inPhase, manualAwardDoc, type Staff } from './support/audit.ts'
 import { awardEditFields, describeCreate, describeEdit, importedAwardCreateFields, manualAwardCreateFields } from '../../src/shared/game/lootAudit.ts'
@@ -24,8 +24,8 @@ const addonAwardDoc = (overrides: DocumentData = {}): DocumentData => manualAwar
 
 type ImportOptions = { id?: string; award?: DocumentData; audit?: DocumentData; fieldList?: readonly string[]; skipEntry?: boolean }
 
-/** One batch as guildApi.importAward writes it: the award at its source id, with the stamps, and its create entry `award_{id}_1`. Honest unless overridden. */
-function importAward(db: Firestore, who: Staff, fields: DocumentData, { id = String(fields.sourceId), award = {}, audit = {}, fieldList = importedAwardCreateFields, skipEntry = false }: ImportOptions = {}) {
+/** One batch as guildApi.importAward writes it, signed by `who`: the award at its source id, with the stamps, and its create entry `award_{id}_1`. Honest unless overridden. */
+function importAward(db: Firestore, who: SignedInPersona, fields: DocumentData, { id = String(fields.sourceId), award = {}, audit = {}, fieldList = importedAwardCreateFields, skipEntry = false }: ImportOptions = {}) {
   const batch = writeBatch(db)
   batch.set(guildDoc(db, `awards/${id}`), clean({ ...fields, rev: 1, createdBy: UID[who], createdAt: serverTimestamp(), ...award }))
   if (!skipEntry) batch.set(guildDoc(db, `auditLog/${entryId('award', id, 1)}`), clean(entry(who, 'award', id, 1, { action: 'create', item: fields.item, ...describeCreate(fields, fieldList), ...audit })))
@@ -125,14 +125,23 @@ describe('two leaders import the same row', () => {
   })
 })
 
-// match /awards/{awardId}: create, for everyone who is not a Guild or Raid Leader of this guild.
+// match /awards/{awardId} and /auditLog/{entryId}: create, for everyone who is not a Guild or Raid Leader of this guild.
 describe('nobody else can import an award', () => {
   for (const who of PERSONAS.filter((persona) => !RAID_STAFF.includes(persona))) {
-    test(`${LABEL[who]} is refused`, async () => {
+    test(`${LABEL[who]} is refused a batch signed as the Raid Leader`, async () => {
       await expectDenied(importAward(dbFor(who), 'raidLeader', sheetAwardDoc()))
       await expectDenied(importAward(dbFor(who), 'raidLeader', addonAwardDoc()))
     })
   }
+  // The batches above are refused by createdBy and the entry's author before the role is looked at. A Member's own batch is honest in every other
+  // way (createdBy, by and byName are the Member's), so only canManageRaid on the award and on its entry refuses it, in a finished phase as well.
+  test('a Member is refused a batch signed as themself', async () => {
+    await expectDenied(importAward(dbFor('member'), 'member', sheetAwardDoc()))
+    await expectDenied(importAward(dbFor('member'), 'member', addonAwardDoc()))
+    await inPhase(2)
+    await expectDenied(importAward(dbFor('member'), 'member', sheetAwardDoc({ phaseNo: 1 })), 'into a finished phase')
+    assert.equal(await stored(`awards/${SHEET}`), undefined)
+  })
 })
 
 describe('the source id is the document id', () => {

@@ -1,6 +1,6 @@
 # Design: recording raid attendance (RAID-005)
 
-Status: slice 1 of 4 (record and correct) is built locally on `feat/attendance-record` and not pushed. It needs the Firestore rules deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan.
+Status: slice 1 of 4 (record and correct) is built locally on `feat/attendance-record-v2`, on main as of 985d79a, and not pushed or in a pull request. It needs the Firestore rules deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan.
 
 ## Who it is for, and what must not break
 
@@ -86,7 +86,7 @@ When a leader opens a raid that is not recorded yet, the app reads that raid's s
 6. Otherwise invited with no response: **Absent, last-minute**.
 7. Anyone else is not listed.
 
-The character a row names is the one placed (the signed-up one when it is), else the one on the bench, else the sign-up's, else the invited main. A capture that is missing, still in progress or failed (RAID-015) starts with an empty list and says which; a partial capture is never used, because it can be missing people. Starting snapshots are taken by a daily run at 9:00 PM Eastern on or after a raid's start, so a raid that starts later than that has no snapshot until the next evening. Everything prefilled is a suggestion the leader can change before saving.
+The character a row names is the one placed (the signed-up one when it is), else the one on the bench, else the sign-up's, else the invited main. A capture that is missing, still in progress or failed (RAID-015) starts with an empty list and says which; a partial capture is never used, because it can be missing people. Since RAID-014's first step, a raid's starting snapshot is taken two to seven minutes after its start by a sweep that runs every five minutes, and a failed try is retried after 5 minutes, doubling up to 6 hours; a leader who opens a raid that has just started may find no snapshot yet, and can read it again. Everything prefilled is a suggestion the leader can change before saving.
 
 ## Where leaders record it
 

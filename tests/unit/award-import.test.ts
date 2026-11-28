@@ -390,11 +390,11 @@ describe('the preview beyond the worked examples', () => {
     const line = '2026-12-09,Garrick Vole,Example Ring,,,,Roll,,'
     const [picked] = await preview([line], [], { 2: { pick: 'p-garrick-1' } })
     assert.ok(picked.award)
-    const [copy] = await preview([line], [saved(picked.award)], { 2: { anotherCopy: true } })
+    const [copy] = await preview([line], [saved(picked.award)], { 2: { newCopy: true } })
     assert.deepEqual([copy.category, copy.award?.recipientId], ['new', 'p-garrick-1'])
     const gone = saved(picked.award, { recipient: 'Halden', recipientId: 'p-left-the-guild' })
     assert.equal((await preview([line], [gone]))[0].category, 'duplicate', 'the award still reads as already imported')
-    assert.equal((await preview([line], [gone], { 2: { anotherCopy: true } }))[0].category, 'unmatched')
+    assert.equal((await preview([line], [gone], { 2: { newCopy: true } }))[0].category, 'unmatched')
   })
   it('a removed award is a Conflict that the import can restore (the edit path restores a removed award), never a Duplicate', async () => {
     const app = saved(await importedCase1(), { status: 'removed', removedReason: 'Entered twice', rev: 2 })
@@ -427,9 +427,9 @@ describe('the preview beyond the worked examples', () => {
   it('"It\'s another copy" on a row the app already has saves it as a new award under the next free id', async () => {
     // A second copy uploaded on its own gets n = 1 and meets the first copy's award.
     const first = await importedCase1()
-    const [row] = await preview([CASE_1], [saved(first)], { 2: { anotherCopy: true } })
+    const [row] = await preview([CASE_1], [saved(first)], { 2: { newCopy: true } })
     assert.equal(row.category, 'new')
-    assert.equal(row.anotherCopy, true)
+    assert.equal(row.newCopy, true)
     assert.equal(row.sourceId, first.sourceId.replace(/-1$/, '-2'))
     assert.equal(row.award?.sourceId, row.sourceId)
     assert.equal(row.reason, 'another copy')
@@ -437,8 +437,27 @@ describe('the preview beyond the worked examples', () => {
   })
   it('"It\'s another copy" never takes an id another row of the import has', async () => {
     const first = await importedCase1()
-    const rows = await preview([CASE_1, '2026-12-09,Jorren Ashvale,Example Helm,,,,Council,,'], [saved(first)], { 2: { anotherCopy: true } })
+    const rows = await preview([CASE_1, '2026-12-09,Jorren Ashvale,Example Helm,,,,Council,,'], [saved(first)], { 2: { newCopy: true } })
     assert.deepEqual(rows.map((row) => copyNoOf(row.sourceId)), [3, 2])
+  })
+  it('"It\'s another copy" on a look-alike never becomes a new copy when another leader saves the same row meanwhile (worked examples 4 and 5)', async () => {
+    // Leader B answers a Possible duplicate; leader A then saves the same sheet, so the row's own id shows up in B's live preview.
+    const rows = await rowsOf(CASE_1)
+    const choices: ImportChoices = { 2: { tick: true, anotherCopy: true } }
+    const [answered] = previewImport(rows, context([byHand()]), choices)
+    assert.deepEqual([answered.category, answered.outcome, copyNoOf(answered.sourceId)], ['possible-duplicate', 'import', 1])
+    const savedByA = saved(await importedCase1(), { createdBy: 'uid-leader-a' })
+    const [after] = previewImport(rows, context([byHand(), savedByA]), choices)
+    assert.deepEqual([after.category, after.reason, after.sourceId, after.newCopy, after.outcome], ['duplicate', 'already imported', savedByA.id, false, 'none'])
+    assert.deepEqual(planImport(rows, context([byHand(), savedByA]), choices).imports, [], 'no third award for one drop')
+  })
+  it('"It\'s another copy" on a twin row never moves it past a copy another leader saved meanwhile', async () => {
+    const rows = await rowsOf(CASE_1, CASE_1)
+    const choices: ImportChoices = { 3: { tick: true, anotherCopy: true } }
+    assert.deepEqual(planImport(rows, context(), choices).imports.map((write) => copyNoOf(write.award.sourceId)), [1, 2])
+    const both = (await preview([CASE_1, CASE_1], [], choices)).map((row) => saved(row.award as NewImportedAward))
+    const after = previewImport(rows, context(both), choices)
+    assert.deepEqual(after.map((row) => [row.category, copyNoOf(row.sourceId)]), [['duplicate', 1], ['duplicate', 2]])
   })
   it('compares a row with the earlier rows of the same text only, and the possible-duplicate rule with the app\'s awards only', async () => {
     const rows = await preview([CASE_1, '2026-12-09,Jorren Ashvale,Example Helm,,Example Keep,First Boss,Council,,', CASE_1])

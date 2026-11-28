@@ -167,7 +167,7 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
   }
 
   function actions(row: PreviewRow) {
-    const pickable = row.unmatched !== undefined && row.character?.how !== 'remembered' && !row.anotherCopy
+    const pickable = row.unmatched !== undefined && row.character?.how !== 'remembered' && !row.newCopy
     return <>
       {pickable && <label className="import-pick">Character<select value={choices[row.rowNo]?.pick ?? ''} disabled={busy} onChange={(event) => choose(row.rowNo, { pick: event.target.value || undefined })}>
         <option value="">Pick a character</option>
@@ -177,8 +177,8 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
         <button type="button" className={!row.ticked ? 'segment selected' : 'segment'} aria-pressed={!row.ticked} disabled={busy} onClick={() => choose(row.rowNo, { tick: false, anotherCopy: false })}>Skip</button>
         <button type="button" className={row.ticked ? 'segment selected' : 'segment'} aria-pressed={row.ticked} disabled={busy} onClick={() => choose(row.rowNo, { tick: true, anotherCopy: true })}>It&apos;s another copy</button>
       </div>}
-      {row.category === 'duplicate' && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, { anotherCopy: true, tick: undefined })}>It&apos;s another copy</button>}
-      {row.anotherCopy && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, { anotherCopy: false, tick: undefined })}>Not another copy</button>}
+      {row.category === 'duplicate' && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, { newCopy: true, tick: undefined })}>It&apos;s another copy</button>}
+      {row.newCopy && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, { newCopy: false, tick: undefined })}>Not another copy</button>}
       {row.category === 'conflict' && conflict(row)}
     </>
   }

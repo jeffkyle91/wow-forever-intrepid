@@ -196,10 +196,16 @@ export type RowChoice = {
   /** Ticked or unticked by a leader (New and Possible duplicate rows). */
   tick?: boolean
   /**
-   * "It's another copy". On a Possible duplicate it saves the row anyway, under its own id. On a row whose id the app already has (Duplicate or
-   * Conflict) it saves the row as a new award under the next free id.
+   * "It's another copy" on a Possible duplicate: save the row under its own id although it looks like an award the app has, or an earlier row. It
+   * answers the look-alike only: once the app has the row's own id (another leader saved the same sheet meanwhile), the row is a Duplicate or a
+   * Conflict and this is ignored.
    */
   anotherCopy?: boolean
+  /**
+   * "It's another copy" on a row whose id the app already has (Duplicate or Conflict): a second copy uploaded on its own, saved as a new award under
+   * the next free id (design section 6). A Conflict row's answer is ignored while this is set.
+   */
+  newCopy?: boolean
   /** A Conflict row's answer: keep the app's, use the import's, or one answer per differing field (each must be answered). */
   conflict?: ConflictAnswer | Partial<Record<ConflictField, ConflictAnswer>>
 }
@@ -212,7 +218,7 @@ export type PreviewRow = {
   rowNo: number
   cells: SheetCells
   category: ImportCategory
-  /** The id the award is saved under: the row's own, or the next free one after "It's another copy". */
+  /** The id the award is saved under: the row's own, or the next free one after "It's another copy" on a row the app already has. */
   sourceId: string
   /** The award the row describes; none for Error, Skipped and unpicked Unmatched rows. For a row the app already has, its phase is the saved award's. */
   award?: NewImportedAward
@@ -235,8 +241,8 @@ export type PreviewRow = {
   /** Whether a leader can tick the row, and whether it is ticked now. */
   tickable: boolean
   ticked: boolean
-  /** Set when "It's another copy" gave a row the app already had a new id. */
-  anotherCopy: boolean
+  /** Set when "It's another copy" gave a row the app already had a new id (RowChoice.newCopy). */
+  newCopy: boolean
   /** A Conflict row's answer for each differing field; none while unanswered. */
   answer?: Partial<Record<ConflictField, ConflictAnswer>>
   /** What saving does with the row now. */
@@ -301,6 +307,8 @@ function answerFor(choice: RowChoice['conflict'], diffs: readonly ConflictDiff[]
  *   When its Character cell does not resolve on its own, the saved award's character stands in for a pick, so it is never a character conflict.
  * - A row the same as an earlier row of this import is a Possible duplicate of it (the second of a pair); otherwise possibleDuplicate (manualAward.ts)
  *   compares it with the app's awards.
+ * - "It's another copy" is two answers: on a Possible duplicate (anotherCopy) it ticks the row under its own id; on a Duplicate or Conflict
+ *   (newCopy) it makes the row New under the next free id.
  * - Error, Skipped and Duplicate rows cannot be ticked.
  */
 export function previewImport(rows: readonly IdentifiedRow[], context: ImportContext, choices: ImportChoices = {}): PreviewRow[] {
@@ -319,7 +327,7 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     const text = rowText(row.cells)
     const twinOf = firstWithText.get(text)
     if (twinOf === undefined) firstWithText.set(text, row.rowNo)
-    const base: PreviewRow = { rowNo: row.rowNo, cells: row.cells, category: 'new', sourceId: row.sourceId, reason: '', problems: [], conflicts: [], changedInApp: false, tickable: false, ticked: false, anotherCopy: false, outcome: 'none' }
+    const base: PreviewRow = { rowNo: row.rowNo, cells: row.cells, category: 'new', sourceId: row.sourceId, reason: '', problems: [], conflicts: [], changedInApp: false, tickable: false, ticked: false, newCopy: false, outcome: 'none' }
     const error = (problems: string[]): PreviewRow => ({ ...base, category: 'error', reason: problems[0], problems })
 
     if (row.extraCells) return error(['This row has more cells than the header has columns.'])
@@ -328,10 +336,12 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     const match = matchCharacter(row.cells.character, context.roster)
     if (match.kind === 'skip') return { ...base, category: 'skipped', reason: 'not recorded in the app yet' }
 
+    // "It's another copy" on a row the app already has moves it to the next free id. The look-alike answer (anotherCopy) never does: it was given
+    // while the app did not have this id, so a row whose id shows up meanwhile is a Duplicate or a Conflict again.
     let saved = byId.get(row.sourceId)
     let sourceId = row.sourceId
-    const anotherCopy = saved !== undefined && choice.anotherCopy === true
-    if (anotherCopy) {
+    const newCopy = saved !== undefined && choice.newCopy === true
+    if (newCopy) {
       sourceId = nextFreeSourceId(row.sourceId, taken)
       taken.add(sourceId)
       saved = undefined
@@ -341,12 +351,12 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     // The saved award's character, for a row that does not resolve on its own. A new award (another copy) takes it only while the roster has it:
     // the rules want a roster character.
     const prior = byId.get(row.sourceId)
-    const remembered = prior?.recipientId !== undefined && (!anotherCopy || roster.has(prior.recipientId)) ? prior : undefined
+    const remembered = prior?.recipientId !== undefined && (!newCopy || roster.has(prior.recipientId)) ? prior : undefined
     const character = match.kind === 'found' ? { id: match.player.id, name: match.player.name, fullName: fullNameOf(match.player), how: 'roster' as const }
       : picked ? { id: picked.id, name: picked.name, fullName: fullNameOf(picked), how: 'picked' as const }
         : remembered?.recipientId !== undefined ? { id: remembered.recipientId, name: roster.get(remembered.recipientId)?.name ?? remembered.recipient, fullName: fullName(remembered.recipientId, remembered.recipient), how: 'remembered' as const }
           : undefined
-    const shown = { ...base, sourceId, anotherCopy, ...(unmatched ? { unmatched } : {}), ...(character ? { character: { id: character.id, fullName: character.fullName, how: character.how } } : {}) }
+    const shown = { ...base, sourceId, newCopy, ...(unmatched ? { unmatched } : {}), ...(character ? { character: { id: character.id, fullName: character.fullName, how: character.how } } : {}) }
     if (!character) return { ...shown, category: 'unmatched', reason: unmatchedText(row.cells.character, unmatched ?? 'none') }
 
     const award = (phaseNo: number): NewImportedAward => {
@@ -371,13 +381,13 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     }
 
     const phase = importPhase(context.settings, fields.awardedAt, intoFinished)
-    if ('problem' in phase) return { ...error([phase.problem]), sourceId, anotherCopy }
+    if ('problem' in phase) return { ...error([phase.problem]), sourceId, newCopy }
     const created = award(phase.phaseNo)
     const startTicked = (ticked: boolean) => {
       const now = choice.tick ?? ticked
       return { tickable: true, ticked: now, outcome: now ? 'import' as const : 'none' as const }
     }
-    if (anotherCopy) return { ...shown, award: created, reason: 'another copy', ...startTicked(true) }
+    if (newCopy) return { ...shown, award: created, reason: 'another copy', ...startTicked(true) }
     if (twinOf !== undefined) return { ...shown, category: 'possible-duplicate', award: created, twinOf, reason: `the same as row ${twinOf}`, ...startTicked(choice.anotherCopy === true) }
     const lookAlike = possibleDuplicate(created, context.awards) as SavedAward | undefined
     if (lookAlike) return { ...shown, category: 'possible-duplicate', award: created, lookAlike, reason: `Recorded ${howRecorded(lookAlike)} on ${lookAlike.awardedAt}`, ...startTicked(choice.anotherCopy === true) }

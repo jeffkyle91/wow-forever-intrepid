@@ -18,7 +18,7 @@ import {
   type AttendanceRecord,
 } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
-import { editorWarnings, groupByRole, rosterChoices, rowFromRoster, rowsToPeople, type EditorRow } from './attendanceRows'
+import { editorWarnings, groupByRole, rosterChoiceLabel, rosterChoices, rowFromRoster, rowsToPeople, type EditorRow } from './attendanceRows'
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
@@ -108,7 +108,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
       <label>Add from the roster
         <select value={addId} disabled={busy || !choices.length} onChange={(event) => setAddId(event.target.value)}>
           <option value="">{choices.length ? 'Choose a character' : 'Everyone is listed'}</option>
-          {choices.map((character) => <option key={character.id} value={character.id}>{character.name} ({character.className}{character.mainId ? `, alt of ${roster.find((main) => main.id === character.mainId)?.name ?? 'a main'}` : ''})</option>)}
+          {choices.map((character) => <option key={character.id} value={character.id}>{rosterChoiceLabel(character, roster)}</option>)}
         </select>
       </label>
       <button type="button" className="button button-secondary" disabled={busy || !addId} onClick={add}><UserPlus size={15} /> Add as In</button>

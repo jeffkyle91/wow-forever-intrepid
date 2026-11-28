@@ -140,11 +140,18 @@ export function personName(key: string, displayNames: ReadonlyMap<string, string
 
 type RosterCharacter = Pick<PlayerRecord, 'id' | 'name' | 'className' | 'specialization' | 'role' | 'linkedUid' | 'mainId' | 'surname'>
 
-/** The roster characters whose person is not listed yet, by name, for "Add from the roster". */
+/** The roster characters whose person is not listed yet, by full name (first name and surname), for "Add from the roster". */
 export function rosterChoices<T extends RosterCharacter>(roster: readonly T[], rows: readonly Pick<EditorRow, 'key'>[]): T[] {
   const listed = new Set(rows.map((row) => row.key))
   const byId = new Map(roster.map((character) => [character.id, character]))
-  return roster.filter((character) => !listed.has(rosterPersonKey(character, byId))).sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
+  return roster.filter((character) => !listed.has(rosterPersonKey(character, byId)))
+    .sort((left, right) => characterLabel(left).localeCompare(characterLabel(right)) || left.id.localeCompare(right.id))
+}
+
+/** One choice of "Add from the roster": the full name, the class, and for an alt its main's full name ("Elowen Vale (Priest, alt of Aldric Stone)"). */
+export function rosterChoiceLabel(character: Pick<RosterCharacter, 'name' | 'surname' | 'className' | 'mainId'>, roster: readonly Pick<RosterCharacter, 'id' | 'name' | 'surname'>[]): string {
+  const main = character.mainId ? roster.find((entry) => entry.id === character.mainId) : undefined
+  return `${characterLabel(character)} (${character.className}${character.mainId ? `, alt of ${main ? characterLabel(main) : 'a main'}` : ''})`
 }
 
 /** A roster character added by hand: In, playing that character. */

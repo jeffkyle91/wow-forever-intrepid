@@ -119,7 +119,7 @@ function FirstRecord({ raid, ctx, current, onSaved }: { raid: RaidRecord; ctx: T
       : prefill.status === 'failed'
         ? <p className="raid-attendance-note">The starting snapshot failed, so the list starts empty: add people from the roster. {snapshotFailureMessage(prefill.failureCode)}</p>
         : prefill.status === 'none'
-          ? <p className="raid-attendance-note">This raid has no starting snapshot yet, so the list starts empty. Snapshots are taken by a daily run at 9:00 PM Eastern, so a raid that starts later gets one the next evening. Read it again then, or add people from the roster. {again}</p>
+          ? <p className="raid-attendance-note">This raid has no starting snapshot yet, so the list starts empty. A raid's snapshot is usually taken a few minutes after it starts, and a failed try is retried later. Read it again in a few minutes, or add people from the roster. {again}</p>
           : <p className="raid-history-inline-error" role="alert">{prefill.message} {again}</p>
   // A new read starts the list over, so the editor is made again for each one.
   return <AttendanceEditor key={`first-${version}`} raid={raid} ctx={ctx} base={null} current={current} initialRows={rows} note={note} onSaved={onSaved} onCancel={current ? onSaved : undefined} />

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { countsText, entryLines, entryTitle } from '../../src/features/raid-history/attendanceHistory.ts'
 import {
-  earliestDate, editorWarnings, groupByRole, recordableRaids, rosterChoices, rosterPersonKey, rowFromRoster, rowsFromRecord, rowsToPeople, type EditorRow,
+  earliestDate, editorWarnings, groupByRole, recordableRaids, rosterChoiceLabel, rosterChoices, rosterPersonKey, rowFromRoster, rowsFromRecord, rowsToPeople, type EditorRow,
 } from '../../src/features/raid-history/attendanceRows.ts'
 import { attendanceCounts, readAttendanceRecord, type AttendanceRow } from '../../src/shared/raids/attendance.ts'
 
@@ -107,6 +107,18 @@ describe('adding from the roster', () => {
   test('offers only the characters whose person is not listed, by name', () => {
     assert.deepEqual(rosterChoices(roster, [{ key: 'uid:uid-a' }]).map((character) => character.id), ['char-b', 'char-c', 'char-b2'])
     assert.deepEqual(rosterChoices(roster, [{ key: 'char:char-b' }, { key: 'uid:uid-c' }]).map((character) => character.id), ['char-a', 'char-a2'])
+  })
+
+  test('names each choice by its full name, and an alt by its main\'s full name too, sorted by full name', () => {
+    const named = [
+      { id: 'char-m', name: 'Rowan', surname: 'Ashby', className: 'Hunter', specialization: 'Marksmanship', role: 'Ranged' as const },
+      { id: 'char-n', name: 'Rowan', surname: 'Aldane', className: 'Rogue', specialization: 'Combat', role: 'Melee' as const },
+      { id: 'char-n2', name: 'Pell', className: 'Mage', specialization: 'Frost', role: 'Ranged' as const, mainId: 'char-n' },
+    ]
+    assert.deepEqual(rosterChoices(named, []).map((character) => character.id), ['char-n2', 'char-n', 'char-m'])
+    assert.equal(rosterChoiceLabel(named[0], named), 'Rowan Ashby (Hunter)')
+    assert.equal(rosterChoiceLabel(named[2], named), 'Pell (Mage, alt of Rowan Aldane)')
+    assert.equal(rosterChoiceLabel({ ...named[2], mainId: 'char-gone' }, named), 'Pell (Mage, alt of a main)')
   })
 
   test('adds them as In, under the account name when it is known, else the main\'s name, playing that character', () => {

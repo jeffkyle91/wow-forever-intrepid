@@ -8,7 +8,7 @@ import { Modal } from '../../shared/ui/Modal'
 import { answerAllConflicts, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyRows, newCopyChoice, planImport, previewImport, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type PreviewRow, type RowChoice } from './awardImport'
 import { RESULT_LABELS, resultCounts, saveImport, type RowResult } from './awardImportSave'
 import { DECISIONS, encounterOf } from './manualAward'
-import { readSheet, SHEET_COLUMNS } from './sheetReader'
+import { decodeSheetFile, readSheet, SHEET_COLUMNS } from './sheetReader'
 import '../../shared/ui/spacing.css'
 import './AwardImport.css'
 
@@ -87,9 +87,10 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
     event.target.value = ''
     if (!file) return
     if (file.size > FILE_MAX) { setProblems(['The file is too large. Pick a .csv file of one night or a few.']); return }
-    const content = await file.text()
-    setText(content)
-    await read(content, file.name)
+    const decoded = decodeSheetFile(await file.arrayBuffer())
+    if ('problem' in decoded) { setProblems([decoded.problem]); return }
+    setText(decoded.text)
+    await read(decoded.text, file.name)
   }
 
   const choose = (rowNo: number, change: Partial<RowChoice>) => setChoices((current) => ({ ...current, [rowNo]: { ...current[rowNo], ...change } }))

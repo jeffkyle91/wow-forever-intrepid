@@ -109,6 +109,21 @@ export function parseRecords(text: string, separator: string): { records: string
 
 const refuse = (separator: 'tab' | 'comma', ...problems: string[]): SheetRead => ({ separator, rows: [], problems })
 
+export const NOT_UTF8 = 'This file is not UTF-8 text. Save the sheet as CSV UTF-8 and pick it again.'
+
+/**
+ * A picked file's text, which has to be UTF-8 (a Google Sheets download is, and so is Excel's "CSV UTF-8"). Excel's plain "CSV (Comma delimited)" on
+ * Windows is Windows-1252: read as UTF-8, "Zoë" would become "Zo�", match nobody and give the row another id than a paste of it, so a file that
+ * is not valid UTF-8 is refused instead of guessed at. A paste is always text already.
+ */
+export function decodeSheetFile(bytes: ArrayBuffer | Uint8Array): { text: string } | { problem: string } {
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+  } catch {
+    return { problem: NOT_UTF8 }
+  }
+}
+
 /** The rows of a pasted sheet or a .csv file's text, or why the import is refused. */
 export function readSheet(text: string): SheetRead {
   const body = text.startsWith(BOM) ? text.slice(BOM.length) : text

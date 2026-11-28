@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { parseRecords, readSheet, separatorOf, SHEET_COLUMNS } from '../../src/features/loot/sheetReader.ts'
+import { decodeSheetFile, NOT_UTF8, parseRecords, readSheet, separatorOf, SHEET_COLUMNS } from '../../src/features/loot/sheetReader.ts'
 
 // The spreadsheet reader of the award import (LOOT-005, docs/design/award-import.md section 2). Invented names only.
 const HEADERS = SHEET_COLUMNS.map((column) => column.header)
@@ -58,6 +58,26 @@ describe('quoted fields (RFC 4180)', () => {
     const sheet = read(CSV_HEADER, '2026-12-09,Jorren Ashvale,Example Helm,,,,Roll,', '2026-12-09,Jorren Ashvale,Example Ring,,,,Roll,"won the roll-off', '2026-12-09,Mirelle Dunmore,Example Band,,,,Roll,')
     assert.deepEqual(sheet.problems, ['Row 3 has a quote that is never closed.'])
     assert.deepEqual(sheet.rows, [])
+  })
+})
+
+describe('reading a picked file', () => {
+  const row = '2026-12-09,Zoë Ærinwald,Example Helm,,,,Roll,café run,'
+  it('reads a UTF-8 file, with or without a byte order mark', () => {
+    const utf8 = new TextEncoder().encode(`${CSV_HEADER}\n${row}`)
+    assert.deepEqual(decodeSheetFile(utf8), { text: `${CSV_HEADER}\n${row}` })
+    const withMark = decodeSheetFile(new Uint8Array([0xef, 0xbb, 0xbf, ...utf8]))
+    assert.ok('text' in withMark)
+    assert.deepEqual(readSheet(withMark.text).rows[0].cells.character, 'Zoë Ærinwald')
+    assert.ok('text' in decodeSheetFile(utf8.buffer), 'an ArrayBuffer, as File.arrayBuffer gives it')
+  })
+  it('refuses a file saved as Windows-1252 or UTF-16 rather than reading it with replacement characters', () => {
+    // Excel's "CSV (Comma delimited)" on Windows: ë is 0xEB, Æ is 0xC6, é is 0xE9.
+    const windows1252 = new Uint8Array([...`${CSV_HEADER}\n`].map((char) => char.charCodeAt(0)).concat([...row].map((char) => ({ ë: 0xeb, Æ: 0xc6, é: 0xe9 } as Record<string, number>)[char] ?? char.charCodeAt(0))))
+    assert.deepEqual(decodeSheetFile(windows1252), { problem: NOT_UTF8 })
+    const utf16 = new Uint8Array([0xff, 0xfe, ...[...CSV_HEADER].flatMap((char) => [char.charCodeAt(0), 0])])
+    assert.deepEqual(decodeSheetFile(utf16), { problem: NOT_UTF8 })
+    assert.equal(NOT_UTF8, 'This file is not UTF-8 text. Save the sheet as CSV UTF-8 and pick it again.')
   })
 })
 

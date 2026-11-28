@@ -1,6 +1,6 @@
 # Design: importing awards (LOOT-005)
 
-Status: design for review, 2026-10-30. Update 2026-11-28: the spreadsheet importer and the section 9 rules (items 1 to 7) are built locally on `feat/award-import`, not in a PR yet; the addon's awards string is not. Open question 1 still awaits the maintainer, so the columns, `recordedBy` and saving into a finished phase are each built to be dropped. Built differently from section 4: Recently recorded and Fix receipt name the uploader only when the viewer knows the name (their own import, or a Guild Leader); the Log always does. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
+Status: design for review, 2026-10-30. Update 2026-11-28: the spreadsheet importer and the section 9 rules (items 1 to 7) are built locally on `feat/award-import`, not in a PR yet. The addon's awards string (section 8) is built locally on `feat/award-import-addon`, not in a PR yet: it is stacked on `feat/award-import` and on PR #216 (LOOT-008), whose shared envelope reader (`src/shared/lib/exchangeString.ts`) it reads with, so #216 has to merge first. Open question 1 still awaits the maintainer, so the columns, `recordedBy` and saving into a finished phase are each built to be dropped. Built differently from section 4: Recently recorded and Fix receipt name the uploader only when the viewer knows the name (their own import, or a Guild Leader); the Log always does. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
 
 ## Why
 
@@ -187,6 +187,7 @@ A row **conflicts** when the app already has an award with its source id, and th
 - **A copy the app has already answered isn't a conflict.** An imported addon award stores the revision of the addon's copy it last took, changed to or kept against (`sourceRev`). The spreadsheet has no revisions, so this is for addon rows only.
   - **A lower revision** is **Stale**: "an older copy of an award already imported", never saved.
   - **The same revision** is a Duplicate when the app has changed the award, or kept its version, since it took that revision: "already imported; changed in the app since". It's a conflict only when nobody touched the award in the app and the content still differs. Only a crash in the game makes two versions of one revision.
+  - **A higher revision** that differs only in what the app doesn't store (the delivery) is a Duplicate too.
 - **Each conflict row** shows both versions of every field that differs, and what the Log knows: "changed in the app on 2026-12-10 by *name*", or "changed in the addon since it was imported". It offers three choices:
   - **Keep the app's.** The award stays as it is.
   - **Use the import's.** The award takes the row's values.
@@ -194,7 +195,8 @@ A row **conflicts** when the app already has an award with its source id, and th
 - **All at once.** A bar above the list reads "2 conflicts: [Keep the app's for all] [Use the import's for all]". It answers every conflict row the same way. The uploader can still change single rows before saving.
 - **A hint, never a default.** When only the addon changed the award (a higher revision, and no change in the app since the import), the row says "Suggested: use the import's". When the app changed it, the row says so and suggests nothing. Rows start unanswered either way.
 - **What saving writes.** A change is the audited award edit Fix receipt writes (`validAwardEdit`): the award and its Log entry in one batch, with the reason "Changed by an import from the addon" (or "... from the spreadsheet"). A removal's reason is "Removed in the addon". An addon row's change also sets `sourceRev` to the row's revision.
-- **Keeping the app's version** of an addon row also sets `sourceRev`, in an audited edit with the reason "Kept the app's version over an import", so the same copy doesn't ask again (it is then the same revision, kept in the app). A spreadsheet row has no revision to record, so keeping writes nothing and the same sheet asks again.
+- **Keeping the app's version** of an addon row also sets `sourceRev`, in an audited edit with the reason "Kept the app's version over an import", so the same copy doesn't ask again (it is then the same revision, kept in the app). A spreadsheet row has no revision to record, so keeping writes nothing and the same sheet asks again. Neither does an addon copy of the revision the app already took (a crash in the game): the rules only let `sourceRev` rise, so keeping writes nothing and that copy asks again.
+- **A removal with other changes.** When "Use the import's" (or Pick per field) takes the addon's removal and another field, both are one removal edit with the reason "Removed in the addon", with the revision.
 
 ## 8. Other inputs (confirm after launch)
 
@@ -204,6 +206,14 @@ A row **conflicts** when the app already has an award with its source id, and th
   - pseudo recipients are Skipped until section 10 changes;
   - an award imported before shows as Duplicate, Stale or Conflict ([Conflicts](#conflicts)).
 - **A sample** from the draft's test files is in [`award-import-samples/awards-string.txt`](award-import-samples/awards-string.txt). It's one line, and all its names are invented.
+- **How it's built** (2026-11-28, `feat/award-import-addon`, `src/features/loot/awardsString.ts` and `awardImport.ts`):
+  - **One paste box.** The importer tells a string from a sheet by the envelope prefix (`IM1:`, or `IM` and another number, which reads as "made by a newer version"). A paste whose first row is the sheet's header stays a sheet, even when a note holds "IM1:". A string that doesn't read, or is a drops or night string, shows the spec's message (`exchange-v0` section 1.1) and imports nothing. Several strings pasted at once are read together.
+  - **The recipient** is the roster id the addon sent (`toId`) when the roster has it, else the full-name rule of section 3.
+  - **The raid date** is the date of the raid the night named (`raid`) when the app has it, else the loot master's `date`; never today. **The place** is that raid's zone when it has exactly one, joined with the boss as Record loot does, else the boss alone.
+  - **The phase** is the night's `phase`: never a phase after the current one, and a finished one only while section 9 item 4 holds. An award made with no night loaded has no `phase`, and goes in the phase its raid date falls in, as a spreadsheet row does. This differs from `exchange-v0` section 6.3, where the leader picks it; this document wins.
+  - **The same award in two strings pasted together**: the newest copy stands for it; an older copy is Stale ("an older copy of row *n*"), an equal one a Duplicate.
+  - **An award the content check rejects** is an Error row that names the fields that failed, and says to tell the addon maintainers.
+  - **"It's another copy"** answers a look-alike only: addon ids are unique for good, so an addon row the app has is never a second copy.
 - **Who owns what:** ADDON-001 owns the string's format, LOOT-005 the importer and this document. `python3 addon/tools/exchange_fixtures.py build` keeps the sample below equal to the format's own sample.
 
 **An RCLootCouncil-style CSV.**

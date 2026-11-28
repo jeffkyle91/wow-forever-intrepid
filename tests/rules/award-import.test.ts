@@ -5,7 +5,7 @@
 // All names are invented.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { deleteField, serverTimestamp, setDoc, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore'
+import { deleteField, getDoc, serverTimestamp, setDoc, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore'
 import { LABEL, PERSONAS, PLAYER_2, PLAYER_3, RAID_STAFF, UID, awardDoc, rosterDoc, without } from './support/fixtures.ts'
 import { asAdmin, dbFor, expectAllowed, expectDenied, guildDoc, stored, setUpGuildEmulator } from './support/harness.ts'
 import { clean, entry, entryId, inPhase, manualAwardDoc, type Staff } from './support/audit.ts'
@@ -103,6 +103,16 @@ for (const who of RAID_STAFF as readonly Staff[]) {
       await expectDenied(importAward(dbFor(who), who, sheetAwardDoc({ awardNote: 'won the roll-off' })), 'the same row with a changed note (a conflict, saved as an edit)')
       await expectDenied(importAward(dbFor(who), who, sheetAwardDoc(), { skipEntry: true }), 'the same row without its entry')
       assert.deepEqual(await stored(`awards/${SHEET}`), first)
+    })
+
+    // guildApi.importAward tells "already imported" from other refusals by reading the award after a refused write (permission-denied, which expectDenied
+    // checks): the leader who imports may read it, and it is there only when the id is taken.
+    test('after a refused import, the importer can read whether the award is there', async () => {
+      await expectDenied(importAward(dbFor(who), who, sheetAwardDoc({ recipientId: 'player-404' })), 'a row the rules refuse for another reason')
+      assert.equal((await getDoc(guildDoc(dbFor(who), `awards/${SHEET}`))).exists(), false, 'not there: the refusal is reported as it came')
+      await expectAllowed(importAward(dbFor(who), who, sheetAwardDoc()), 'the import')
+      await expectDenied(importAward(dbFor(who), who, sheetAwardDoc()), 'the same row again')
+      assert.equal((await getDoc(guildDoc(dbFor(who), `awards/${SHEET}`))).exists(), true, 'there: reported as already imported')
     })
   })
 }

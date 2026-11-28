@@ -614,6 +614,7 @@ describe('saving (design section 7)', () => {
     assert.equal(importSummary({ save: 2, change: 0, keep: 0, notSaved: 0 }), 'Save 2 awards')
     assert.equal(importSummary({ save: 0, change: 2, keep: 1, notSaved: 0 }), 'Change 2, keep the app\'s for 1')
     assert.equal(importSummary({ save: 0, change: 0, keep: 0, notSaved: 0 }), 'Nothing to save')
+    assert.equal(importSummary({ save: 1, change: 0, keep: 0, notSaved: 2 }, 'award'), 'Save 1 award; 2 awards will not be saved', 'an addon string names its awards')
   })
   it('the sample sheet: three New rows, a Skipped row and an Unmatched row', async () => {
     const sheet = readSheet(readFileSync(new URL('../../docs/design/award-import-samples/spreadsheet.csv', import.meta.url), 'utf8'))

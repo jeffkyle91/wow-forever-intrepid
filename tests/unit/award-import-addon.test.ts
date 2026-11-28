@@ -4,10 +4,10 @@ import { describe, it } from 'node:test'
 import type { AwardChanges, AwardRecord, NewImportedAward } from '../../src/guildApi.ts'
 import {
   addonFields, addonPhase, AFTER_CURRENT_PHASE, answerAllConflicts, appChangeText, CHANGED_IN_ADDON, conflictChanges, copyControl, FINISHED_PHASE, identifyAddonRows, identifyRows,
-  IMPORT_REASONS, lastChangeIds, planImport, previewImport, STALE_TEXT, SUGGEST_IMPORT,
-  type IdentifiedRow, type ImportChoices, type ImportContext, type LastChange, type PreviewRow, type SavedAward,
+  IMPORT_REASONS, lastChangeIds, planImport, previewImport, saveLabel, STALE_TEXT, SUGGEST_IMPORT,
+  type IdentifiedRow, type ImportChoices, type ImportContext, type ImportEdit, type LastChange, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
-import { saveImport, type ImportWriters } from '../../src/features/loot/awardImportSave.ts'
+import { OLDER_COPY_SAVED, SAVED_MEANWHILE, saveImport, type ImportWriters } from '../../src/features/loot/awardImportSave.ts'
 import { readAwardsPaste } from '../../src/features/loot/awardsString.ts'
 import { envelope } from '../../src/features/loot/nightString.ts'
 import { readSheet, SHEET_COLUMNS } from '../../src/features/loot/sheetReader.ts'
@@ -64,6 +64,12 @@ function imported(overrides: RawAward = {}, saved: Partial<SavedAward> = {}): Sa
   return savedAs(row.award, saved)
 }
 const logEntry = (rev: number, reason = '', byName = 'Garrick Vole'): LastChange => ({ rev, day: '2026-12-10', byName, reason })
+/** The award once a planned edit is saved (correctAward or removeAward raise its revision by one), and the Log entry that edit wrote. */
+function afterEdit(edit: ImportEdit | undefined): { award: SavedAward; lastChanges: Map<string, LastChange> } {
+  assert.ok(edit, 'the plan has the edit')
+  const rev = (edit.award.rev ?? 0) + 1
+  return { award: { ...edit.award, ...edit.changes, rev }, lastChanges: new Map([[edit.award.id, logEntry(rev, edit.reason)]]) }
+}
 
 describe('the addon string as rows (exchange-v0 section 6.3)', () => {
   it('reads the design sample: New, Skipped (disenchanted), New, Unmatched (two Garrick Voles), Skipped (removed, never imported)', () => {
@@ -293,17 +299,21 @@ describe('conflicts with revisions (design section 7, Conflicts)', () => {
     assert.deepEqual([row?.category, row?.reason, appChangeText(row!)], ['duplicate', 'already imported', 'changed in the app on 2026-12-10 by Mirelle Dunmore'])
   })
 
-  it('pick per field: the removal from the import and the note from the app is a removal; the other way round an edit', () => {
+  it('pick per field: the removal from the import and the note from the app is a removal; the other way round an edit; either says it kept some', () => {
     const app = imported()
     const copy = raw({ rev: R2, status: 'removed', note: 'given to the wrong player' })
     const [row] = preview([copy], [app])
     assert.deepEqual(row?.conflicts.map((diff) => diff.field), ['note', 'removed'])
     const remove = plan([copy], [app], { 1: { conflict: { removed: 'import', note: 'app' } } })
-    assert.deepEqual(remove.edits.map((edit) => [edit.changes, edit.reason, edit.action]), [[{ status: 'removed', removedReason: 'Removed in the addon', sourceRev: R2 }, IMPORT_REASONS.addonRemoved, 'remove']])
+    assert.deepEqual(remove.edits.map((edit) => [edit.changes, edit.reason, edit.action, edit.outcome]), [[{ status: 'removed', removedReason: IMPORT_REASONS.addonPartRemoved, sourceRev: R2 }, IMPORT_REASONS.addonPartRemoved, 'remove', 'change']])
+    assert.equal(IMPORT_REASONS.addonPartRemoved, "Removed in the addon, keeping some of the app's version")
     const both = plan([copy], [app], { 1: { conflict: 'import' } })
-    assert.deepEqual(both.edits.map((edit) => edit.changes), [{ awardNote: 'given to the wrong player', status: 'removed', removedReason: 'Removed in the addon', sourceRev: R2 }])
+    assert.deepEqual(both.edits.map((edit) => [edit.changes, edit.reason]), [[{ awardNote: 'given to the wrong player', status: 'removed', removedReason: 'Removed in the addon', sourceRev: R2 }, IMPORT_REASONS.addonRemoved]])
+    const allImport = plan([copy], [app], { 1: { conflict: { removed: 'import', note: 'import' } } })
+    assert.deepEqual(allImport.edits.map((edit) => edit.reason), [IMPORT_REASONS.addonRemoved], 'every field from the import is no keep')
     const note = plan([copy], [app], { 1: { conflict: { removed: 'app', note: 'import' } } })
-    assert.deepEqual(note.edits.map((edit) => [edit.changes, edit.reason, edit.action]), [[{ awardNote: 'given to the wrong player', sourceRev: R2 }, IMPORT_REASONS.addonChange, 'edit']])
+    assert.deepEqual(note.edits.map((edit) => [edit.changes, edit.reason, edit.action]), [[{ awardNote: 'given to the wrong player', sourceRev: R2 }, IMPORT_REASONS.addonPartChange, 'edit']])
+    assert.equal(IMPORT_REASONS.addonPartChange, "Changed by an import from the addon, keeping some of the app's version")
     const keepAll = plan([copy], [app], { 1: { conflict: { removed: 'app', note: 'app' } } })
     assert.deepEqual(keepAll.edits.map((edit) => [edit.changes, edit.outcome]), [[{ sourceRev: R2 }, 'keep']])
   })
@@ -330,10 +340,111 @@ describe('conflicts with revisions (design section 7, Conflicts)', () => {
   })
 })
 
+describe('a per-field answer that keeps some fields from the app (design section 7, Conflicts)', () => {
+  // The same copy again is a Duplicate, as after "Keep the app's" (case 17), and a newer copy suggests nothing: the leader kept a field against the
+  // addon. An export with no night loaded holds every award of the last 14 days, so the same copy is pasted again often.
+  const newerDelivery = { delivery: { state: 'received', at: R3, how: 'trade' } }
+
+  it('the note from the import and the award kept active: the same copy is a Duplicate; a newer one is a Conflict with no hint', () => {
+    const copy = raw({ rev: R2, status: 'removed', note: 'given to the wrong player' })
+    const answered = plan([copy], [imported()], { 1: { conflict: { removed: 'app', note: 'import' } } })
+    const { award, lastChanges } = afterEdit(answered.edits[0])
+    assert.deepEqual([award.status, award.awardNote, award.sourceRev], [undefined, 'given to the wrong player', R2])
+    const [again] = preview([copy], [award], {}, { lastChanges })
+    assert.deepEqual([again?.category, again?.reason, appChangeText(again!)], ['duplicate', 'already imported', 'changed in the app since'])
+    assert.equal(preview([copy], [award])[0]?.category, 'duplicate', 'also before the Log entry is read')
+    const [newer] = preview([raw({ rev: R3, status: 'removed', note: 'given to the wrong player', ...newerDelivery })], [award], {}, { lastChanges })
+    assert.deepEqual([newer?.category, newer?.conflicts.map((diff) => diff.field), newer?.suggested, newer?.changedInApp, newer?.changedInAddon], ['conflict', ['removed'], undefined, true, true])
+  })
+
+  it('the note from the import and the character the app moved with Fix receipt: the same copy is a Duplicate; a newer one never suggests undoing the move', () => {
+    const moved = imported({}, { rev: 2, recipient: 'Mirelle', recipientId: MIRELLE })
+    const copy = raw({ rev: R2, note: 'won the roll-off' })
+    const fixLog = new Map([[moved.id, logEntry(2, 'Wrong raider', 'Mirelle Dunmore')]])
+    const answered = plan([copy], [moved], { 1: { conflict: { character: 'app', note: 'import' } } }, { lastChanges: fixLog })
+    assert.deepEqual(answered.edits.map((edit) => [edit.changes, edit.reason]), [[{ awardNote: 'won the roll-off', sourceRev: R2 }, IMPORT_REASONS.addonPartChange]])
+    const { award, lastChanges } = afterEdit(answered.edits[0])
+    const [again] = preview([copy], [award], {}, { lastChanges })
+    assert.deepEqual([again?.category, again?.outcome], ['duplicate', 'none'])
+    const [newer] = preview([raw({ rev: R3, note: 'won the roll-off', decision: 'council' })], [award], {}, { lastChanges })
+    assert.deepEqual([newer?.category, newer?.conflicts.map((diff) => diff.field), newer?.suggested], ['conflict', ['character', 'decision'], undefined])
+  })
+
+  it('the removal from the import and the note kept: the same copy is a Duplicate; a newer one suggests nothing', () => {
+    const copy = raw({ rev: R2, status: 'removed', note: 'given to the wrong player' })
+    const answered = plan([copy], [imported()], { 1: { conflict: { removed: 'import', note: 'app' } } })
+    const { award, lastChanges } = afterEdit(answered.edits[0])
+    assert.deepEqual([award.status, award.removedReason, award.awardNote], ['removed', IMPORT_REASONS.addonPartRemoved, ''])
+    assert.equal(preview([copy], [award], {}, { lastChanges })[0]?.category, 'duplicate')
+    const [newer] = preview([raw({ rev: R3, status: 'removed', note: 'given to the wrong player', ...newerDelivery })], [award], {}, { lastChanges })
+    assert.deepEqual([newer?.category, newer?.conflicts.map((diff) => diff.field), newer?.suggested], ['conflict', ['note'], undefined])
+  })
+
+  it('every field from the import is no keep: the next newer copy is suggested again', () => {
+    const copy = raw({ rev: R2, note: 'won the roll-off' })
+    const { award, lastChanges } = afterEdit(plan([copy], [imported()], { 1: { conflict: 'import' } }).edits[0])
+    assert.equal(preview([copy], [award], {}, { lastChanges })[0]?.category, 'duplicate')
+    const [newer] = preview([raw({ rev: R3, note: 'won the roll-off', decision: 'council' })], [award], {}, { lastChanges })
+    assert.deepEqual([newer?.category, newer?.suggested], ['conflict', 'import'])
+  })
+})
+
+describe('an award the addon removed and made again (exchange-v0 section 6.1)', () => {
+  // To change an award's priority, or to undo a removal, the addon removes the award and makes a new one with a new id. One export usually holds both.
+  const removal = raw({ rev: R2, status: 'removed' })
+  const remade = raw({ id: 's-tpt2u0-q4tz-2', rev: R2, priority: 'pr-helm' })
+
+  it('the new award is a Possible duplicate of the old one until the removal is answered with the import\'s, then New and ticked', () => {
+    const app = imported()
+    const rows = rowsOf(stringOf(removal, remade))
+    const [old, made] = previewImport(rows, context([app]))
+    assert.deepEqual([old?.category, old?.suggested], ['conflict', 'import'])
+    assert.deepEqual([made?.category, made?.ticked, made?.lookAlike?.id], ['possible-duplicate', false, app.id])
+
+    const choices = answerAllConflicts(previewImport(rows, context([app])), 'import')
+    const [, now] = previewImport(rows, context([app]), choices)
+    assert.deepEqual([now?.category, now?.ticked, now?.reason, now?.lookAlike], ['new', true, '', undefined])
+    const used = planImport(rows, context([app]), choices)
+    assert.deepEqual(used.imports.map((write) => write.award.sourceId), ['addon-s-tpt2u0-q4tz-2'])
+    assert.deepEqual(used.edits.map((edit) => [edit.award.id, edit.action]), [[app.id, 'remove']])
+    assert.equal(used.summary, 'Save 1 award, change 1')
+  })
+
+  it('stays a Possible duplicate while the old award is kept, and a leader\'s Skip still stands once the removal is answered', () => {
+    const app = imported()
+    const rows = rowsOf(stringOf(removal, remade))
+    const kept = previewImport(rows, context([app]), answerAllConflicts(previewImport(rows, context([app])), 'app'))
+    assert.deepEqual([kept[1]?.category, kept[1]?.ticked], ['possible-duplicate', false])
+    const skipped = previewImport(rows, context([app]), { 1: { conflict: 'import' }, 2: { tick: false, anotherCopy: false } })
+    assert.deepEqual([skipped[1]?.category, skipped[1]?.ticked], ['new', false])
+  })
+})
+
+describe('the Save button (saveLabel)', () => {
+  const counts = (save: number, change: number, keep: number, writes: number) => ({ save, change, keep, notSaved: 0, writes })
+  it('names the saves and the changes', () => {
+    assert.equal(saveLabel(counts(3, 0, 0, 3)), 'Save 3 awards')
+    assert.equal(saveLabel(counts(2, 1, 0, 3)), 'Save 2 awards, change 1')
+    assert.equal(saveLabel(counts(0, 2, 0, 2)), 'Change 2 awards')
+    assert.equal(saveLabel(counts(0, 0, 0, 0)), 'Save')
+  })
+  it('names a keep that writes (it records a newer copy\'s revision) beside the saves and changes, and leaves out one that writes nothing', () => {
+    assert.equal(saveLabel(counts(0, 0, 1, 1)), "Keep the app's for 1")
+    assert.equal(saveLabel(counts(1, 0, 1, 2)), "Save 1 award, keep the app's for 1")
+    assert.equal(saveLabel(counts(0, 1, 2, 2)), "Change 1 award, keep the app's for 1")
+    assert.equal(saveLabel(counts(1, 0, 1, 1)), 'Save 1 award', 'a spreadsheet keep writes nothing')
+  })
+  it('counts the keep of a paste with a new award and a newer copy kept', () => {
+    const app = imported()
+    const used = plan([raw({ id: 's-new-aaaa-1', item: 'Example Boots' }), raw({ rev: R2, note: 'won the roll-off' })], [app], { 2: { conflict: 'app' } })
+    assert.deepEqual([used.counts.writes, saveLabel(used.counts), used.summary], [2, "Save 1 award, keep the app's for 1", "Save 1 award, keep the app's for 1"])
+  })
+})
+
 describe('the same award twice in one import (two exports pasted together)', () => {
   it('the newest copy stands for it; an older one is Stale and an equal one a Duplicate, never saved', () => {
     const rows = previewImport(rowsOf([stringOf(raw({ rev: R1 })), stringOf(raw({ rev: R2, note: 'later' })), stringOf(raw({ rev: R2, note: 'later' }))].join('\n')), context())
-    assert.deepEqual(rows.map((row) => [row.rowNo, row.category, row.reason]), [[1, 'stale', 'an older copy of row 2'], [2, 'new', ''], [3, 'duplicate', 'the same award as row 2']])
+    assert.deepEqual(rows.map((row) => [row.rowNo, row.category, row.reason]), [[1, 'stale', 'an older copy of award 2'], [2, 'new', ''], [3, 'duplicate', 'the same as award 2']])
     assert.equal(rows[1]?.award?.sourceRev, R2)
     assert.equal(rows[1]?.award?.awardNote, 'later')
   })
@@ -379,7 +490,7 @@ describe('saving addon rows (design section 7)', () => {
     const choices: ImportChoices = { 2: { conflict: 'import' }, 3: { conflict: 'import' }, 4: { conflict: 'app' } }
     const shown = previewImport(rows, context(saved), choices)
     const confirmed = planImport(rows, context(saved), choices)
-    assert.equal(confirmed.summary, "Save 1 award, change 2, keep the app's for 1; 1 row will not be saved")
+    assert.equal(confirmed.summary, "Save 1 award, change 2, keep the app's for 1; 1 award will not be saved")
     const out = writers()
     const results = await saveImport(confirmed, shown, out)
     assert.deepEqual(out.written, [
@@ -393,13 +504,28 @@ describe('saving addon rows (design section 7)', () => {
     ])
   })
 
+  it('says when another leader saved an older copy of the award meanwhile, so this one was not taken', async () => {
+    const rows = rowsOf(stringOf(raw({ rev: R2, note: 'won the roll-off' })))
+    const confirmed = planImport(rows, context())
+    const shown = previewImport(rows, context())
+    const alreadyWith = (storedRev?: number): ImportWriters => ({
+      ...writers(),
+      importAward: async () => { throw Object.assign(new Error('This award was already imported.'), { name: 'AwardAlreadyImportedError', ...(storedRev !== undefined ? { storedRev } : {}) }) },
+    })
+    assert.deepEqual(await saveImport(confirmed, shown, alreadyWith(R1)), [{ rowNo: 1, kind: 'already', text: OLDER_COPY_SAVED }])
+    assert.equal(OLDER_COPY_SAVED, 'an older copy was saved meanwhile; paste the string again to take this one')
+    assert.deepEqual(await saveImport(confirmed, shown, alreadyWith(R2)), [{ rowNo: 1, kind: 'already', text: SAVED_MEANWHILE }])
+    assert.deepEqual(await saveImport(confirmed, shown, alreadyWith(R3)), [{ rowNo: 1, kind: 'already', text: SAVED_MEANWHILE }])
+    assert.deepEqual(await saveImport(confirmed, shown, alreadyWith()), [{ rowNo: 1, kind: 'already', text: SAVED_MEANWHILE }])
+  })
+
   it('reports Stale and in-import copies as not saved, with why', async () => {
     const app = imported({ rev: R2 })
     const rows = rowsOf(`${stringOf(raw({ rev: R1 }), raw({ id: 's-new-aaaa-1', item: 'Example Boots' }))}\n${stringOf(raw({ id: 's-new-aaaa-1', item: 'Example Boots' }))}`)
     const shown = previewImport(rows, context([app]))
     const results = await saveImport(planImport(rows, context([app])), shown, writers())
     assert.deepEqual(results.map((result) => [result.rowNo, result.kind, result.text]), [
-      [1, 'skipped', STALE_TEXT], [2, 'saved', ''], [3, 'skipped', 'the same award as row 2'],
+      [1, 'skipped', STALE_TEXT], [2, 'saved', ''], [3, 'skipped', 'the same as award 2'],
     ])
   })
 })

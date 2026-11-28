@@ -36,11 +36,17 @@ export const ITEM_ID_MAX = 100_000_000
 /** What a leader writes in Character for an item nobody received. The preview skips those rows until the app has awards without a recipient. */
 export const SKIPPED_CHARACTERS = ['Disenchant', 'Guild bank'] as const
 
-/** The reason each audited edit of an import carries in the Log (design, Conflicts). */
+/**
+ * The reason each audited edit of an import carries in the Log (design, Conflicts). An addon row answered per field that takes some fields and keeps
+ * others has its own two (`addonPartChange`, `addonPartRemoved`): it kept part of the app's version, so, as after `kept`, the same copy doesn't ask
+ * again and a newer one suggests nothing.
+ */
 export const IMPORT_REASONS = {
   sheetChange: 'Changed by an import from the spreadsheet',
   addonChange: 'Changed by an import from the addon',
   addonRemoved: 'Removed in the addon',
+  addonPartChange: "Changed by an import from the addon, keeping some of the app's version",
+  addonPartRemoved: "Removed in the addon, keeping some of the app's version",
   kept: "Kept the app's version over an import",
 } as const
 
@@ -372,6 +378,8 @@ export type LastChange = { rev: number; day: string; byName: string; reason: str
 
 /** The reasons of an import's own edits. Keeping the app's version over an import is not one: the app's change still stands (design case 17). */
 const IMPORT_CHANGES: readonly string[] = [IMPORT_REASONS.sheetChange, IMPORT_REASONS.addonChange, IMPORT_REASONS.addonRemoved]
+/** The reasons of an import that kept the app's version, all of it or some fields: the app's version still stands where it was kept. */
+const IMPORT_KEEPS: readonly string[] = [IMPORT_REASONS.kept, IMPORT_REASONS.addonPartChange, IMPORT_REASONS.addonPartRemoved]
 
 /** The Log entries the preview reads: the latest (`award_<id>_<rev>`) of each award a row's id meets that was changed after it was made. */
 export function lastChangeIds(rows: readonly Pick<IdentifiedRow, 'sourceId'>[], awards: readonly SavedAward[]): string[] {
@@ -391,13 +399,14 @@ export function lastChangesOf(entries: readonly Pick<AuditEntry, 'targetType' | 
 /**
  * Whether a saved award was changed in the app since it was made or since an import last changed it (design section 7, Conflicts), and, from its
  * latest Log entry, when and by whom. An import's own edit is no change in the app. Until the entry is read, or when it is for another revision, a
- * revision above 1 counts as a change with no details; so does keeping the app's version, whose entry is the keep, not the change.
+ * revision above 1 counts as a change with no details; so does keeping the app's version, all of it or some fields (IMPORT_KEEPS), whose entry is the
+ * keep, not the change.
  */
 function changeInApp(saved: SavedAward, lastChanges: ImportContext['lastChanges']): Pick<PreviewRow, 'changedInApp' | 'appChange'> {
   const rev = saved.rev ?? 0
   if (rev <= 1) return { changedInApp: false }
   const last = lastChanges?.get(saved.id)
-  if (!last || last.rev !== rev || last.reason === IMPORT_REASONS.kept) return { changedInApp: true }
+  if (!last || last.rev !== rev || IMPORT_KEEPS.includes(last.reason)) return { changedInApp: true }
   if (IMPORT_CHANGES.includes(last.reason)) return { changedInApp: false }
   return { changedInApp: true, appChange: { day: last.day, byName: last.byName } }
 }
@@ -468,6 +477,8 @@ type AddonEnv = {
   intoFinished: boolean
   leads: ReadonlyMap<string, { rowNo: number; rev: number }>
   raids: ReadonlyMap<string, ImportRaid>
+  /** The awards a row with no id match may look like (possibleDuplicate): the app's, less those this import removes as answered now. */
+  lookAlikes: readonly SavedAward[]
 }
 
 /** Whether a row starts ticked, with a leader's tick or untick applied. */
@@ -490,7 +501,7 @@ const startTicked = (choice: RowChoice, ticked: boolean) => {
  * - Error: a phase the award cannot go in (addonPhase).
  * - Possible duplicate, Unmatched and New, as for a spreadsheet row. The recipient is the roster id the addon sent when the roster has it, else the
  *   one roster character whose full name is the name the game showed (matchCharacter). "It's another copy" only answers a look-alike: addon ids are
- *   unique forever, so a row the app has is never a second copy.
+ *   unique forever, so a row the app has is never a second copy. An award this import removes is no look-alike (previewImport).
  */
 function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): PreviewRow {
   const { context, byId, roster, fullName } = env
@@ -508,8 +519,8 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
   const lead = env.leads.get(award.id)
   if (lead && lead.rowNo !== row.rowNo) {
     return lead.rev > award.rev
-      ? { ...shownFound, category: 'stale', reason: `an older copy of row ${lead.rowNo}` }
-      : { ...shownFound, category: 'duplicate', reason: `the same award as row ${lead.rowNo}` }
+      ? { ...shownFound, category: 'stale', reason: `an older copy of award ${lead.rowNo}` }
+      : { ...shownFound, category: 'duplicate', reason: `the same as award ${lead.rowNo}` }
   }
   const saved = byId.get(row.sourceId)
   const savedRev = saved?.sourceRev ?? 0
@@ -552,7 +563,7 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
   const phase = addonPhase(context.settings, award, fields.awardedAt, env.intoFinished)
   if ('problem' in phase) return { ...shown, category: 'error', reason: phase.problem, problems: [phase.problem] }
   const created = build(phase.phaseNo)
-  const lookAlike = possibleDuplicate(created, context.awards) as SavedAward | undefined
+  const lookAlike = possibleDuplicate(created, env.lookAlikes) as SavedAward | undefined
   if (lookAlike) return { ...shown, category: 'possible-duplicate', award: created, lookAlike, reason: `Recorded ${howRecorded(lookAlike)} on ${lookAlike.awardedAt}`, ...startTicked(choice, choice.anotherCopy === true) }
   return { ...shown, award: created, ...startTicked(choice, true) }
 }
@@ -570,8 +581,19 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
  * - "It's another copy" is two answers: on a Possible duplicate (anotherCopy) it ticks the row under its own id; on a Duplicate or Conflict
  *   (newCopy) it makes the row New under the next free id.
  * - Error, Skipped and Duplicate rows cannot be ticked.
+ * - An award this import removes, as answered now (an addon row that takes the addon's removal), is no look-alike. To change an award's priority, or
+ *   to undo a removal, the addon removes it and makes a new award with a new id (exchange-v0 section 6.1), and one export usually holds both: the new
+ *   one is a Possible duplicate of the old one until the removal is answered with the import's, then New.
  */
 export function previewImport(rows: readonly IdentifiedRow[], context: ImportContext, choices: ImportChoices = {}): PreviewRow[] {
+  const first = sortRows(rows, context, choices, context.awards)
+  const removing = new Set(first.flatMap((row) => (row.outcome === 'change' && row.saved && row.addon?.removed && row.answer?.removed === 'import' ? [row.saved.id] : [])))
+  // The rows whose id the app has, and so their answers, never depend on the look-alikes: a second pass removes nothing more.
+  return removing.size ? sortRows(rows, context, choices, context.awards.filter((award) => !removing.has(award.id))) : first
+}
+
+/** previewImport's rows, with `lookAlikes` as the awards a row with no id match may look like. */
+function sortRows(rows: readonly IdentifiedRow[], context: ImportContext, choices: ImportChoices, lookAlikes: readonly SavedAward[]): PreviewRow[] {
   const byId = new Map(context.awards.map((award) => [award.id, award]))
   const roster = new Map(context.roster.map((player) => [player.id, player]))
   const fullName = (id: string | undefined, fallback: string) => {
@@ -587,7 +609,7 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     const lead = row.addon ? leads.get(row.addon.id) : undefined
     if (row.addon && (!lead || row.addon.rev > lead.rev)) leads.set(row.addon.id, { rowNo: row.rowNo, rev: row.addon.rev })
   }
-  const addonEnv: AddonEnv = { context, byId, roster, fullName, intoFinished, leads, raids: new Map((context.raids ?? []).map((raid) => [raid.id, raid])) }
+  const addonEnv: AddonEnv = { context, byId, roster, fullName, intoFinished, leads, raids: new Map((context.raids ?? []).map((raid) => [raid.id, raid])), lookAlikes }
 
   return rows.map((row): PreviewRow => {
     const choice = choices[row.rowNo] ?? {}
@@ -653,7 +675,7 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     const created = award(phase.phaseNo)
     if (newCopy) return { ...shown, award: created, reason: 'another copy', ...startTicked(choice, true) }
     if (twinOf !== undefined) return { ...shown, category: 'possible-duplicate', award: created, twinOf, reason: `the same as row ${twinOf}`, ...startTicked(choice, choice.anotherCopy === true) }
-    const lookAlike = possibleDuplicate(created, context.awards) as SavedAward | undefined
+    const lookAlike = possibleDuplicate(created, lookAlikes) as SavedAward | undefined
     if (lookAlike) return { ...shown, category: 'possible-duplicate', award: created, lookAlike, reason: `Recorded ${howRecorded(lookAlike)} on ${lookAlike.awardedAt}`, ...startTicked(choice, choice.anotherCopy === true) }
     return { ...shown, award: created, ...startTicked(choice, true) }
   })
@@ -714,10 +736,24 @@ function newerRev(row: Pick<PreviewRow, 'addon' | 'saved'>): number | undefined 
   return row.addon && row.saved && row.addon.rev > (row.saved.sourceRev ?? 0) ? row.addon.rev : undefined
 }
 
+/** Whether a Conflict row's answer keeps any differing field from the app: "Pick per field" with both answers. */
+const keepsAny = (answer: PreviewRow['answer']) => Object.values(answer ?? {}).includes('app')
+
+/**
+ * The Log reason of an answered Conflict row that takes the import's version, at least in part (design, Conflicts). An addon row's answer that also
+ * keeps a field from the app has the reasons that say so, which count as a keep the next time the same award is imported.
+ */
+function changeReason(row: Pick<PreviewRow, 'answer' | 'addon'>, removing: boolean): string {
+  if (!row.addon) return IMPORT_REASONS.sheetChange
+  const partly = keepsAny(row.answer)
+  if (removing) return partly ? IMPORT_REASONS.addonPartRemoved : IMPORT_REASONS.addonRemoved
+  return partly ? IMPORT_REASONS.addonPartChange : IMPORT_REASONS.addonChange
+}
+
 /**
  * What an answered Conflict row changes: each field answered with the import's version. Restoring a removed award clears its reason too; an addon
- * row removed in the game removes the award with the reason "Removed in the addon". An addon row's change also records its revision (`sourceRev`)
- * when it is newer than the one the app took.
+ * row removed in the game removes the award, with the removal's Log reason (changeReason) as its reason. An addon row's change also records its
+ * revision (`sourceRev`) when it is newer than the one the app took.
  */
 export function conflictChanges(row: Pick<PreviewRow, 'award' | 'answer' | 'addon' | 'saved'>): AwardChanges {
   const changes: AwardChanges = {}
@@ -728,7 +764,7 @@ export function conflictChanges(row: Pick<PreviewRow, 'award' | 'answer' | 'addo
   if (answer.decision === 'import') changes.decision = award.decision
   if (answer.note === 'import') changes.awardNote = award.awardNote
   if (answer.removed === 'import') {
-    Object.assign(changes, row.addon?.removed ? { status: 'removed', removedReason: IMPORT_REASONS.addonRemoved } : { status: 'active', removedReason: undefined })
+    Object.assign(changes, row.addon?.removed ? { status: 'removed', removedReason: changeReason(row, true) } : { status: 'active', removedReason: undefined })
   }
   const rev = newerRev(row)
   if (rev !== undefined) changes.sourceRev = rev
@@ -736,26 +772,45 @@ export function conflictChanges(row: Pick<PreviewRow, 'award' | 'answer' | 'addo
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const capitalized = (text: string) => text[0].toUpperCase() + text.slice(1)
 
-/** The sentence the confirm dialog repeats before anything is written. */
-export function importSummary(counts: Pick<ImportPlan['counts'], 'save' | 'change' | 'keep' | 'notSaved'>): string {
+/** What the preview calls each line: a spreadsheet's rows, an addon string's awards. */
+export type ImportUnit = 'row' | 'award'
+
+/** The sentence the confirm dialog repeats before anything is written. `unit` names the lines that are not saved. */
+export function importSummary(counts: Pick<ImportPlan['counts'], 'save' | 'change' | 'keep' | 'notSaved'>, unit: ImportUnit = 'row'): string {
   const parts = [
     ...(counts.save ? [`save ${count(counts.save, 'award', 'awards')}`] : []),
     ...(counts.change ? [`change ${counts.change}`] : []),
     ...(counts.keep ? [`keep the app's for ${counts.keep}`] : []),
   ]
   const saving = parts.join(', ')
-  const left = counts.notSaved ? `${count(counts.notSaved, 'row', 'rows')} will not be saved` : ''
+  const left = counts.notSaved ? `${count(counts.notSaved, unit, `${unit}s`)} will not be saved` : ''
   const text = [saving, left].filter(Boolean).join('; ')
-  return text ? text[0].toUpperCase() + text.slice(1) : 'Nothing to save'
+  return text ? capitalized(text) : 'Nothing to save'
+}
+
+/**
+ * The Save button's words: what saving writes. Keeping the app's version over a newer addon copy is a write too (it records the copy's revision), so
+ * it is named whenever saving makes one, beside the saves and changes; a keep that writes nothing is left out.
+ */
+export function saveLabel(counts: ImportPlan['counts']): string {
+  const keeps = counts.writes - counts.save - counts.change
+  const parts = [
+    ...(counts.save ? [`save ${count(counts.save, 'award', 'awards')}`] : []),
+    ...(counts.change ? [counts.save ? `change ${counts.change}` : `change ${count(counts.change, 'award', 'awards')}`] : []),
+    ...(keeps > 0 ? [`keep the app's for ${keeps}`] : []),
+  ]
+  return parts.length ? capitalized(parts.join(', ')) : 'Save'
 }
 
 /**
  * The writes the leader's choices call for, and the counts the confirm dialog shows. Nothing is written here.
  * - A spreadsheet row's change is an edit with the reason "Changed by an import from the spreadsheet"; keeping the app's version writes nothing.
  * - An addon row's change is an edit with the reason "Changed by an import from the addon", or a removal with "Removed in the addon" when it takes the
- *   addon's removal; either records the row's revision. Keeping the app's version over a newer copy is an edit that only records the revision, with
- *   the reason "Kept the app's version over an import", so the same copy doesn't ask again (design case 17).
+ *   addon's removal; either records the row's revision. Answered per field, keeping some fields from the app, either reason adds "keeping some of
+ *   the app's version" (changeReason). Keeping the app's version over a newer copy is an edit that only records the revision, with the reason "Kept
+ *   the app's version over an import". Each of these keeps means the same copy doesn't ask again (design case 17).
  */
 export function planImport(rows: readonly IdentifiedRow[], context: ImportContext, choices: ImportChoices = {}): ImportPlan {
   const plan: Omit<ImportPlan, 'counts' | 'summary'> = { imports: [], edits: [], kept: [], notSaved: [] }
@@ -764,7 +819,7 @@ export function planImport(rows: readonly IdentifiedRow[], context: ImportContex
     else if (row.outcome === 'change' && row.saved) {
       const changes = conflictChanges(row)
       const removing = changes.status === 'removed'
-      const reason = !row.addon ? IMPORT_REASONS.sheetChange : removing ? IMPORT_REASONS.addonRemoved : IMPORT_REASONS.addonChange
+      const reason = changeReason(row, removing)
       plan.edits.push({ rowNo: row.rowNo, award: row.saved, changes, reason, action: removing ? 'remove' : 'edit', outcome: 'change' })
     } else if (row.outcome === 'keep') {
       const rev = row.saved ? newerRev(row) : undefined
@@ -774,5 +829,6 @@ export function planImport(rows: readonly IdentifiedRow[], context: ImportContex
   }
   const changed = plan.edits.filter((edit) => edit.outcome === 'change').length
   const counts = { save: plan.imports.length, change: changed, keep: plan.kept.length + plan.edits.length - changed, notSaved: plan.notSaved.length, writes: plan.imports.length + plan.edits.length }
-  return { ...plan, counts, summary: importSummary(counts) }
+  const unit: ImportUnit = rows.some((row) => row.addon !== undefined || row.unreadable !== undefined) ? 'award' : 'row'
+  return { ...plan, counts, summary: importSummary(counts, unit) }
 }

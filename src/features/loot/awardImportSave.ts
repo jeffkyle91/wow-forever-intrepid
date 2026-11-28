@@ -21,6 +21,16 @@ export const RESULT_LABELS: Record<ResultKind, string> = { saved: 'Saved', chang
 /** guildApi's AwardAlreadyImportedError, told by its name so this file does not load Firebase. */
 export const isAlreadyImported = (error: unknown) => error instanceof Error && error.name === 'AwardAlreadyImportedError'
 
+export const SAVED_MEANWHILE = 'already imported; saved meanwhile'
+/** An addon row whose award another leader saved meanwhile from an older copy: the app holds that copy, not this one. */
+export const OLDER_COPY_SAVED = 'an older copy was saved meanwhile; paste the string again to take this one'
+
+/** What a row whose award was saved meanwhile says: whether the app took an older copy than this row's (`rev`, an addon row's revision). */
+function savedMeanwhileText(error: unknown, rev: number | undefined): string {
+  const stored = (error as { storedRev?: unknown }).storedRev
+  return rev !== undefined && typeof stored === 'number' && stored < rev ? OLDER_COPY_SAVED : SAVED_MEANWHILE
+}
+
 /** Why a write failed, in plain words. */
 export function refusalText(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code
@@ -45,9 +55,10 @@ function skippedText(row: PreviewRow | undefined): { kind: ResultKind; text: str
 export async function saveImport(plan: ImportPlan, preview: readonly PreviewRow[], writers: ImportWriters, onProgress?: (done: number, total: number) => void): Promise<RowResult[]> {
   const byRow = new Map(preview.map((row) => [row.rowNo, row]))
   const writes = [
-    ...plan.imports.map((write) => ({ rowNo: write.rowNo, run: () => writers.importAward(write.award), done: 'saved' as const })),
+    ...plan.imports.map((write) => ({ rowNo: write.rowNo, run: () => writers.importAward(write.award), done: 'saved' as const, rev: write.award.sourceRev })),
     ...plan.edits.map((write) => ({
       rowNo: write.rowNo,
+      rev: undefined,
       run: () => (write.action === 'remove' ? writers.removeAward : writers.correctAward)(write.award, write.changes, write.reason),
       done: write.outcome === 'keep' ? 'kept' as const : 'changed' as const,
     })),
@@ -59,7 +70,7 @@ export async function saveImport(plan: ImportPlan, preview: readonly PreviewRow[
       await write.run()
       results.push({ rowNo: write.rowNo, kind: write.done, text: write.done === 'kept' ? "recorded, so this copy won't ask again" : '' })
     } catch (error) {
-      results.push(isAlreadyImported(error) ? { rowNo: write.rowNo, kind: 'already', text: 'already imported; saved meanwhile' } : { rowNo: write.rowNo, kind: 'refused', text: refusalText(error) })
+      results.push(isAlreadyImported(error) ? { rowNo: write.rowNo, kind: 'already', text: savedMeanwhileText(error, write.rev) } : { rowNo: write.rowNo, kind: 'refused', text: refusalText(error) })
     }
     done += 1
     onProgress?.(done, writes.length)

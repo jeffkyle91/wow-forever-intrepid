@@ -5,7 +5,7 @@ import { encounterLabel } from '../../shared/game/encounter'
 import { easternDateOf, phaseName } from '../../shared/game/phases'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
-import { answerAllConflicts, appChangeText, CHANGED_IN_ADDON, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyAddonRows, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, SUGGEST_IMPORT, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
+import { answerAllConflicts, appChangeText, CHANGED_IN_ADDON, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyAddonRows, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, saveLabel, SUGGEST_IMPORT, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type ImportUnit, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
 import { RESULT_LABELS, resultCounts, saveImport, type RowResult } from './awardImportSave'
 import { pasteKind, readAwardsPaste } from './awardsString'
 import { DECISIONS, encounterOf } from './manualAward'
@@ -24,15 +24,6 @@ const decisionLabel = (value: string) => DECISIONS.find((option) => option.value
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const shown = (value: string) => (value === '' ? '(empty)' : value)
 const ordinal = (n: number) => (n === 2 ? 'second copy' : n === 3 ? 'third copy' : `copy ${n}`)
-
-function saveLabel(counts: ImportPlan['counts']): string {
-  if (counts.save && counts.change) return `Save ${plural(counts.save, 'award', 'awards')}, change ${counts.change}`
-  if (counts.save) return `Save ${plural(counts.save, 'award', 'awards')}`
-  if (counts.change) return `Change ${plural(counts.change, 'award', 'awards')}`
-  // Only addon rows whose app version is kept over a newer copy: saving records the copy's revision.
-  if (counts.writes) return `Keep the app's for ${counts.writes}`
-  return 'Save'
-}
 
 type Stage = 'input' | 'preview' | 'confirm' | 'saving' | 'done'
 
@@ -54,7 +45,7 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
   const [text, setText] = useState('')
   const [source, setSource] = useState('the paste')
   // A spreadsheet's rows, or an addon string's awards: what the preview counts and calls each line.
-  const [unit, setUnit] = useState<'row' | 'award'>('row')
+  const [unit, setUnit] = useState<ImportUnit>('row')
   const [problems, setProblems] = useState<string[]>([])
   const [reading, setReading] = useState(false)
   const [rows, setRows] = useState<IdentifiedRow[]>([])

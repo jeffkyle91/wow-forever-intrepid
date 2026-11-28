@@ -370,7 +370,7 @@ describe('the worked examples (design section 6)', () => {
     const rows = await rowsOf(line)
     assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'app' } }).kept, [2])
     assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'app' } }).edits, [], 'keeping the app\'s version of a sheet row writes nothing')
-    assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'import' } }).edits, [{ rowNo: 2, award: app, changes: { awardNote: 'won the roll-off' }, reason: 'Changed by an import from the spreadsheet' }])
+    assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'import' } }).edits, [{ rowNo: 2, award: app, changes: { awardNote: 'won the roll-off' }, reason: 'Changed by an import from the spreadsheet', action: 'edit', outcome: 'change' }])
     assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: { note: 'import' } } }).edits.map((edit) => edit.changes), [{ awardNote: 'won the roll-off' }])
   })
   it('14. Moved in the app, then the sheet uploaded again: Conflict on the character, with no suggestion', async () => {
@@ -593,7 +593,7 @@ describe('saving (design section 7)', () => {
     assert.deepEqual(plan.edits.map((edit) => [edit.rowNo, edit.award.id, edit.changes, edit.reason]), [[10, app10.id, { awardNote: 'won the roll-off' }, IMPORT_REASONS.sheetChange]])
     assert.deepEqual(plan.kept, [11])
     assert.deepEqual(plan.notSaved, [5, 6, 7, 8, 9])
-    assert.deepEqual(plan.counts, { save: 3, change: 1, keep: 1, notSaved: 5 })
+    assert.deepEqual(plan.counts, { save: 3, change: 1, keep: 1, notSaved: 5, writes: 4 })
     assert.equal(plan.summary, 'Save 3 awards, change 1, keep the app\'s for 1; 5 rows will not be saved')
   })
   it('answers every conflict at once, and a single row can still change after', async () => {
@@ -606,7 +606,7 @@ describe('saving (design section 7)', () => {
   it('saves nothing from an unanswered conflict, and counts it as not saved', async () => {
     const app = saved(await importedCase1(), { awardNote: 'old' })
     const plan = planImport(await rowsOf(CASE_1), context([app]))
-    assert.deepEqual(plan.counts, { save: 0, change: 0, keep: 0, notSaved: 1 })
+    assert.deepEqual(plan.counts, { save: 0, change: 0, keep: 0, notSaved: 1, writes: 0 })
     assert.equal(plan.summary, '1 row will not be saved')
   })
   it('words the counts in the singular, and leaves out what is zero', () => {

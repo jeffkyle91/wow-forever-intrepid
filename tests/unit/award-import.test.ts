@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
-  answerAllConflicts, BEFORE_CURRENT_PHASE, BEFORE_DATED_PHASES, conflictChanges, copyControl, copyNoOf, IMPORT_INTO_FINISHED_PHASE, IMPORT_REASONS, identifyRows, importKey, importPhase,
-  importSummary, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, rowFields, sheetHash, sheetKey,
+  answerAllConflicts, appChangeText, BEFORE_CURRENT_PHASE, BEFORE_DATED_PHASES, conflictChanges, copyControl, copyNoOf, IMPORT_INTO_FINISHED_PHASE, IMPORT_REASONS, identifyRows, importKey, importPhase,
+  importSummary, lastChangeIds, lastChangesOf, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, rowFields, sheetHash, sheetKey,
   type IdentifiedRow, type ImportChoices, type ImportContext, type NewImportedAward, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { readSheet, SHEET_COLUMNS, type SheetCells } from '../../src/features/loot/sheetReader.ts'
@@ -382,6 +382,58 @@ describe('the worked examples (design section 6)', () => {
     assert.equal(row.answer, undefined)
     const plan = planImport(await rowsOf(CASE_1), context([app]), { 2: { conflict: 'import' } })
     assert.deepEqual(plan.edits.map((edit) => edit.changes), [{ recipient: 'Jorren', recipientId: 'p-jorren' }])
+    // What the Log knows (design section 7): the move's entry, award_<id>_2.
+    const lastChanges = new Map([[app.id, { rev: 2, day: '2026-12-10', byName: 'Garrick Vole', reason: 'Went to Mirelle' }]])
+    const [told] = await preview([CASE_1], [app], {}, { lastChanges })
+    assert.deepEqual([told.category, told.appChange], ['conflict', { day: '2026-12-10', byName: 'Garrick Vole' }])
+    assert.equal(appChangeText(told), 'changed in the app on 2026-12-10 by Garrick Vole')
+  })
+})
+
+describe('what a Duplicate or Conflict row says about changes in the app (design section 7, Conflicts)', () => {
+  const entry = (rev: number, reason = '', byName = 'Garrick Vole') => ({ rev, day: '2026-12-10', byName, reason })
+
+  it('reads the latest Log entry of each award a row meets that was changed after it was made, once', async () => {
+    const rows = await rowsOf(CASE_1, CASE_1, '2026-12-09,Mirelle Dunmore,Example Band,,,,Roll,,', '2026-12-09,Mirelle Dunmore,Example Gloves,,,,Roll,,')
+    // The first row (given twice) meets an award at revision 3, the third one at revision 1, the fourth none; an award no row meets is not read.
+    const awards = [byHand({ id: rows[0].sourceId, rev: 3 }), byHand({ id: rows[2].sourceId, rev: 1 }), byHand({ rev: 4 })]
+    assert.deepEqual(lastChangeIds([rows[0], rows[0], rows[2], rows[3]], awards), [`award_${rows[0].sourceId}_3`])
+    assert.deepEqual(lastChangeIds(rows, []), [])
+  })
+  it('keeps the day each entry was made, who made it and why, by award id', () => {
+    const at = new Date('2026-12-11T03:00:00Z')
+    const read = lastChangesOf([
+      { targetType: 'award', targetId: 'sheet-a-1', rev: 2, at, byName: 'Mirelle Dunmore', reason: 'Wrong night' },
+      { targetType: 'award', targetId: 'sheet-b-1', rev: 3, at: null, byName: '', reason: '' },
+      { targetType: 'priority', targetId: 'sheet-a-1', rev: 9, at, byName: 'x', reason: 'x' },
+    ], (day) => (day === at ? '2026-12-10' : 'never'))
+    assert.deepEqual([...read], [['sheet-a-1', { rev: 2, day: '2026-12-10', byName: 'Mirelle Dunmore', reason: 'Wrong night' }], ['sheet-b-1', { rev: 3, day: '', byName: '', reason: '' }]])
+  })
+  it('names the day and who once the entry is read, and says only "changed in the app since" until then', async () => {
+    const app = saved(await importedCase1(), { awardNote: 'old', rev: 2 })
+    const [unread] = await preview([CASE_1], [app])
+    assert.deepEqual([unread.changedInApp, unread.appChange, appChangeText(unread)], [true, undefined, 'changed in the app since'])
+    const [stale] = await preview([CASE_1], [app], {}, { lastChanges: new Map([[app.id, entry(1)]]) })
+    assert.equal(appChangeText(stale), 'changed in the app since', 'an entry of another revision says nothing about this one')
+    const [noName] = await preview([CASE_1], [app], {}, { lastChanges: new Map([[app.id, entry(2, '', '')]]) })
+    assert.equal(appChangeText(noName), 'changed in the app on 2026-12-10')
+  })
+  it('does not count an import\'s own edit as a change in the app', async () => {
+    // An earlier upload of the sheet answered "Use the import's": the award is at revision 2, and the same sheet again is simply already imported.
+    const app = saved(await importedCase1(), { rev: 2 })
+    for (const reason of [IMPORT_REASONS.sheetChange, IMPORT_REASONS.addonChange, IMPORT_REASONS.addonRemoved]) {
+      const [row] = await preview([CASE_1], [app], {}, { lastChanges: new Map([[app.id, entry(2, reason)]]) })
+      assert.deepEqual([row.category, row.changedInApp, appChangeText(row)], ['duplicate', false, ''], reason)
+    }
+  })
+  it('counts keeping the app\'s version as a change in the app, without naming the keep as the change (design case 17)', async () => {
+    const app = saved(await importedCase1(), { rev: 3 })
+    const [row] = await preview([CASE_1], [app], {}, { lastChanges: new Map([[app.id, entry(3, IMPORT_REASONS.kept)]]) })
+    assert.equal(appChangeText(row), 'changed in the app since')
+  })
+  it('says nothing for an award never changed after it was made', async () => {
+    const [row] = await preview([CASE_1], [saved(await importedCase1())], {}, { lastChanges: new Map() })
+    assert.deepEqual([row.changedInApp, appChangeText(row)], [false, ''])
   })
 })
 

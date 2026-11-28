@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { ArrowLeft, Check, FileUp, Upload } from 'lucide-react'
-import { correctAward, importAward } from '../../guildApi'
+import { correctAward, getAuditEntries, importAward } from '../../guildApi'
 import { encounterLabel } from '../../shared/game/encounter'
 import { easternDateOf, phaseName } from '../../shared/game/phases'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
-import { answerAllConflicts, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyRows, newCopyChoice, planImport, previewImport, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type PreviewRow, type RowChoice } from './awardImport'
+import { answerAllConflicts, appChangeText, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
 import { RESULT_LABELS, resultCounts, saveImport, type RowResult } from './awardImportSave'
 import { DECISIONS, encounterOf } from './manualAward'
 import { decodeSheetFile, readSheet, SHEET_COLUMNS } from './sheetReader'
@@ -55,9 +55,22 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
   const [frozen, setFrozen] = useState<{ plan: ImportPlan; preview: PreviewRow[] } | null>(null)
   const [progress, setProgress] = useState({ done: 0, total: 0 })
   const [results, setResults] = useState<RowResult[]>([])
+  const [lastChanges, setLastChanges] = useState<ReadonlyMap<string, LastChange>>(() => new Map())
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const context = useMemo((): ImportContext => ({ roster, awards, settings, today }), [roster, awards, settings, today])
+  // The latest Log entry of each award a row meets that was changed after it was made, read once per set of entries (the ids name the revision), so
+  // a Duplicate or Conflict row can say "changed in the app on 2026-12-10 by …". Until it is read, or if the read fails, the row says only that it
+  // was changed. Nothing is read in the VIEW AS preview, where this dialog does not open anyway.
+  const wanted = useMemo(() => lastChangeIds(rows, awards).join(' '), [rows, awards])
+  const previewing = live.identity.isPreviewing
+  useEffect(() => {
+    if (!wanted || previewing) return
+    let current = true
+    getAuditEntries(wanted.split(' ')).then((entries) => { if (current) setLastChanges(lastChangesOf(entries, (at) => easternDateOf(at.getTime()))) }, () => undefined)
+    return () => { current = false }
+  }, [wanted, previewing])
+
+  const context = useMemo((): ImportContext => ({ roster, awards, settings, today, lastChanges }), [roster, awards, settings, today, lastChanges])
   const preview = useMemo(() => previewImport(rows, context, choices), [rows, context, choices])
   const plan = useMemo(() => planImport(rows, context, choices), [rows, context, choices])
   const people = useMemo(() => [...roster].sort((a, b) => fullNameOf(a).localeCompare(fullNameOf(b)) || a.className.localeCompare(b.className)), [roster])
@@ -163,8 +176,8 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
   function reason(row: PreviewRow): string {
     if (row.category === 'error') return row.problems.join(' ')
     if (row.category === 'new' && !row.reason && copyNoOf(row.sourceId) > 1) return ordinal(copyNoOf(row.sourceId))
-    const changed = row.changedInApp && (row.category === 'duplicate' || row.category === 'conflict') ? '; changed in the app since' : ''
-    return `${row.reason}${changed}`
+    const changed = row.category === 'duplicate' || row.category === 'conflict' ? appChangeText(row) : ''
+    return changed ? `${row.reason}; ${changed}` : row.reason
   }
 
   function actions(row: PreviewRow) {

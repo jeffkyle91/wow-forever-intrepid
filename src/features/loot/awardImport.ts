@@ -1,4 +1,5 @@
 import type { AwardChanges, AwardRecord, NewImportedAward } from '../../guildApi.ts'
+import type { AuditEntry } from '../../shared/game/lootAudit.ts'
 import { currentPhaseNo, hasPhaseStarts, phaseNoOf, phaseOfDate, phaseStartOf, type PhaseSettings } from '../../shared/game/phases.ts'
 import { DECISIONS, encounterOf, isRealDate, MANUAL_ENCOUNTER_MAX, MANUAL_ITEM_MAX, MANUAL_NOTE_MAX, possibleDuplicate, SEPARATOR } from './manualAward.ts'
 import type { SheetCells, SheetField, SheetRow } from './sheetReader.ts'
@@ -235,9 +236,14 @@ export type PreviewRow = {
   /** Possible duplicate: the look-alike award in the app, or the earlier row of this import with the same text. */
   lookAlike?: SavedAward
   twinOf?: number
-  /** Conflict: the fields that differ, and whether the award was changed in the app since it was made (the Log has the details). */
+  /** Conflict: the fields that differ. */
   conflicts: ConflictDiff[]
+  /**
+   * Duplicate and Conflict: whether the award was changed in the app since it was made or an import last changed it, and, once its latest Log entry
+   * is read (ImportContext.lastChanges), the day and who. appChangeText words it.
+   */
   changedInApp: boolean
+  appChange?: { day: string; byName: string }
   /** Whether a leader can tick the row, and whether it is ticked now. */
   tickable: boolean
   ticked: boolean
@@ -258,6 +264,54 @@ export type ImportContext = {
   today: string
   /** Defaults to IMPORT_INTO_FINISHED_PHASE. */
   intoFinishedPhase?: boolean
+  /**
+   * The latest Log entry of each award a row meets that was changed after it was made (lastChangeIds, then lastChangesOf), by award id. Missing while
+   * the dialog reads them, or when the read fails: such a row then says only that the award was changed.
+   */
+  lastChanges?: ReadonlyMap<string, LastChange>
+}
+
+/** An award's latest Log entry, as a row that meets the award shows it: its revision, the day it was made ("YYYY-MM-DD", Eastern), who, and the reason. */
+export type LastChange = { rev: number; day: string; byName: string; reason: string }
+
+/** The reasons of an import's own edits. Keeping the app's version over an import is not one: the app's change still stands (design case 17). */
+const IMPORT_CHANGES: readonly string[] = [IMPORT_REASONS.sheetChange, IMPORT_REASONS.addonChange, IMPORT_REASONS.addonRemoved]
+
+/** The Log entries the preview reads: the latest (`award_<id>_<rev>`) of each award a row's id meets that was changed after it was made. */
+export function lastChangeIds(rows: readonly Pick<IdentifiedRow, 'sourceId'>[], awards: readonly SavedAward[]): string[] {
+  const byId = new Map(awards.map((award) => [award.id, award]))
+  const ids = rows.flatMap((row) => {
+    const award = byId.get(row.sourceId)
+    return award && (award.rev ?? 0) > 1 ? [`award_${award.id}_${award.rev}`] : []
+  })
+  return [...new Set(ids)].sort()
+}
+
+/** The entries read for lastChangeIds, by award id. `dayOf` gives the day an entry was made (easternDateOf in the app; the model never reads the clock). */
+export function lastChangesOf(entries: readonly Pick<AuditEntry, 'targetType' | 'targetId' | 'rev' | 'at' | 'byName' | 'reason'>[], dayOf: (at: Date) => string): Map<string, LastChange> {
+  return new Map(entries.filter((entry) => entry.targetType === 'award').map((entry) => [entry.targetId, { rev: entry.rev, day: entry.at ? dayOf(entry.at) : '', byName: entry.byName, reason: entry.reason }]))
+}
+
+/**
+ * Whether a saved award was changed in the app since it was made or since an import last changed it (design section 7, Conflicts), and, from its
+ * latest Log entry, when and by whom. An import's own edit is no change in the app. Until the entry is read, or when it is for another revision, a
+ * revision above 1 counts as a change with no details; so does keeping the app's version, whose entry is the keep, not the change.
+ */
+function changeInApp(saved: SavedAward, lastChanges: ImportContext['lastChanges']): Pick<PreviewRow, 'changedInApp' | 'appChange'> {
+  const rev = saved.rev ?? 0
+  if (rev <= 1) return { changedInApp: false }
+  const last = lastChanges?.get(saved.id)
+  if (!last || last.rev !== rev || last.reason === IMPORT_REASONS.kept) return { changedInApp: true }
+  if (IMPORT_CHANGES.includes(last.reason)) return { changedInApp: false }
+  return { changedInApp: true, appChange: { day: last.day, byName: last.byName } }
+}
+
+/** What a Duplicate or Conflict row says about it: "changed in the app on 2026-12-10 by Mirelle Dunmore", "changed in the app since", or ''. */
+export function appChangeText(row: Pick<PreviewRow, 'changedInApp' | 'appChange'>): string {
+  if (!row.changedInApp) return ''
+  const on = row.appChange?.day ? ` on ${row.appChange.day}` : ''
+  const by = row.appChange?.byName ? ` by ${row.appChange.byName}` : ''
+  return on || by ? `changed in the app${on}${by}` : 'changed in the app since'
 }
 
 const FIELDS_OF_TEXT: readonly SheetField[] = ['raidDate', 'character', 'item', 'itemId', 'dungeon', 'boss', 'decidedBy', 'note', 'recordedBy']
@@ -372,12 +426,12 @@ export function previewImport(rows: readonly IdentifiedRow[], context: ImportCon
     if (saved) {
       const kept = award(phaseNoOf(saved))
       const conflicts = differences(saved, kept, fullName, character.fullName)
-      const changedInApp = (saved.rev ?? 0) > 1
-      if (!conflicts.length) return { ...shown, category: 'duplicate', award: kept, saved, changedInApp, reason: 'already imported' }
+      const changed = changeInApp(saved, context.lastChanges)
+      if (!conflicts.length) return { ...shown, category: 'duplicate', award: kept, saved, ...changed, reason: 'already imported' }
       const answer = answerFor(choice.conflict, conflicts)
       const outcome = answer === undefined ? 'none' : Object.values(answer).includes('import') ? 'change' : 'keep'
       const reason = `differs from the app: ${conflicts.map((diff) => CONFLICT_LABELS[diff.field].toLowerCase()).join(', ')}`
-      return { ...shown, category: 'conflict', award: kept, saved, conflicts, changedInApp, reason, ...(answer ? { answer } : {}), outcome }
+      return { ...shown, category: 'conflict', award: kept, saved, conflicts, ...changed, reason, ...(answer ? { answer } : {}), outcome }
     }
 
     const phase = importPhase(context.settings, fields.awardedAt, intoFinished)

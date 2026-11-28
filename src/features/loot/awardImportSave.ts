@@ -1,5 +1,5 @@
 import type { AwardChanges, AwardRecord, NewImportedAward } from '../../guildApi.ts'
-import type { ImportCategory, ImportPlan, PreviewRow } from './awardImport.ts'
+import { appChangeText, type ImportCategory, type ImportPlan, type PreviewRow } from './awardImport.ts'
 
 // Saving an import (LOOT-005, docs/design/award-import.md section 7): the confirmed plan written one row at a time, and what happened to every row.
 // Each new award is its own batch (guildApi importAward) and each answered conflict its own audited edit (correctAward), so a row the rules refuse
@@ -29,7 +29,7 @@ export function refusalText(error: unknown): string {
 /** Why a row the plan does not write was left out. */
 function skippedText(row: PreviewRow | undefined): { kind: ResultKind; text: string } {
   if (!row) return { kind: 'skipped', text: '' }
-  if (row.category === 'duplicate') return { kind: 'already', text: row.changedInApp ? 'already imported; changed in the app since' : 'already imported' }
+  if (row.category === 'duplicate') return { kind: 'already', text: ['already imported', appChangeText(row)].filter(Boolean).join('; ') }
   const why: Partial<Record<ImportCategory, string>> = { error: row.problems.join(' '), skipped: row.reason, unmatched: 'no character picked', conflict: 'not answered' }
   return { kind: 'skipped', text: why[row.category] ?? 'not ticked' }
 }

@@ -98,6 +98,17 @@ describe('saveImport', () => {
     ])
     assert.deepEqual(resultCounts(results), [{ kind: 'already', count: 1 }, { kind: 'skipped', count: 4 }])
   })
+
+  it('says when and by whom an already imported award was changed in the app, once the Log entry is read', async () => {
+    const rows = await rowsOf('2026-12-09,Jorren Ashvale,Example Helm,,Example Keep,First Boss,Roll,,')
+    const [helm] = previewImport(rows, context())
+    assert.ok(helm.award)
+    const awards: SavedAward[] = [{ ...helm.award, id: helm.award.sourceId, priorityId: '', prioritySnapshot: [], councilNoteSnapshot: '', rev: 2 }]
+    const lastChanges = new Map([[helm.award.sourceId, { rev: 2, day: '2026-12-10', byName: 'Mirelle Dunmore', reason: 'Wrong night' }]])
+    const read = { ...context(awards), lastChanges }
+    const results = await saveImport(planImport(rows, read), previewImport(rows, read), writers())
+    assert.deepEqual(results, [{ rowNo: 2, kind: 'already', text: 'already imported; changed in the app on 2026-12-10 by Mirelle Dunmore' }])
+  })
 })
 
 describe('refusals', () => {

@@ -850,13 +850,14 @@ export async function correctAward(award: AwardRecord, changes: AwardChanges, wh
 }
 
 /**
- * Removes an award that was a mistake: it is kept, marked removed, and stops counting. A reason is required. An import that removes an addon award also
- * gives the revision it took (`sourceRev`), saved in the same entry.
+ * Removes an award that was a mistake: it is kept, marked removed, and stops counting. A reason is required, and it is also the award's removedReason.
+ * An import that takes an addon award's removal (award-import.md, Conflicts) passes what else it takes from the addon's copy in `also`: the revision
+ * (`sourceRev`) and any field picked from the import. It is one edit with one entry, whose action is the removal.
  */
-export async function removeAward(award: AwardRecord, reason: string, who: AuditWho, sourceRev?: number) {
+export async function removeAward(award: AwardRecord, reason: string, who: AuditWho, also: AwardChanges = {}) {
   const why = reason.trim()
   if (!why) throw new Error('Give a reason for removing the award.')
-  await writeAwardChange(award, { status: 'removed', removedReason: why, ...(sourceRev === undefined ? {} : { sourceRev }) }, 'remove', who, why)
+  await writeAwardChange(award, { ...also, status: 'removed', removedReason: why }, 'remove', who, why)
 }
 
 /** The newest `max` entries of the audit log, live. Every guild member can read it; nobody can change or delete an entry. */

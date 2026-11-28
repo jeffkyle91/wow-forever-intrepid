@@ -1,6 +1,6 @@
 # Design: importing awards (LOOT-005)
 
-Status: design for review, 2026-10-30. Update 2026-11-28: the spreadsheet importer and the section 9 rules (items 1 to 7) are built locally on `feat/award-import`, not in a PR yet; the addon's awards string is not. Open question 1 still awaits the maintainer, so the columns, `recordedBy` and saving into a finished phase are each built to be dropped. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
+Status: design for review, 2026-10-30. Update 2026-11-28: the spreadsheet importer and the section 9 rules (items 1 to 7) are built locally on `feat/award-import`, not in a PR yet; the addon's awards string is not. Open question 1 still awaits the maintainer, so the columns, `recordedBy` and saving into a finished phase are each built to be dropped. Built differently from section 4: Recently recorded and Fix receipt name the uploader only when the viewer knows the name (their own import, or a Guild Leader); the Log always does. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
 
 ## Why
 
@@ -47,7 +47,7 @@ One row per item handed out. If two copies go to one person, that's two rows. Th
 
 **Reading the text.**
 - **Two ways in.** Text copied from Google Sheets or Excel arrives tab-separated; a downloaded `.csv` is comma-separated. The reader tells them apart from the header line.
-- **Quoting and encoding.** Quoted fields follow RFC 4180: a comma, a tab or a line break inside quotes is text, and `""` is one quote. A UTF-8 byte order mark is dropped.
+- **Quoting and encoding.** Quoted fields follow RFC 4180: a comma, a tab or a line break inside quotes is text, and `""` is one quote. A UTF-8 byte order mark is dropped. A picked file must be UTF-8; any other encoding (Excel's plain "CSV (Comma delimited)" on Windows) is refused with "Save the sheet as CSV UTF-8 and pick it again."
 - **Headers.** They match ignoring case and surrounding spaces. A missing required column, an unknown column or a repeated column refuses the whole import and names the columns. Blank rows are ignored.
 - **Spaces.** Leading and trailing spaces are trimmed from every cell.
 
@@ -112,7 +112,7 @@ This differs from the addon draft (`exchange-v0` section 6.3), which fills the s
   - ***n* counts copies:** it counts the identical keys up to and including this row in the same paste or file (1, 2, …). Two real copies to one person on one night, written as two rows, get `-1` and `-2`.
   - **The same sheet uploaded again** gives the same ids, so every row shows as already imported.
   - **Note, Decided by and Recorded by aren't in the key**, so editing them after an import doesn't make a new award. A changed note or Decided by shows as a Conflict, and the uploader picks which version to keep ([Conflicts](#conflicts)). Recorded by is shown, never compared.
-  - **Uploading only part of a sheet** can give a second copy *n* = 1. It then shows "already imported", and the leader can choose "It's another copy", which saves it with the next free *n*.
+  - **Uploading only part of a sheet** can give a second copy *n* = 1. It then shows "already imported", or a Conflict when its Decided by or note differs from the first copy's, and the leader can choose "It's another copy", which saves it with the next free *n*.
 
 **The existing look-alike test** (`possibleDuplicate` in `manualAward.ts`) still runs on every row that has no id match: same character, same item name, raid dates within one day, not removed. It only warns, because two copies of an item can truly drop to one person on one night.
 

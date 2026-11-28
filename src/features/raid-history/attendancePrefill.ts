@@ -104,6 +104,7 @@ export function prefillAttendance(
       className: character.className || null,
       specialization: character.specialization || null,
       role: roleOrNull(character.role),
+      savedLate: null,
     })
   }
   return rows.sort((left, right) => left.name.localeCompare(right.name) || left.key.localeCompare(right.key))

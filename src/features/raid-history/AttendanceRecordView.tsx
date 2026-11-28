@@ -3,7 +3,7 @@ import type { RaidRecord } from '../../guildApi'
 import { ATTENDANCE_CATEGORIES, attendanceCategoryLabel, attendanceCellText, attendanceCounts, isBenchCategory, type AttendanceRecord } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
 import { entryLines, entryTime, entryTitle } from './attendanceHistory'
-import { groupByRole, raidDateLabel, rowsFromRecord } from './attendanceRows'
+import { editorRowCredit, groupByRole, raidDateLabel, rowsFromRecord } from './attendanceRows'
 import { useAttendanceLog } from './useAttendance'
 
 /** A raid's saved attendance, grouped by role, with Edit attendance and the raid's history: who saved, when, why, and per person what changed. */
@@ -36,7 +36,7 @@ export function AttendanceRecordView({ raid, record, ctx, onEdit }: { raid: Raid
           const unconfirmed = isBenchCategory(row.category) && !row.ready
           return <li key={row.key} className={`raid-attendance-row raid-attendance-row-${row.category}`}>
             <div className="raid-attendance-who"><strong>{row.name}</strong>{detail && <small>{detail}</small>}</div>
-            <span className={`raid-attendance-chip raid-attendance-chip-${row.category}${unconfirmed ? ' raid-attendance-chip-unconfirmed' : ''}`}>{attendanceCellText(row)}</span>
+            <span className={`raid-attendance-chip raid-attendance-chip-${row.category}${unconfirmed ? ' raid-attendance-chip-unconfirmed' : ''}`}>{attendanceCellText({ ...row, credit: editorRowCredit(row) })}</span>
           </li>
         })}
       </ul>

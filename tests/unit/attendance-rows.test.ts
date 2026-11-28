@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { countsText, entryLines, entryTitle } from '../../src/features/raid-history/attendanceHistory.ts'
 import {
-  earliestDate, editorWarnings, groupByRole, recordableRaids, rosterChoiceLabel, rosterChoices, rosterPersonKey, rowFromRoster, rowsFromRecord, rowsToPeople, type EditorRow,
+  earliestDate, editorRowCredit, editorWarnings, groupByRole, recordableRaids, rosterChoiceLabel, rosterChoices, rosterPersonKey, rowFromRoster, rowsFromRecord, rowsToPeople, type EditorRow,
 } from '../../src/features/raid-history/attendanceRows.ts'
-import { attendanceCounts, readAttendanceRecord, type AttendanceRow } from '../../src/shared/raids/attendance.ts'
+import { attendanceChange, attendanceCounts, attendancePeopleProblems, readAttendanceRecord, type AttendanceRow } from '../../src/shared/raids/attendance.ts'
 
 const NOW = Date.parse('2026-12-10T12:00:00Z')
 const HOUR = 3_600_000
@@ -33,7 +33,7 @@ describe('the raids listed', () => {
 })
 
 const editorRow = (overrides: Partial<EditorRow> = {}): EditorRow => ({
-  key: 'uid:uid-a', name: 'Jorren Ashvale', category: 'in', lateStep: null, ready: false, characterId: 'char-a', characterName: 'Jorren', className: 'Warrior', specialization: 'Protection', role: 'Tank',
+  key: 'uid:uid-a', name: 'Jorren Ashvale', category: 'in', lateStep: null, ready: false, characterId: 'char-a', characterName: 'Jorren', className: 'Warrior', specialization: 'Protection', role: 'Tank', savedLate: null,
   ...overrides,
 })
 
@@ -67,6 +67,24 @@ describe('the rows of the editor', () => {
     const record = readAttendanceRecord('raid-1', { raidDate: '2026-12-09', raidName: 'Invented Night', people: rowsToPeople(rows).people, rev: 1 })
     assert.ok(record)
     assert.deepEqual(rowsFromRecord(record), rows)
+  })
+
+  test('a stored Late row keeps the credit it was saved with while it stays at that step', () => {
+    // Saved when "15 to 60 minutes" earned 0.4 of a raid; it earns ½ now.
+    const stored = { 'uid:b': { name: 'Garrick Vole', category: 'late', lateStep: '15-60', credit: 0.4, characterId: 'char-b', characterName: 'Garrick', className: 'Rogue', specialization: 'Combat', role: 'Melee' } }
+    const raid = { raidDate: '2026-12-09', raidName: 'Invented Night' }
+    const record = readAttendanceRecord('raid-1', { ...raid, people: stored, rev: 1 })
+    assert.ok(record)
+    const [row] = rowsFromRecord(record)
+    assert.deepEqual(row.savedLate, { lateStep: '15-60', credit: 0.4 })
+    assert.equal(editorRowCredit(row), 0.4)
+    const { people } = rowsToPeople([row])
+    assert.deepEqual(people, stored, 'an untouched row is saved exactly as it was')
+    assert.equal(attendanceChange(record, { ...raid, people }), null, 'opening a correction changes nothing')
+    assert.deepEqual(attendancePeopleProblems(people, record.people), [])
+    assert.equal(editorRowCredit({ ...row, lateStep: 'over-60' }), 0.25, 'a new step earns what it earns now')
+    assert.equal(editorRowCredit({ ...row, category: 'in' }), 1)
+    assert.deepEqual(attendancePeopleProblems(rowsToPeople([{ ...row, lateStep: 'over-60' }]).people, record.people), [])
   })
 
   test('the warnings before saving count Late rows with no step and unticked bench rows', () => {

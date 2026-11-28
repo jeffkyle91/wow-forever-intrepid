@@ -18,7 +18,7 @@ import {
   type AttendanceRecord,
 } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
-import { editorWarnings, groupByRole, rosterChoiceLabel, rosterChoices, rowFromRoster, rowsToPeople, type EditorRow } from './attendanceRows'
+import { editorRowCredit, editorWarnings, groupByRole, rosterChoiceLabel, rosterChoices, rowFromRoster, rowsToPeople, type EditorRow } from './attendanceRows'
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
@@ -145,7 +145,7 @@ function EditorLine({ row, disabled, onChange }: { row: EditorRow; disabled: boo
       {row.category === 'late' && <select aria-label={`How late ${row.name} was`} className={row.lateStep ? undefined : 'raid-attendance-missing'} value={row.lateStep ?? ''} disabled={disabled}
         onChange={(event) => { if (isLateStep(event.target.value)) onChange({ lateStep: event.target.value }) }}>
         <option value="" disabled>How late?</option>
-        {LATE_STEPS.map((step) => <option key={step} value={step}>{lateStepLabel[step]} ({creditText(LATE_CREDIT[step])} of a raid)</option>)}
+        {LATE_STEPS.map((step) => <option key={step} value={step}>{lateStepLabel[step]} ({creditText(editorRowCredit({ ...row, lateStep: step }) ?? LATE_CREDIT[step])} of a raid)</option>)}
       </select>}
       {isBenchCategory(row.category) && <label className="raid-attendance-ready">
         <input type="checkbox" checked={row.ready} disabled={disabled} onChange={(event) => onChange({ ready: event.target.checked })} /> Ready and around

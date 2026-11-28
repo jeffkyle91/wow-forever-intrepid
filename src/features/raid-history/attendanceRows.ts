@@ -1,6 +1,7 @@
 // The Attendance section of Raid History (RAID-005): which raids can be recorded, and the editor's rows. Pure, so Node tests it; the components only draw
 // what these return. A row here is a stored row (shared/raids/attendance.ts) while it is being edited: a Late row may not have its step yet, which the
-// editor refuses to save, and the credit is worked out only when it is saved.
+// editor refuses to save, and the credit is worked out when it is saved (editorRowCredit), except that a stored Late row keeps the credit it was saved
+// with while it stays at the step it was saved with.
 import type { PlayerRecord } from '../../shared/game/players.ts'
 import type { Role } from '../../shared/game/classes.ts'
 import {
@@ -25,6 +26,11 @@ export type EditorRow = {
   className: string | null
   specialization: string | null
   role: Role | null
+  /**
+   * For a Late row read from a record, the step and the credit it was saved with; null for any other row. The row keeps that credit while it stays Late
+   * at that step, so a correction never rewrites a past figure when the late steps have changed since.
+   */
+  savedLate: { lateStep: LateStep; credit: number } | null
 }
 
 type ListedRaid = { id: string; date: string; status?: string; startsAt?: { toMillis(): number } }
@@ -70,7 +76,14 @@ export function rowsFromRecord(record: Pick<AttendanceRecord, 'people'>): Editor
     className: row.className,
     specialization: row.specialization,
     role: row.role,
+    savedLate: row.category === 'late' && row.lateStep ? { lateStep: row.lateStep, credit: row.credit } : null,
   }))
+}
+
+/** What a row earns as it stands: its saved credit while it is Late at the step it was saved with, else what it earns now (null for Late with no step). */
+export function editorRowCredit(row: Pick<EditorRow, 'category' | 'lateStep' | 'ready' | 'savedLate'>): number | null {
+  if (row.category === 'late' && row.savedLate && row.lateStep === row.savedLate.lateStep) return row.savedLate.credit
+  return attendanceCredit(row.category, row.lateStep, row.ready)
 }
 
 /**
@@ -81,7 +94,7 @@ export function rowsToPeople(rows: readonly EditorRow[]): { people: AttendancePe
   const people: AttendancePeople = {}
   const missingStep: string[] = []
   for (const row of rows) {
-    const credit = attendanceCredit(row.category, row.lateStep, row.ready)
+    const credit = editorRowCredit(row)
     if (credit === null) { missingStep.push(row.name); continue }
     const saved: AttendanceRow = {
       name: row.name,
@@ -171,5 +184,6 @@ export function rowFromRoster(character: RosterCharacter, roster: readonly Roste
     className: character.className || null,
     specialization: character.specialization || null,
     role: roleOrNull(character.role),
+    savedLate: null,
   }
 }

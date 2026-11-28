@@ -124,7 +124,7 @@ describe('what refuses the whole import', () => {
     assert.deepEqual(read(`${CSV_HEADER}, item `, '2026-12-09,Jorren Ashvale,Example Helm,,,,Roll,,,').problems, ['Repeated column: Item.'])
   })
   it('lists every problem at once', () => {
-    assert.deepEqual(read('Raid date,Character,Item,Item,Colour', '2026-12-09,Jorren Ashvale,Example Helm,,').problems, ['Missing column: Decided by.', 'Unknown column: Colour.', 'Repeated column: Item.'])
+    assert.deepEqual(read('Raid date,Character,Item,Item,Color', '2026-12-09,Jorren Ashvale,Example Helm,,').problems, ['Missing column: Decided by.', 'Unknown column: Color.', 'Repeated column: Item.'])
   })
   it('refuses a column with no header that holds text, naming its place', () => {
     assert.deepEqual(read(`${CSV_HEADER},`, '2026-12-09,Jorren Ashvale,Example Helm,,,,Roll,,,stray').problems, ['Column 10 has text but no header.'])

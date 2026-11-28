@@ -158,6 +158,11 @@ describe('telling an addon string from a spreadsheet (pasteKind)', () => {
     assert.equal(pasteKind(fixture('cases/awards-ok-wrapped.txt')), 'string')
   })
 
+  it('is a string even when a note in it reads like a column header', () => {
+    const text = envelope('awards', JSON.stringify({ schema: 1, id: 'a-test-0001', at: 1796875200, by: 'IntrepidManager/test', awards: [{ id: 's-a-1', note: 'Gave it, Item, Note' }] }))
+    assert.equal(pasteKind(text), 'string')
+  })
+
   it('is a string for a newer envelope, so the reader can say to update', () => {
     assert.equal(pasteKind('IM2:awards:j:2:{}:00000000'), 'string')
     const paste = readAwardsPaste('IM2:awards:j:2:{}:00000000')

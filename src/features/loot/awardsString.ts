@@ -172,14 +172,16 @@ export function readAwardsPaste(text: string): AwardsPaste {
 const headerKey = (text: string) => text.trim().toLowerCase()
 const SHEET_HEADERS = new Set(SHEET_COLUMNS.map((column) => headerKey(column.header)))
 
+const PREFIX = /IM[0-9]+:/
+
 /**
  * Whether the paste box holds an exchange string or a spreadsheet. A string has an envelope prefix (`IM1:`, or `IM` and another number and `:`, which
  * the reader answers with E_VERSION) somewhere once line breaks and tabs are gone (section 1.1 steps 1 and 2: a string a chat window wrapped, or with
- * words before it, still reads). A sheet whose first row is its header stays a sheet, even when a note in it happens to hold "IM1:". Anything else is
- * read as a sheet, so text that is neither gets the sheet's own message about its headers.
+ * words before it, still reads). A sheet whose first row is its header (a row with no prefix in it) stays a sheet, even when a note further down
+ * happens to hold "IM1:". Anything else is read as a sheet, so text that is neither gets the sheet's own message about its headers.
  */
 export function pasteKind(text: string): 'string' | 'sheet' {
   const firstLine = text.replace(/^﻿/, '').split(/\r\n|\n|\r/).find((line) => line.trim() !== '') ?? ''
-  if (firstLine.split(/[\t,]/).some((cell) => SHEET_HEADERS.has(headerKey(cell.replace(/^"|"$/g, ''))))) return 'sheet'
-  return /IM[0-9]+:/.test(text.replace(/[\r\n\t]/g, '')) ? 'string' : 'sheet'
+  const header = !PREFIX.test(firstLine) && firstLine.split(/[\t,]/).some((cell) => SHEET_HEADERS.has(headerKey(cell.replace(/^"|"$/g, ''))))
+  return !header && PREFIX.test(text.replace(/[\r\n\t]/g, '')) ? 'string' : 'sheet'
 }

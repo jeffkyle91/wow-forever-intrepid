@@ -402,6 +402,20 @@ export function answerAllConflicts(preview: readonly PreviewRow[], answer: Confl
   return next
 }
 
+/**
+ * Which "It's another copy" control a row offers: Skip or It's another copy on a Possible duplicate (anotherCopy); the link on a row whose id the app
+ * already has, Duplicate or Conflict (newCopy), because a second copy uploaded on its own meets the first copy's award, and its Decided by or note may
+ * differ (design section 6, worked example 3); or the link that takes newCopy back.
+ */
+export function copyControl(row: Pick<PreviewRow, 'category' | 'newCopy'>): 'look-alike' | 'new-copy' | 'undo' | undefined {
+  if (row.newCopy) return 'undo'
+  if (row.category === 'possible-duplicate') return 'look-alike'
+  return row.category === 'duplicate' || row.category === 'conflict' ? 'new-copy' : undefined
+}
+
+/** What "It's another copy" (on) and "Not another copy" (off) choose on a Duplicate or Conflict row: the row starts ticked, and a conflict answer is dropped. */
+export const newCopyChoice = (on: boolean): RowChoice => ({ newCopy: on, tick: undefined, conflict: undefined })
+
 // Saving (design section 7, Conflicts).
 
 export type ImportPlan = {

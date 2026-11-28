@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
-  answerAllConflicts, BEFORE_CURRENT_PHASE, BEFORE_DATED_PHASES, conflictChanges, copyNoOf, IMPORT_INTO_FINISHED_PHASE, IMPORT_REASONS, identifyRows, importKey, importPhase,
-  importSummary, matchCharacter, nextFreeSourceId, planImport, previewImport, rowFields, sheetHash, sheetKey,
+  answerAllConflicts, BEFORE_CURRENT_PHASE, BEFORE_DATED_PHASES, conflictChanges, copyControl, copyNoOf, IMPORT_INTO_FINISHED_PHASE, IMPORT_REASONS, identifyRows, importKey, importPhase,
+  importSummary, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, rowFields, sheetHash, sheetKey,
   type IdentifiedRow, type ImportChoices, type ImportContext, type NewImportedAward, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { readSheet, SHEET_COLUMNS, type SheetCells } from '../../src/features/loot/sheetReader.ts'
@@ -272,6 +272,32 @@ describe('the worked examples (design section 6)', () => {
     assert.deepEqual(rows.map((row) => copyNoOf(row.sourceId)), [1, 2])
     assert.equal(rows[0].sourceId.replace(/-1$/, ''), rows[1].sourceId.replace(/-2$/, ''))
   })
+  it('3. Two real copies uploaded one row at a time: the second meets the first as a Conflict, and "It\'s another copy" saves it as -2', async () => {
+    const council = '2026-12-09,Mirelle Dunmore,Example Band,900002,Example Keep,Second Boss,Council,,'
+    const roll = '2026-12-09,Mirelle Dunmore,Example Band,900002,Example Keep,Second Boss,Roll,,'
+    const [first] = await preview([council])
+    assert.deepEqual([first.category, copyNoOf(first.sourceId)], ['new', 1])
+    const app = [saved(first.award as NewImportedAward)]
+
+    // Decided by is not in the id, so the second copy alone gets -1 too and differs from the first copy's award.
+    const [second] = await preview([roll], app)
+    assert.deepEqual([second.category, second.sourceId, second.reason], ['conflict', first.sourceId, 'differs from the app: decided by'])
+    assert.equal(copyControl(second), 'new-copy', 'the dialog offers "It\'s another copy" on the Conflict row')
+
+    const rows = await rowsOf(roll)
+    const answered: ImportChoices = { 2: { conflict: 'import' } }
+    const choices: ImportChoices = { 2: { ...answered[2], ...newCopyChoice(true) } }
+    const [copy] = previewImport(rows, context(app), choices)
+    assert.deepEqual([copy.category, copy.reason, copyNoOf(copy.sourceId), copy.award?.decision, copy.outcome], ['new', 'another copy', 2, 'roll', 'import'])
+    assert.equal(copyControl(copy), 'undo')
+    const plan = planImport(rows, context(app), choices)
+    assert.deepEqual([plan.imports.map((write) => write.award.sourceId), plan.edits], [[copy.sourceId], []], 'the first copy is left as it is')
+
+    // "Not another copy" makes it the unanswered Conflict again; the same two rows uploaded together later are both already imported.
+    assert.deepEqual(previewImport(rows, context(app), { 2: { ...choices[2], ...newCopyChoice(false) } }).map((row) => [row.category, row.outcome]), [['conflict', 'none']])
+    const both = await preview([council, roll], [...app, saved(copy.award as NewImportedAward)])
+    assert.deepEqual(both.map((row) => row.category), ['duplicate', 'duplicate'])
+  })
   it('4. Uploaded twice by two leaders: Duplicate', async () => {
     const [row] = await preview([CASE_1], [saved(await importedCase1(), { createdBy: 'uid-leader-b' })])
     assert.equal(row.category, 'duplicate')
@@ -439,6 +465,12 @@ describe('the preview beyond the worked examples', () => {
     const first = await importedCase1()
     const rows = await preview([CASE_1, '2026-12-09,Jorren Ashvale,Example Helm,,,,Council,,'], [saved(first)], { 2: { newCopy: true } })
     assert.deepEqual(rows.map((row) => copyNoOf(row.sourceId)), [3, 2])
+  })
+  it('offers "It\'s another copy" on Possible duplicate, Duplicate and Conflict rows, and "Not another copy" once a row has a new id', () => {
+    const offered = (['new', 'duplicate', 'possible-duplicate', 'unmatched', 'skipped', 'error', 'conflict'] as const).map((category) => copyControl({ category, newCopy: false }))
+    assert.deepEqual(offered, [undefined, 'new-copy', 'look-alike', undefined, undefined, undefined, 'new-copy'])
+    assert.equal(copyControl({ category: 'error', newCopy: true }), 'undo', 'a new copy that cannot be saved can still be taken back')
+    assert.deepEqual(newCopyChoice(true), { newCopy: true, tick: undefined, conflict: undefined })
   })
   it('"It\'s another copy" on a look-alike never becomes a new copy when another leader saves the same row meanwhile (worked examples 4 and 5)', async () => {
     // Leader B answers a Possible duplicate; leader A then saves the same sheet, so the row's own id shows up in B's live preview.

@@ -5,7 +5,7 @@ import { encounterLabel } from '../../shared/game/encounter'
 import { easternDateOf, phaseName } from '../../shared/game/phases'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
-import { answerAllConflicts, CONFLICT_LABELS, copyNoOf, fullNameOf, identifyRows, planImport, previewImport, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type PreviewRow, type RowChoice } from './awardImport'
+import { answerAllConflicts, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyRows, newCopyChoice, planImport, previewImport, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type PreviewRow, type RowChoice } from './awardImport'
 import { RESULT_LABELS, resultCounts, saveImport, type RowResult } from './awardImportSave'
 import { DECISIONS, encounterOf } from './manualAward'
 import { readSheet, SHEET_COLUMNS } from './sheetReader'
@@ -168,18 +168,19 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
 
   function actions(row: PreviewRow) {
     const pickable = row.unmatched !== undefined && row.character?.how !== 'remembered' && !row.newCopy
+    const copy = copyControl(row)
     return <>
       {pickable && <label className="import-pick">Character<select value={choices[row.rowNo]?.pick ?? ''} disabled={busy} onChange={(event) => choose(row.rowNo, { pick: event.target.value || undefined })}>
         <option value="">Pick a character</option>
         {people.map((player) => <option key={player.id} value={player.id}>{fullNameOf(player)} ({player.className})</option>)}
       </select></label>}
-      {row.category === 'possible-duplicate' && <div className="segmented-control import-choice" role="group" aria-label={`Row ${row.rowNo}`}>
+      {copy === 'look-alike' && <div className="segmented-control import-choice" role="group" aria-label={`Row ${row.rowNo}`}>
         <button type="button" className={!row.ticked ? 'segment selected' : 'segment'} aria-pressed={!row.ticked} disabled={busy} onClick={() => choose(row.rowNo, { tick: false, anotherCopy: false })}>Skip</button>
         <button type="button" className={row.ticked ? 'segment selected' : 'segment'} aria-pressed={row.ticked} disabled={busy} onClick={() => choose(row.rowNo, { tick: true, anotherCopy: true })}>It&apos;s another copy</button>
       </div>}
-      {row.category === 'duplicate' && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, { newCopy: true, tick: undefined })}>It&apos;s another copy</button>}
-      {row.newCopy && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, { newCopy: false, tick: undefined })}>Not another copy</button>}
       {row.category === 'conflict' && conflict(row)}
+      {copy === 'new-copy' && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, newCopyChoice(true))}>It&apos;s another copy</button>}
+      {copy === 'undo' && <button type="button" className="import-link" disabled={busy} onClick={() => choose(row.rowNo, newCopyChoice(false))}>Not another copy</button>}
     </>
   }
 

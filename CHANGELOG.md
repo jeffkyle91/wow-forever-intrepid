@@ -8,6 +8,8 @@ These entries reconcile changes present in verified production releases. They do
 
 - Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request. (MEMBER-012)
 - Guild Roster displays each character's first name and surname when available.
+- Guild and Raid Leaders can press **Import awards** on Loot priorities to bring a night's awards in from the loot spreadsheet, pasted or as a .csv file. A preview flags errors, duplicates and changes, and nothing is saved until you confirm. (LOOT-005)
+- An imported award says in the Log and in Recently recorded who uploaded it, the raid night it was decided and who wrote the row. (LOOT-005)
 
 ## 2026-11-14 - 427f745
 

@@ -1,6 +1,6 @@
 # Design: importing awards (LOOT-005)
 
-Status: design for review, 2026-10-30. Nothing is built. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
+Status: design for review, 2026-10-30. Update 2026-11-28: the spreadsheet importer and the section 9 rules (items 1 to 7) are built locally on `feat/award-import`, not in a PR yet; the addon's awards string is not. Open question 1 still awaits the maintainer, so the columns, `recordedBy` and saving into a finished phase are each built to be dropped. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
 
 ## Why
 
@@ -216,7 +216,7 @@ A row **conflicts** when the app already has an award with its source id, and th
 None of these are made here. Each needs its own commit and rules tests when the importer is built.
 
 1. **New award fields:** `sourceKind`, `sourceId`, `sourceRev` (addon awards only), `sourcePriority`, `recordedBy` and `itemId`, all optional for a manual award. When `sourceId` is present, the document id must equal it, and it starts with `sheet-` or `addon-`.
-2. **The Log entry's field list grows.** It lists the manual award's 8 fields plus the import fields it has, at most 14. That's inside the cap of 20 changed fields per entry (`validAuditEntry` in `firestore.rules`).
+2. **The Log entry's field list grows.** It lists the manual award's 8 fields plus the import fields it has, at most 13 (12 for a spreadsheet row). That's inside the cap of 20 changed fields per entry (`validAuditEntry` in `firestore.rules`).
 3. **Expression headroom.** A request may use 1,000 expressions, and the widest award entry has about 60 to spare (the comment above the award fields in `firestore.rules`). The new fields must re-run the widest tests in `roster-ids.test.ts`, `loot-tables.test.ts` and `batch-budget.test.ts`.
 4. **Saving into a finished phase.** Today an award's `phaseNo` must be the current phase. The loot owner decided on 2026-10-19 that imports may go into a finished phase. Proposal: an award with a `sourceKind` may name any phase up to the current one, and its Log entry says it was imported.
 5. **A rules test pins that a second import of a row is refused.** That's an update to an existing document, not a create.

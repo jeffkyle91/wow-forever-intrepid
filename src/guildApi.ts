@@ -767,13 +767,18 @@ export async function recordManualAward(award: NewManualAward, who: AuditWho) {
   return ref.id
 }
 
-/** importAward found the award already in the app: its id (the row's source id) is taken, by an earlier import or by another leader a moment ago. */
+/**
+ * importAward found the award already in the app: its id (the row's source id) is taken, by an earlier import or by another leader a moment ago.
+ * `storedRev` is the addon revision the stored award holds (`sourceRev`), when it has one: lower than the row's, another leader saved an older copy.
+ */
 export class AwardAlreadyImportedError extends Error {
   readonly sourceId: string
-  constructor(sourceId: string) {
+  readonly storedRev?: number
+  constructor(sourceId: string, storedRev?: number) {
     super('This award was already imported.')
     this.name = 'AwardAlreadyImportedError'
     this.sourceId = sourceId
+    if (storedRev !== undefined) this.storedRev = storedRev
   }
 }
 
@@ -782,8 +787,9 @@ const IMPORT_SOURCE_ID = /^(sheet|addon)-[A-Za-z0-9_-]{1,94}$/
 /**
  * Saves one imported award (LOOT-005) in one batch: the award at its source id, at revision 1, and its entry `award_{sourceId}_1`, which lists where it
  * came from. A batch holds one row, so a row the rules refuse never sinks another, and a retry is safe because the id is fixed. When the id is taken the
- * rules refuse the write (it would be an edit of the award that is there) and this throws AwardAlreadyImportedError; any other refusal or failure is
- * thrown as it came. Changing an award already imported is correctAward or removeAward, with the reason the import gives.
+ * rules refuse the write (it would be an edit of the award that is there) and this throws AwardAlreadyImportedError, with the stored award's addon
+ * revision; any other refusal or failure is thrown as it came. Changing an award already imported is correctAward or removeAward, with the reason the
+ * import gives.
  */
 export async function importAward(award: NewImportedAward, who: AuditWho): Promise<void> {
   if (!IMPORT_SOURCE_ID.test(award.sourceId) || !award.sourceId.startsWith(`${award.sourceKind}-`)) throw new Error('This row has no valid source id.')
@@ -797,7 +803,8 @@ export async function importAward(award: NewImportedAward, who: AuditWho): Promi
     await batch.commit()
   } catch (error) {
     const refused = (error as { code?: unknown }).code === 'permission-denied'
-    if (refused && (await getDocFromServer(ref).then((stored) => stored.exists(), () => false))) throw new AwardAlreadyImportedError(award.sourceId)
+    const stored = refused ? await getDocFromServer(ref).then((snapshot) => (snapshot.exists() ? snapshot.data() : undefined), () => undefined) : undefined
+    if (stored) throw new AwardAlreadyImportedError(award.sourceId, typeof stored.sourceRev === 'number' ? stored.sourceRev : undefined)
     throw error
   }
 }

@@ -864,6 +864,16 @@ export function subscribeAuditLog(max: number, onData: (entries: AuditEntry[]) =
   )
 }
 
+/** Log entries by id (for example `award_{id}_{rev}`, an award's latest), read once; an id with no entry is left out. Every guild member can read the Log. */
+export async function getAuditEntries(ids: readonly string[]): Promise<AuditEntry[]> {
+  const database = requireDb()
+  const read = await Promise.all(ids.map((id) => getDoc(doc(database, 'guilds', guildId, 'auditLog', id))))
+  return read.flatMap((entry) => {
+    const value = entry.exists() ? readAuditEntry(entry.id, entry.data({ serverTimestamps: 'estimate' })) : null
+    return value ? [value] : []
+  })
+}
+
 export async function updateMembershipRole(uid: string, role: GuildRole) {
   await updateDoc(doc(requireDb(), 'guilds', guildId, 'members', uid), { role })
 }

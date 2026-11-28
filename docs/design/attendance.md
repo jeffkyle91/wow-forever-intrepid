@@ -26,7 +26,7 @@ Guild and Raid Leaders record who came to each raid after it starts, prefilled f
 | --- | --- |
 | `name` | the account's display name, or the main's name, when it was recorded |
 | `category` | one of the seven below |
-| `credit` | what the row earns, a number saved with the row, so changing the late steps later never rewrites a past figure |
+| `credit` | what the row earns, a number saved with the row, so changing the late steps later never rewrites a past figure: a stored Late row is read with the credit it was saved with (more than 0, at most 1), and a correction keeps that credit while the row stays Late at the step it was saved with |
 | `lateStep` | on a Late row only: `under-15`, `15-60` or `over-60` |
 | `ready` | on either bench only: whether a leader confirmed the person was ready and around |
 | `characterId`, `characterName`, `className`, `specialization`, `role` | the character played, from the snapshot or the roster (`role` is Tank, Healer, Melee, Ranged or none) |
@@ -67,7 +67,7 @@ Guild and Raid Leaders record who came to each raid after it starts, prefilled f
 - A record's create or update is accepted only with its entry written in the same request (`writtenNow`), and the entry only with its record written in the same batch (`getAfter`), so each needs the other.
 - `rev` is 1 on create and one more on every edit; `createdBy` and `createdAt` never change; `updatedBy` is the writer and `updatedAt` the request time. No other field is allowed.
 - `raidDate` and `raidName` equal the raid document's date and name at the write. The raid must exist, have a saved start that has passed (`startsAt <= request.time`) and not be cancelled. A raid marked complete can be recorded.
-- `people` is a map of at most 150 entries. **The rules cannot loop over a map's values**, so they cannot check a row: each row is checked by the app before it writes (`attendancePeopleProblems`, with unit tests: the key, the category, the credit for that category and step or tick, a step only on a Late row, a tick only on a bench row, and the character), and the app reads stored rows tolerantly (`readAttendanceRow`). A leader with a modified browser could store a row the app would not write; the history keeps it, and the app leaves it out and says so.
+- `people` is a map of at most 150 entries. **The rules cannot loop over a map's values**, so they cannot check a row: each row is checked by the app before it writes (`attendancePeopleProblems`, with unit tests: the key, the category, the credit for that category and step or tick, a step only on a Late row, a tick only on a bench row, and the character; a Late row a correction leaves at its saved step may keep its saved credit), and the app reads stored rows tolerantly (`readAttendanceRow`, which accepts a Late row's saved credit even when the steps have changed since). A leader with a modified browser could store a row the app would not write; the history keeps it, and the app leaves it out and says so.
 - The entry must list exactly the changed fields, with old and new values equal to what the record had and has, and `item` must be the raid's name before the change. A save that changes nothing is refused.
 - A record is never deleted, and an entry is never changed or deleted.
 - Lookups for one save (a record and its entry): the member document (exists and get), the raid, the entry after the batch, and the record before and after it, well inside the 20 a batch may make. A 40-person and a 150-person record each save in one batch (`tests/rules/attendance.test.ts`).

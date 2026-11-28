@@ -1,4 +1,4 @@
-import type { AwardChanges, AwardRecord, NewManualAward } from '../../guildApi.ts'
+import type { AwardChanges, AwardRecord, NewImportedAward } from '../../guildApi.ts'
 import { currentPhaseNo, hasPhaseStarts, phaseNoOf, phaseOfDate, phaseStartOf, type PhaseSettings } from '../../shared/game/phases.ts'
 import { DECISIONS, encounterOf, isRealDate, MANUAL_ENCOUNTER_MAX, MANUAL_ITEM_MAX, MANUAL_NOTE_MAX, possibleDuplicate, SEPARATOR } from './manualAward.ts'
 import type { SheetCells, SheetField, SheetRow } from './sheetReader.ts'
@@ -9,24 +9,12 @@ import type { SheetCells, SheetField, SheetRow } from './sheetReader.ts'
 // no React or Firebase, so Node tests it; the only thing it asks of its environment is Web Crypto, for the ids. The rules have the last word
 // (validManualAward, validAwardEdit): this file says what the preview shows and what saving would write.
 
-/** Where an imported award came from. Only the spreadsheet is read so far; the addon's awards string comes later (design section 8). */
-export type ImportSourceKind = 'sheet' | 'addon'
+// The award an import writes, and its import fields, are guildApi's (NewImportedAward, AwardRecord): one definition for the importer, importAward and
+// the rules. Only the spreadsheet is read so far; the addon's awards string comes later (design section 8).
+export type { NewImportedAward }
 
-/**
- * A manual award with the import fields of design section 4. The document id equals `sourceId`, which starts with `sheet-` or `addon-`.
- * `sourceRev` and `sourcePriority` are for addon awards only; `recordedBy` is for sheet awards only. guildApi's importAward writes it.
- */
-export type NewImportedAward = NewManualAward & {
-  sourceKind: ImportSourceKind
-  sourceId: string
-  sourceRev?: number
-  sourcePriority?: string
-  recordedBy?: string
-  itemId?: number
-}
-
-/** An award the app holds, with the import fields an imported one may carry. */
-export type SavedAward = AwardRecord & { sourceKind?: unknown; sourceId?: unknown; sourceRev?: unknown; sourcePriority?: unknown; recordedBy?: unknown; itemId?: unknown }
+/** An award the app holds; an imported one carries its import fields (AwardRecord). */
+export type SavedAward = AwardRecord
 export type RosterCharacter = { id: string; name: string; surname?: string }
 
 /**

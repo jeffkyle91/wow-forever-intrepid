@@ -816,11 +816,11 @@ export function subscribeAuditLog(max: number, onData: (entries: AuditEntry[]) =
 
 /**
  * Saves a raid's attendance with its history entry, in one batch: the first record (`stored` null) or a correction of `stored`, the record as the editor
- * started from it (the rules refuse the save if someone else saved since). The record carries the raid's date and name as they are now. Returns the
- * revision written.
+ * started from it (the rules refuse the save if someone else saved since). The record carries the raid's date and name as they are now. A Late row a
+ * correction leaves at the step it was saved with may keep the credit it was saved with. Returns the revision written.
  */
 export async function saveRaidAttendance(raid: RaidRecord, stored: AttendanceRecord | null, people: AttendancePeople, who: AuditWho, reason?: string) {
-  const problems = attendancePeopleProblems(people)
+  const problems = attendancePeopleProblems(people, stored?.people)
   if (problems.length) throw new Error(problems[0])
   const why = reason?.trim() ?? ''
   if (why.length > ATTENDANCE_REASON_MAX) throw new Error(`Keep the reason to ${ATTENDANCE_REASON_MAX} characters.`)

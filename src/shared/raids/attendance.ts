@@ -6,7 +6,7 @@
 // character (`char:{mainId ?? characterId}`), so an alt counts toward its main. Each row holds the category, the credit it earns (saved with the row, so
 // changing the late steps later never rewrites a past figure), the late step or the "ready" tick when they apply, and the character played. The Firestore
 // rules cannot loop over a map, so they check only that `people` is a map of at most MAX_ATTENDANCE_PEOPLE entries: every row is checked here, by
-// attendancePeopleProblems, before the app writes, and read back tolerantly by readAttendanceRow.
+// attendancePeopleProblems, before the app writes, and read back tolerantly by readAttendanceRow (a Late row with the credit it was saved with).
 import type { Role } from '../game/classes.ts'
 
 export type AttendanceCategory = 'in' | 'late' | 'bench-guild' | 'bench-self' | 'absent-scheduled' | 'absent-last-minute' | 'not-counted'
@@ -81,8 +81,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 const text = (value: unknown, max: number) => typeof value === 'string' && value.trim().length >= 1 && value.length <= max
 const nullableText = (value: unknown, max: number) => value === null || (typeof value === 'string' && value.length <= max)
 
-/** Why one row cannot be saved, in plain words, or null when it can. */
+/** A Late credit as saved: part of a raid, more than nothing and at most a whole one. Whatever the late steps earned when it was saved. */
+const isSavedLateCredit = (value: unknown) => typeof value === 'number' && value > 0 && value <= 1
+
+/** Why one row cannot be saved, in plain words, or null when it can. Its credit must be what its category, step or tick earns now. */
 export function attendanceRowProblem(key: string, row: unknown): string | null {
+  return rowProblem(key, row, false)
+}
+
+/**
+ * The one row check. With `savedLate`, a Late row may keep any credit it could have been saved with (isSavedLateCredit) instead of what its step earns
+ * now: the credit is saved with the row so that changing the late steps later never rewrites a past figure. Every other credit is checked exactly.
+ */
+function rowProblem(key: string, row: unknown, savedLate: boolean): string | null {
   if (!isPersonKey(key)) return `"${key}" is not a person key (uid:… or char:…).`
   if (!isRecord(row)) return `The row of ${key} is not a record.`
   const who = typeof row.name === 'string' && row.name.trim() ? row.name : key
@@ -97,7 +108,8 @@ export function attendanceRowProblem(key: string, row: unknown): string | null {
     if (typeof row.ready !== 'boolean') return `${who} is on the bench: the row must say whether they were ready.`
   } else if ('ready' in row) return `${who} is not on the bench, so the row cannot say whether they were ready.`
   const credit = attendanceCredit(row.category, row.lateStep as LateStep | undefined, row.ready as boolean | undefined)
-  if (typeof row.credit !== 'number' || row.credit !== credit) return `The credit of ${who} does not match the category.`
+  const fits = savedLate && row.category === 'late' ? isSavedLateCredit(row.credit) : row.credit === credit
+  if (typeof row.credit !== 'number' || !fits) return `The credit of ${who} does not match the category.`
   if (typeof row.characterId !== 'string' || !ID.test(row.characterId)) return `The row of ${who} has no character.`
   if (!text(row.characterName, 100)) return `The row of ${who} has no character name.`
   if (!nullableText(row.className, 60) || !nullableText(row.specialization, 60)) return `The class or specialization of ${who} is not text.`
@@ -105,22 +117,27 @@ export function attendanceRowProblem(key: string, row: unknown): string | null {
   return null
 }
 
-/** Every reason a whole `people` map cannot be saved (none when it can). */
-export function attendancePeopleProblems(people: unknown): string[] {
+/**
+ * Every reason a whole `people` map cannot be saved (none when it can). For a correction, `stored` is the record's rows as read: a Late row still at the
+ * step it was saved with keeps the credit it was saved with, even when the late steps have changed since. Every other row must earn what it earns now.
+ */
+export function attendancePeopleProblems(people: unknown, stored?: Readonly<AttendancePeople>): string[] {
   if (!isRecord(people)) return ['The attendance list is not a record.']
   const entries = Object.entries(people)
   const problems: string[] = []
   if (entries.length > MAX_ATTENDANCE_PEOPLE) problems.push(`A raid can list at most ${MAX_ATTENDANCE_PEOPLE} people; this one lists ${entries.length}.`)
   for (const [key, row] of entries) {
-    const problem = attendanceRowProblem(key, row)
+    const saved = stored && Object.hasOwn(stored, key) ? stored[key] : undefined
+    const keepsSavedLate = isRecord(row) && row.category === 'late' && saved?.category === 'late' && row.lateStep === saved.lateStep && row.credit === saved.credit
+    const problem = rowProblem(key, row, keepsSavedLate)
     if (problem) problems.push(problem)
   }
   return problems
 }
 
-/** A stored row as the app reads it: null when it is not one the app could have written. */
+/** A stored row as the app reads it: null when it is not one the app could have written. A Late row keeps the credit it was saved with. */
 export function readAttendanceRow(key: string, row: unknown): AttendanceRow | null {
-  if (attendanceRowProblem(key, row) !== null) return null
+  if (rowProblem(key, row, true) !== null) return null
   const value = row as AttendanceRow
   return {
     name: value.name,
@@ -169,10 +186,14 @@ export const creditText = (credit: number) => FRACTIONS[String(credit)] ?? Strin
 
 /**
  * What a row says in a list, a history line or a grid cell, always in words (a color is never the only sign): "In", "Late ½", "Bench (guild), ready",
- * "Bench (self), not confirmed", "Absent, scheduled". A Late row with no step yet says so.
+ * "Bench (self), not confirmed", "Absent, scheduled". A Late row says the credit it was saved with, or, with no credit yet (a row being edited), what its
+ * step earns now; with no step yet it says so.
  */
-export function attendanceCellText(row: { category: AttendanceCategory; lateStep?: LateStep | null; ready?: boolean }): string {
-  if (row.category === 'late') return row.lateStep ? `Late ${creditText(LATE_CREDIT[row.lateStep])}` : 'Late (how late not picked)'
+export function attendanceCellText(row: { category: AttendanceCategory; lateStep?: LateStep | null; ready?: boolean; credit?: number | null }): string {
+  if (row.category === 'late') {
+    const credit = typeof row.credit === 'number' ? row.credit : row.lateStep ? LATE_CREDIT[row.lateStep] : null
+    return credit === null ? 'Late (how late not picked)' : `Late ${creditText(credit)}`
+  }
   if (isBenchCategory(row.category)) return `${attendanceCategoryLabel[row.category]}, ${row.ready ? 'ready' : 'not confirmed'}`
   return attendanceCategoryLabel[row.category]
 }

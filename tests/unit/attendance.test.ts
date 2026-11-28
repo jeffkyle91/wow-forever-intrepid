@@ -168,6 +168,47 @@ describe('the row validator (the rules cannot look inside the map)', () => {
   })
 })
 
+describe('a Late row saved when the late steps earned something else', () => {
+  // The credit is saved with the row so that changing the steps later never rewrites a past figure: here "15 to 60 minutes" was saved at 0.4, and earns ½ now.
+  const old = row({ category: 'late', lateStep: '15-60', credit: 0.4 })
+
+  test('still reads, says its saved credit and counts with it', () => {
+    assert.deepEqual(readAttendanceRow('uid:uid-a', old), old)
+    const record = readAttendanceRecord('raid-1', { raidDate: '2026-12-09', raidName: 'Invented Night', people: { 'uid:uid-a': old }, rev: 1 })
+    assert.ok(record)
+    assert.equal(record.unreadable, 0)
+    assert.deepEqual(record.people['uid:uid-a'], old)
+    assert.equal(attendancePercent([record, { people: { 'uid:uid-a': row() } }], 'uid:uid-a'), 70)
+    assert.equal(attendanceCellText(old), 'Late 0.4')
+    assert.equal(attendanceCellText(row({ category: 'late', lateStep: '15-60', credit: 0.5 })), 'Late ½')
+  })
+
+  test('a stored Late credit must still be part of a raid, and every other credit exact', () => {
+    for (const credit of [0, -0.25, 1.25, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.equal(readAttendanceRow('uid:uid-a', row({ category: 'late', lateStep: '15-60', credit })), null, String(credit))
+    }
+    assert.equal(readAttendanceRow('uid:uid-a', { ...old, credit: '0.4' }), null)
+    assert.equal(readAttendanceRow('uid:uid-a', row({ category: 'late', credit: 0.4 })), null, 'a Late row still needs its step')
+    assert.equal(readAttendanceRow('uid:uid-a', row({ category: 'bench-guild', ready: true, credit: 0.5 })), null)
+  })
+
+  test('a save needs what the step earns now, unless the row stays Late at the step it was saved with', () => {
+    assert.ok(attendanceRowProblem('uid:uid-a', old))
+    assert.equal(attendancePeopleProblems({ 'uid:uid-a': old }).length, 1, 'a first record has nothing saved')
+    assert.deepEqual(attendancePeopleProblems({ 'uid:uid-a': old }, { 'uid:uid-a': old }), [])
+    assert.deepEqual(attendancePeopleProblems({ 'uid:uid-a': { ...old, characterId: 'char-jorrin', characterName: 'Jorrin' } }, { 'uid:uid-a': old }), [], 'the step and the credit are what count')
+    assert.equal(attendancePeopleProblems({ 'uid:uid-a': { ...old, lateStep: 'over-60' } }, { 'uid:uid-a': old }).length, 1, 'a new step earns what it earns now')
+    assert.equal(attendancePeopleProblems({ 'uid:uid-a': { ...old, credit: 0.3 } }, { 'uid:uid-a': old }).length, 1)
+    assert.equal(attendancePeopleProblems({ 'uid:uid-b': old }, { 'uid:uid-a': old }).length, 1, 'only the same person keeps it')
+    assert.deepEqual(attendancePeopleProblems({ 'uid:uid-a': row({ category: 'late', lateStep: 'over-60', credit: 0.25 }) }, { 'uid:uid-a': old }), [])
+  })
+
+  test('a history line says the credits as saved', () => {
+    const after = { 'uid:uid-a': row({ category: 'late', lateStep: 'over-60', credit: 0.25 }) }
+    assert.deepEqual(peopleChanges({ 'uid:uid-a': old }, after).map(personChangeText), ['Jorren Ashvale: Late 0.4 → Late ¼'])
+  })
+})
+
 describe('the percentage', () => {
   const KEY = 'uid:uid-jorren'
   const raid = (value: Pick<AttendanceRow, 'category' | 'credit'> | null, cancelled = false): AttendanceFigureRecord => ({ people: value ? { [KEY]: value } : {}, ...(cancelled ? { cancelled } : {}) })

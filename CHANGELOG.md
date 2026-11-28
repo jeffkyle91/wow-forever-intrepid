@@ -12,6 +12,7 @@ These entries reconcile changes present in verified production releases. They do
 - Guild Roster displays each character's first name and surname when available.
 - Guild and Raid Leaders can press **Import awards** on Loot priorities to bring a night's awards in from the loot spreadsheet, pasted or as a .csv file. A preview flags errors, duplicates and changes, and nothing is saved until you confirm. (LOOT-005)
 - An imported award says in the Log who uploaded it, the raid night it was decided and who wrote the row. Recently recorded and Fix receipt say the same, but name the uploader only if it was you or you are a Guild Leader. (LOOT-005)
+- **Import awards** also takes the loot master's awards string from the addon, pasted into the same box. Awards the addon changed or removed after an import show as changes for you to accept or keep, and an older copy is never saved. (LOOT-005)
 
 ## 2026-11-14 - 427f745
 

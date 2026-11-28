@@ -326,6 +326,33 @@ for (const who of RAID_STAFF as readonly Staff[]) {
       assert.equal(award?.sourceRev, REV + 1)
     })
 
+    // The importer's other addon writes (awardImport.ts planImport): a removal that also takes a field from the addon's copy, a restore of an award the
+    // app removed, and a change at the revision the app already took (a crash in the game), which leaves the revision as it is.
+    test('a removal in the addon that also takes its note is one removal, with the note and the revision in its entry', async () => {
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
+      const removal = { awardNote: 'Given to the wrong player', sourceRev: REV + 1, status: 'removed', removedReason: REMOVED_IN_ADDON }
+      await expectDenied(editRaw(dbFor(who), who, ADDON, removal, 'edit', REMOVED_IN_ADDON), 'logged as an edit, not a removal')
+      await expectAllowed(fixAward(dbFor(who), who, ADDON, removal, 'remove', REMOVED_IN_ADDON))
+      const logged = await stored(`auditLog/${entryId('award', ADDON, 2)}`)
+      assert.equal(logged?.action, 'remove')
+      assert.deepEqual([...(logged?.changed ?? [])].sort(), ['awardNote', 'removedReason', 'sourceRev', 'status'])
+    })
+
+    test('an award the app removed is restored by an addon copy that still has it, taking its revision', async () => {
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
+      await expectAllowed(fixAward(dbFor('raidLeader'), 'raidLeader', ADDON, { status: 'removed', removedReason: 'Entered twice' }, 'remove', 'Entered twice'), 'removed in the app')
+      await expectAllowed(fixAward(dbFor(who), who, ADDON, { status: 'active', removedReason: undefined, sourceRev: REV + 1 }, 'edit', CHANGED_BY_ADDON))
+      const award = await stored(`awards/${ADDON}`)
+      assert.deepEqual([award?.status, 'removedReason' in (award ?? {}), award?.sourceRev, award?.rev], ['active', false, REV + 1, 3])
+    })
+
+    test('a change at the revision the app already took leaves the revision as it is', async () => {
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
+      await expectAllowed(fixAward(dbFor(who), who, ADDON, { awardNote: 'Written after a crash' }, 'edit', CHANGED_BY_ADDON))
+      assert.equal((await stored(`awards/${ADDON}`))?.sourceRev, REV)
+      await expectDenied(editRaw(dbFor(who), who, ADDON, { sourceRev: REV }), 'the same revision written as a change')
+    })
+
     test('the revision never goes down, and never stays when an edit says it changed', async () => {
       await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
       await expectDenied(editRaw(dbFor(who), who, ADDON, { sourceRev: REV - 1 }), 'a lower revision')

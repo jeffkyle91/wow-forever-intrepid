@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { COLLAPSED_MAX, bossCollapseKey, collapseScope, dungeonCollapseKey, readCollapsed, withCollapsed } from '../../src/features/loot/collapse.ts'
+import { COLLAPSED_MAX, bossCollapseKey, closedIn, closingIn, collapseScope, dungeonCollapseKey, enteringScope, readCollapsed, withCollapsed, type CollapseState } from '../../src/features/loot/collapse.ts'
 import { encounterOptions, groupPriorities } from '../../src/features/loot/groupPriorities.ts'
 
 // Invented dungeons and bosses.
@@ -70,4 +70,45 @@ describe('collapseScope', () => {
   })
   it('ignores the case of the search', () => assert.equal(collapseScope('Cloak', noFilters), collapseScope('cLOAK', noFilters)))
   it('changes when the search changes', () => assert.notEqual(collapseScope('clo', noFilters), collapseScope('cloak', noFilters)))
+})
+
+describe('the closed headings while the list is searched', () => {
+  const saved: CollapseState = { saved: ['b:a|x', 'b:a|y'], scope: '', during: [] }
+  const cloak = collapseScope('cloak', noFilters)
+  const ring = collapseScope('ring', noFilters)
+  // What a search, a click and leaving the search do, in the order the list sees them.
+  const steps = (state: CollapseState, ...moves: ((state: CollapseState) => CollapseState)[]) => moves.reduce((current, move) => move(current), state)
+
+  it('reads the saved list when the list is not searched', () => assert.deepEqual(closedIn(saved, ''), ['b:a|x', 'b:a|y']))
+  it('opens every heading in a search', () => {
+    assert.deepEqual(closedIn(saved, cloak), [])
+    assert.deepEqual(closedIn(enteringScope(saved, cloak), cloak), [])
+  })
+  it('keeps what is closed during a search for that search, and leaves the saved list alone', () => {
+    const during = steps(saved, (s) => enteringScope(s, cloak), (s) => closingIn(s, cloak, ['b:a|z'], true))
+    assert.deepEqual(closedIn(during, cloak), ['b:a|z'])
+    assert.deepEqual(during.saved, saved.saved)
+  })
+  it('brings the saved list back when the search is cleared', () => {
+    const after = steps(saved, (s) => enteringScope(s, cloak), (s) => closingIn(s, cloak, ['b:a|x', 'b:a|z'], true), (s) => enteringScope(s, ''))
+    assert.deepEqual(closedIn(after, ''), ['b:a|x', 'b:a|y'])
+  })
+  it('opens every heading again when the same search is typed again later', () => {
+    const again = steps(saved, (s) => enteringScope(s, cloak), (s) => closingIn(s, cloak, ['b:a|z'], true), (s) => enteringScope(s, ''), (s) => enteringScope(s, cloak))
+    assert.deepEqual(closedIn(again, cloak), [])
+  })
+  it('opens every heading when the search changes', () => {
+    const changed = steps(saved, (s) => enteringScope(s, cloak), (s) => closingIn(s, cloak, ['b:a|z'], true), (s) => enteringScope(s, ring))
+    assert.deepEqual(closedIn(changed, ring), [])
+  })
+  it('changes the saved list only when the list is not searched', () => {
+    const opened = closingIn(saved, '', ['b:a|x'], false)
+    assert.deepEqual(opened.saved, ['b:a|y'])
+    assert.deepEqual(closingIn(saved, cloak, ['b:a|y'], false).saved, saved.saved)
+  })
+  it('leaves the state as it is when the search has not changed', () => {
+    const inSearch = enteringScope(saved, cloak)
+    assert.equal(enteringScope(inSearch, cloak), inSearch)
+    assert.equal(enteringScope(saved, ''), saved)
+  })
 })

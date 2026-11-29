@@ -36,3 +36,25 @@ export function collapseScope(query: string, filters: { encounter: string; playe
   if (!text && !filters.encounter && !filters.player && !filters.slot) return ''
   return JSON.stringify([text, filters.encounter, filters.player, filters.slot])
 }
+
+/**
+ * The store's state (collapsedGroups.ts): `saved` is the browser's list; `during` is what was closed in the search `scope`, kept in memory only.
+ * A new search (or leaving one) starts `during` empty, so a search typed again later starts open too.
+ */
+export type CollapseState = { saved: readonly string[]; scope: string; during: readonly string[] }
+
+/** The keys closed in the list as it is searched now (`scope`, from collapseScope). */
+export function closedIn(state: CollapseState, scope: string): readonly string[] {
+  return scope ? (state.scope === scope ? state.during : []) : state.saved
+}
+
+/** The state once the list is searched by `scope` ('' when it is not): unchanged when that is already so, else with nothing closed for the search. */
+export function enteringScope(state: CollapseState, scope: string): CollapseState {
+  return state.scope === scope ? state : { ...state, scope, during: [] }
+}
+
+/** The state with `keys` closed (or opened) in the list as it is searched by `scope`. With no search it changes `saved`; during one, only `during`. */
+export function closingIn(state: CollapseState, scope: string, keys: readonly string[], closed: boolean): CollapseState {
+  if (!scope) return { ...state, saved: withCollapsed(state.saved, keys, closed) }
+  return { ...state, scope, during: withCollapsed(closedIn(state, scope), keys, closed) }
+}

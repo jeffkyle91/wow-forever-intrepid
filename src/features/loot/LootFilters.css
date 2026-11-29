@@ -14,3 +14,9 @@
 
 /* Copy for addon (ADDON-002), for leaders: a secondary button the height of the filters. */
 .loot-filter-copy { min-height: 31px; gap: 6px; padding: 0 10px; font-size: 10px; }
+
+/* Collapse all and Expand all (UX-012), next to By boss and One list. A button with nothing to do is dimmed. */
+.loot-collapse .segment { gap: 4px; }
+.loot-collapse .segment:hover:not(:disabled) { color: #315f9f; }
+.loot-collapse .segment:disabled { opacity: .45; cursor: default; }
+:root[data-theme='dark'] .loot-collapse .segment:hover:not(:disabled) { color: #b9dcf5; }

@@ -37,8 +37,8 @@ export function DeleteCharacterModal({ player, roster, close, live }: { player: 
       {confirmation.expectedLinkedUid ? <p>The linked account will be unlinked. Its guild role and app access will not change.</p> : <p>No account is directly linked to this character.</p>}
       {altNames.length > 0 && <p>These alts will become standalone characters: {altNames.join(', ')}.</p>}
       <p>Deletion is blocked when protected loot, raid, team or request records refer to this character. Historical records are not changed.</p>
-      {!valid && <p className="roster-delete-alert" role="alert"><span className="roster-delete-alert-mark" aria-hidden="true">!</span>The roster, links, or your access changed, or some records could not be read. Close this dialog and review the current roster before trying again.</p>}
-      {error && <p className="roster-delete-alert" role="alert"><span className="roster-delete-alert-mark" aria-hidden="true">!</span>{error}</p>}
+      {!valid && <p className="roster-delete-alert" role="alert">The roster, links, or your access changed, or some records could not be read. Close this dialog and review the current roster before trying again.</p>}
+      {error && <p className="roster-delete-alert" role="alert">{error}</p>}
       <label className="roster-delete-acknowledgement"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} disabled={busy || !valid} /> I understand this permanently deletes the character.</label>
       <div className="modal-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Cancel</button><button type="button" className="button roster-delete-confirm" disabled={busy || !valid || !acknowledged} onClick={() => void remove()}>Delete character</button></div>
     </div>

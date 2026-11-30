@@ -1,4 +1,8 @@
 .segment.roster-view-toggle { align-items: center; justify-content: center; }
+.roster-delete-button { margin: 0 24px 24px; color: #fff; background: #a8402f; }
+.roster-delete-button:hover:not(:disabled) { background: #8e3426; }
+.roster-delete-confirm { color: #fff; background: #a8402f; }
+.roster-delete-confirm:hover:not(:disabled) { background: #8e3426; }
 .roster-comments-toggle { order: -1; }
 .roster-table:not(.roster-with-comments) { min-width: 900px; }
 .roster-table:not(.roster-with-comments) tbody td { height: 40px; padding-block: 4px; }

@@ -7,6 +7,7 @@ These entries reconcile changes present in verified production releases. They do
 ## Unreleased
 
 - **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
+- **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.
 
 ## 2026-11-29 - 72a4227
 

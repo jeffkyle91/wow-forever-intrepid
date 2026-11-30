@@ -5,6 +5,9 @@
 -- C_TooltipInfo.GetBagItem for the lines; 2026-10-20, Addon-Handoff.md section 7).
 --
 --   local rows = ns.Game.Bags.scan()   -- { { bag, slot, link, item, itemId, name, icon, quality, bound, minutes }, ... }
+--   local found = ns.Game.Bags.find(itemId) -- every slot holding that item, with no quality filter and no row limit (the group
+--                                           -- loot test reads a won item's trade time with it): { { bag, slot, bound, tradeLine,
+--                                           -- minutes }, ... }, the ones with a trade line first, and the number of slots that failed
 --   ns.Game.Bags.describe(rows[1])     -- "bag 1 slot 3: [Crown of the Fallen] (Epic), 3 h 59 min left to trade"
 
 local _, ns = ...
@@ -104,6 +107,42 @@ function Bags.scan(options)
     return a.slot < b.slot
   end)
   return rows, errors
+end
+
+-- Every slot that holds `itemId`, whatever its quality and binding.
+function Bags.find(itemId)
+  local found, errors = {}, 0
+  for bag = 0, LAST_BAG do
+    local okCount, total = pcall(C_Container.GetContainerNumSlots, bag)
+    if okCount and type(total) == "number" then
+      for slot = 1, total do
+        local ok, row = pcall(function()
+          local info = C_Container.GetContainerItemInfo(bag, slot)
+          if type(info) ~= "table" or info.itemID ~= itemId then return nil end
+          local entry = { bag = bag, slot = slot, bound = info.isBound and true or false }
+          for _, text in ipairs(tooltipLines(bag, slot) or {}) do
+            if mentionsTrading(text) then
+              entry.minutes = Bags.tradeMinutes(text)
+              entry.tradeLine = true
+              break
+            end
+          end
+          return entry
+        end)
+        if not ok then
+          errors = errors + 1
+        elseif row then
+          found[#found + 1] = row
+        end
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    if (a.tradeLine == true) ~= (b.tradeLine == true) then return a.tradeLine == true end
+    if a.bag ~= b.bag then return a.bag < b.bag end
+    return a.slot < b.slot
+  end)
+  return found, errors
 end
 
 -- "3 h 59 min" for 239 minutes.

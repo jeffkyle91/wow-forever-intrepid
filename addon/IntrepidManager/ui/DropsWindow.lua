@@ -30,10 +30,7 @@ ns.UI = ns.UI or {}
 ns.UI.DropsWindow = DropsWindow
 
 local NAME = "IntrepidManagerDrops"
-local HELP = "Copy the drops string below for the Raid Desk's drop list import. It says which creatures dropped which items, never who looted them."
-local HINT = "Click in the box and press Ctrl+C (Cmd+C on a Mac). Sending the same drops again is harmless: counts are never added twice. "
-  .. "Type /im drops list to pick zones, /im drops all for every zone."
-local EMPTY = "Nothing to export yet: the drop log records loot windows inside dungeons and raids."
+local EMPTY = "Nothing to export yet."
 
 local function number(n)
   return string.format("%.0f", n or 0)
@@ -69,19 +66,16 @@ function DropsWindow.new(kit, callbacks)
   local width = m.windowWidth - 120
   local inner = width - 10 - pad * 2
   local boxHeight = m.row * 8
-  local summaryTop = pad + 2 * header + gap
+  local summaryTop = pad
   local headTop = summaryTop + 2 * header + gap
   local boxTop = headTop + header
-  local hintTop = boxTop + boxHeight + gap
-  local warnTop = hintTop + 3 * header + gap
+  local warnTop = boxTop + boxHeight + gap
   local buttonsTop = warnTop + 2 * header + gap
   local height = buttonsTop + m.button + pad + 28
 
   local window = kit.window({ name = NAME, title = "Intrepid Manager - Export drops", width = width, height = height })
   local body = window.body
 
-  local intro = kit.label(body, HELP, { wrap = true, width = inner })
-  intro:SetPoint("TOPLEFT", pad, -pad)
   local summary = kit.label(body, "", { wrap = true, width = inner })
   summary:SetPoint("TOPLEFT", pad, -summaryTop)
   local heading = kit.label(body, "DROPS STRING", { font = "gold" })
@@ -93,8 +87,6 @@ function DropsWindow.new(kit, callbacks)
   local scroll, edit = area.scroll, area.edit
   area.region:SetPoint("TOPLEFT", pad, -boxTop)
 
-  local hint = kit.label(body, HINT, { wrap = true, width = inner, color = colors.muted })
-  hint:SetPoint("TOPLEFT", pad, -hintTop)
   local warning = kit.label(body, "", { wrap = true, width = inner, color = colors.warn })
   warning:SetPoint("TOPLEFT", pad, -warnTop)
 
@@ -155,8 +147,8 @@ function DropsWindow.new(kit, callbacks)
   function self.isShown() return window.isShown() end
   self.window = window
   self.parts = {
-    intro = intro, summary = summary, heading = heading, count = count, region = area.region, scroll = scroll, edit = edit,
-    hint = hint, warning = warning, journal = journal, selectButton = selectButton, doneButton = doneButton,
+    summary = summary, heading = heading, count = count, region = area.region, scroll = scroll, edit = edit,
+    warning = warning, journal = journal, selectButton = selectButton, doneButton = doneButton,
   }
 
   self.update({})

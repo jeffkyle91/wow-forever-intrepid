@@ -4,6 +4,7 @@
 -- Night.read(text)                   Envelope.read plus Night.check: "read the string, check the rows" in one call
 -- Night.check(model)                 the content checks on a decoded payload (Envelope.read's `model`)
 -- Night.summary(result, now, today)  the facts and the line shown before Import (spec 5.3, step 3)
+-- Night.ago(seconds)                 "just now", "35 minutes ago", "2 hours ago", "3 days ago"
 --
 -- A check never raises for bad input and never changes the payload. It returns
 --   { ok = false, code = "E_PAYLOAD", message = "..." }   a top-level field is wrong: keep the current night
@@ -209,7 +210,8 @@ local function count(n, one, many)
   return string.format("%.0f", n) .. " " .. (n == 1 and one or many)
 end
 
--- "just now", "35 minutes ago", "2 hours ago", "3 days ago"
+-- "just now", "35 minutes ago", "2 hours ago", "3 days ago" (Night.ago: the line of the loot session that says what its awards are
+-- filed under tells the night's age the same way)
 local function ago(seconds)
   if seconds < 60 then return "just now" end
   if seconds < 3600 then
@@ -223,6 +225,8 @@ local function ago(seconds)
   local n = math.floor(seconds / 86400)
   return count(n, "day", "days") .. " ago"
 end
+
+Night.ago = ago
 
 local MAX_SKIPPED_SHOWN = 3
 

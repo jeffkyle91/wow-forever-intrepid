@@ -80,6 +80,17 @@ local function getLoot()
   return loot
 end
 
+-- /im rolltest: the group loot test (game/RollTest.lua). Every client records what the game does with Group Loot rolls; a roll is
+-- answered only from a typed command or after a typed arm. A test build tool: nothing else uses it.
+local rollTest
+local function getRollTest()
+  if not rollTest then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    rollTest = ns.Game.RollTest.new({ out = out, db = IntrepidManagerDB })
+  end
+  return rollTest
+end
+
 -- Random whole numbers from 1 to n for ids. The ids of a load must differ from the ids of the loads before: the clock's milliseconds
 -- are mixed into the random numbers.
 local function random(n) return (math.floor(math.random() * n + (GetTime() % 1) * 1000) % n) + 1 end
@@ -106,12 +117,39 @@ local function importModel()
   return { current = getExchange().nightText(), sessionOpen = council ~= nil and council.sessionOpen() }
 end
 
--- The view-model of the loot history window (ui/HistoryWindow): every award of the log, in the loot master's local time.
+-- The awards this client saw in other loot masters' sessions (core/Seen), for the loot history: a raider's history is these.
+local seenStore
+local function getSeen()
+  if not seenStore then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    seenStore = ns.Seen.new(IntrepidManagerDB, {
+      now = function() return GetServerTime() end, dateOf = function(at) return date("%Y-%m-%d", at) end,
+      place = function() return ns.Game.Exchange.currentPlace() end,
+    })
+  end
+  return seenStore
+end
+
+-- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
+-- higher, or a session of their own. When the session cannot say, everything shows.
+local function audience()
+  local ok, answer = pcall(function() return council and council.audience() end)
+  if ok and type(answer) == "table" then return answer end
+  return { lootMaster = true }
+end
+
+-- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen and every practice award,
+-- in local time. Export and the awards' menu are the loot master's.
 local function historyModel(search)
   local now = date("*t")
+  local seenLog = {}
+  local ok, list = pcall(function() return getSeen().log() end)
+  if ok and type(list) == "table" then seenLog = list end
   return {
-    history = ns.History.build(getExchange().log(), function(at) return date("*t", at) end),
+    history = ns.History.build(ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog()),
+      function(at) return date("*t", at) end),
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
+    exporter = audience().lootMaster,
   }
 end
 
@@ -185,33 +223,205 @@ local function runJournal(argument)
   out("Type /reload to save the check to a file.")
 end
 
--- /im session [add, bags, bag, list, remove, start, results, end], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
+-- /im session [add, bags, bag, list, remove, start, results, end, decided], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
 -- session (game/CouncilSession.lua). Every client listens for offers from the moment the addon loads (see ADDON_LOADED below).
 local function getCouncil()
   if not council then
     IntrepidManagerDB = IntrepidManagerDB or {}
     council = ns.Game.CouncilSession.new({
-      out = out, db = IntrepidManagerDB, version = addonVersion(), exchange = getExchange(), sourceOf = itemSource,
+      out = out, db = IntrepidManagerDB, version = addonVersion(), exchange = getExchange(), sourceOf = itemSource, seen = getSeen(),
     })
   end
   return council
 end
 
--- The council windows (ui/SessionPanel, ui/BagPicker, ui/ResponseFrame, ui/VotingWindow) sit on the session above. They are made when
--- first needed: the session tells them through its hooks, an offer from the loot master opens the raider's frame by itself (and the
--- voting window, in a session with a council), and /im session (with no word) opens the loot master's window.
+-- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
+-- every winner of the history, A to Z, then Disenchant and Guild bank.
+local function historyNames()
+  local list, known = {}, {}
+  local function add(name)
+    if type(name) ~= "string" or not string.match(name, "[^ ]") then return end
+    local key = ns.Names.key(name)
+    if not key or known[key] then return end
+    known[key], list[#list + 1] = true, name
+  end
+  local okNight, night = pcall(function() return getExchange().night() end)
+  for _, player in ipairs(okNight and type(night) == "table" and night.roster or {}) do
+    if type(player.name) == "string" and type(player.surname) == "string" and string.match(player.surname, "[^ ]") then
+      add(player.name .. " " .. player.surname)
+    end
+  end
+  local okGroup, group = pcall(function() return getCouncil().groupNames() end)
+  for _, name in ipairs(okGroup and type(group) == "table" and group or {}) do add(name) end
+  for _, winner in ipairs(ns.History.winners(historyModel().history)) do
+    if not ns.Game.Exchange.pseudoOf(winner.name) then add(winner.name) end
+  end
+  table.sort(list, function(a, b) return string.lower(a) < string.lower(b) end)
+  add("Disenchant")
+  add("Guild bank")
+  return list
+end
+
+-- "1 award", "8 awards".
+local function awardsText(count)
+  return count == 1 and "1 award" or (string.format("%.0f", count) .. " awards")
+end
+
+-- Custom's name (ui/Confirm's text question), starting as today's date: then `chosen(name)`. `closed()` when it closes either way.
+local function askLabel(windows, title, confirm, chosen, closed)
+  local okLabel, label = pcall(function() return getExchange().defaultLabel() end)
+  windows.text.ask({ title = title, text = okLabel and label or "", maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = confirm },
+    chosen, closed)
+end
+
+-- A choice from an award's menu in the loot history (ui/HistoryWindow's edit): Change winner and Decided by at once, Take back and
+-- Delete after a yes, Log this practice after asking where (the night loaded, Custom, or a new night first). `done()` when the
+-- question closes (the window's mark goes).
+local function historyEdit(windows, action, row, value, done)
+  local session = getCouncil()
+  local what = tostring(row.item) .. " - " .. tostring(row.to)
+  if action == "winner" or action == "decision" then
+    session.editAward(row.id, action, value)
+    if done then done() end
+  elseif action == "takeback" then
+    windows.choice.ask({ title = "Take back this award?", lines = { what }, choices = { { id = "yes", label = "Take back" } } },
+      function() session.editAward(row.id, "takeback") end, done)
+  elseif action == "delete" then
+    windows.choice.ask({ title = "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
+      function() session.editAward(row.id, "delete") end, done)
+  elseif action == "deleteAll" then
+    local count = 0
+    for _, other in ipairs(historyModel().history.rows) do
+      if other.practice and other.session == row.session then count = count + 1 end
+    end
+    local awards = awardsText(count)
+    windows.choice.ask({ title = "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
+      function() session.deletePractice(row.session) end, done)
+  elseif action == "log" then
+    local named = false -- (Custom asks the name next: the mark stays until that closes)
+    windows.choice.ask(getExchange().logQuestion(), function(id)
+      if id == "import" then
+        windows.import.open(importModel())
+      elseif id == "date" then
+        named = true
+        askLabel(windows, "Custom", "Log it", function(name) session.logPractice(row.session, "date", name) end, done)
+      else
+        session.logPractice(row.session, id)
+      end
+    end, function()
+      if not named and done then done() end
+    end)
+  elseif done then
+    done()
+  end
+end
+
+-- The words Delete this session asks to have typed.
+local DELETE_WORDS = "delete this session"
+
+-- A choice from the menu of a night or a raid in the loot history (ui/HistoryWindow's group): Rename asks the name, Delete this
+-- session asks for the words typed. `pick` = { kind, key, name, ids, count }.
+local function historyGroup(windows, action, pick, done)
+  local session = getCouncil()
+  if action == "rename" then
+    windows.text.ask({ title = "Rename", lines = { awardsText(pick.count) }, text = pick.name or "",
+      maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = "Rename" },
+      function(name) session.renameGroup(pick.ids, name) end, done)
+  elseif action == "deleteGroup" then
+    windows.text.ask({
+      title = "Delete this session?", warnings = { tostring(pick.name) .. ": " .. awardsText(pick.count) },
+      lines = { "Type " .. DELETE_WORDS }, text = "", maxLetters = 40, match = DELETE_WORDS, confirm = "Delete",
+    }, function() session.deleteGroup(pick.ids) end, done)
+  elseif done then
+    done()
+  end
+end
+
+-- The windows (ui/MainWindow, ui/SessionPanel, ui/BagPicker, ui/ResponseFrame, ui/VotingWindow and the others) sit on the session above.
+-- They are made when first needed: the session tells them through its hooks, an offer from the loot master opens the raider's frame by
+-- itself (and the voting window, in a session with a council), and /im (or /im show, the minimap button, the key) opens the main window.
+-- The main window has a tab for each part of the addon: the loot master's session panel, the loot history and the version list are
+-- docked in its tabs (they open the main window on their tab), while the import, export, drops, answer, voting, bag picker and confirm
+-- windows stay windows of their own, and so does the question at the start of a session (what its awards are filed under).
 local councilWindows
 local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
+local runDrops, deskModel, openExport, setMinimapShown -- (below)
+-- The main window is new in 0.0.29 and not seen in the game yet. If the game refuses something in it, it is replaced by this stand-in:
+-- the loot session, history and version windows then open as windows of their own, as in 0.0.28, /im opens the loot session window
+-- and says why, and the raider's answer and voting windows are made all the same.
+local function mainStandIn(windows, session, err)
+  local stand = {}
+  function stand.dock() return nil end
+  function stand.ready() end
+  function stand.repaint() end
+  function stand.refreshTabs() end
+  function stand.open()
+    out("the main window could not be made (" .. tostring(err) .. "): /im help lists the typed commands.")
+    windows.panel.update(session.masterModel())
+    windows.panel.show()
+  end
+  stand.toggle = stand.open
+  return stand
+end
+
 local function getCouncilWindows()
   if councilWindows then return councilWindows end
   IntrepidManagerDB = IntrepidManagerDB or {}
   IntrepidManagerDB.positions = IntrepidManagerDB.positions or {}
+  IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
+  local settings = IntrepidManagerDB.settings
   local session = getCouncil()
   local kit = ns.UI.Kit.new({
     density = "compact", chrome = "stock", positions = IntrepidManagerDB.positions,
     onError = function(err) out("window error: " .. tostring(err)) end,
   })
   local windows = {}
+  local mainMade, main = pcall(ns.UI.MainWindow.new, kit, {
+    refresh = {
+      session = function() windows.panel.update(session.masterModel()) end,
+      history = function() windows.history.update(historyModel()) end,
+      group = function() windows.versions.update(session.versionsModel()) end,
+    },
+    deskModel = function() return deskModel() end,
+    importNight = function() windows.import.open(importModel()) end,
+    exportAwards = function() openExport() end,
+    drops = function() runDrops("") end,
+    councilModel = session.councilModel,
+    settingsModel = function()
+      local quick
+      if audience().lootMaster then
+        local ok, kept = pcall(session.quickModel)
+        quick = { on = ok and kept ~= nil, choice = ok and kept and kept.choice or nil, label = ok and kept and kept.label or nil }
+      end
+      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick }
+    end,
+    minimap = function(shown) setMinimapShown(shown) end,
+    quickReset = function() session.resetQuick() end,
+    audience = audience,
+    -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
+    answers = function()
+      local model = session.offerModel()
+      if #model.rows == 0 then
+        return "Nothing is on offer right now."
+      end
+      windows.offers.update(model)
+      windows.offers.show()
+    end,
+    voting = function()
+      local model = session.votingModel()
+      if not model.sid then
+        return "No vote is open."
+      end
+      windows.voting.update(model)
+      windows.voting.show()
+    end,
+  }, { settings = settings })
+  if mainMade and main then
+    windows.main = main
+  else
+    out("window error: " .. tostring(main))
+    windows.main = mainStandIn(windows, session, main)
+  end
   windows.picker = ns.UI.BagPicker.new(kit, {
     rows = function(all) return session.scanBags(all) end,
     add = function(rows) session.addRows(rows) end,
@@ -221,6 +431,7 @@ local function getCouncilWindows()
     bags = function() windows.picker.show() end,
     remove = session.removeItem, start = function(seconds) session.start(tostring(seconds)) end,
     finish = session.finish, reset = session.reset, award = session.award, unaward = session.unaward, trade = session.trade,
+    decide = session.decide,
     versions = session.versions, vote = function(n, who) session.vote(n, who, nil, true) end,
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function()
@@ -228,8 +439,9 @@ local function getCouncilWindows()
       windows.export.open(exportModel())
     end,
     history = function() windows.history.open(historyModel()) end,
-  })
-  windows.versions = ns.UI.VersionWindow.new(kit, { model = session.versionsModel, check = session.checkVersions })
+  }, { dock = windows.main.dock("session") })
+  windows.versions = ns.UI.VersionWindow.new(kit, { model = session.versionsModel, check = session.checkVersions },
+    { dock = windows.main.dock("group") })
   windows.voting = ns.UI.VotingWindow.new(kit, {
     model = session.votingModel, rows = session.votingRows, vote = function(n, who) session.vote(n, who, nil, true) end,
   })
@@ -238,6 +450,7 @@ local function getCouncilWindows()
     import = function(_, result)
       local answer = getExchange().importNight(result)
       windows.import.update(importModel())
+      windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
       return answer
     end,
   })
@@ -256,18 +469,28 @@ local function getCouncilWindows()
       exportPick = pick
       windows.export.open(exportModel())
     end,
-  })
+    names = historyNames,
+    edit = function(action, row, value, done) historyEdit(windows, action, row, value, done) end,
+    group = function(action, pick, done) historyGroup(windows, action, pick, done) end,
+  }, { dock = windows.main.dock("history") })
   windows.drops = ns.UI.DropsWindow.new(kit, {
     journal = function(on)
       dropsChoice.includeJournal = on
       windows.drops.update(dropsModel())
     end,
   })
+  -- The question at the start of a session with no night loaded or an old one: what its awards are filed under (ui/Confirm's choice).
+  windows.choice = ns.UI.Confirm.newChoice(kit)
+  -- The question answered in a box: Custom's name, Rename, and the words Delete this session asks for.
+  windows.text = ns.UI.Confirm.newText(kit)
   windows.offers = ns.UI.ResponseFrame.new(kit, {
     model = session.offerModel,
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
     note = function(sid, n, text) session.setNote(sid, n, text) end,
   })
+  -- every docked window is in: the main window takes the size of the largest
+  local readied, why = pcall(windows.main.ready)
+  if not readied then out("window error: " .. tostring(why)) end
   councilWindows = windows
   return windows
 end
@@ -299,18 +522,49 @@ local function wireCouncilWindows()
     repaintPanel()
     if councilWindows and councilWindows.voting.isShown() then councilWindows.voting.update(session.votingModel()) end
   end
-  hooks.onQueueChanged = repaintPanel
+  -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank.
+  local function refreshTabs()
+    if councilWindows then councilWindows.main.refreshTabs() end
+  end
+  hooks.onQueueChanged = function()
+    refreshTabs()
+    repaintPanel()
+  end
+  hooks.onAudience = refreshTabs
+  hooks.onQuickChanged = function()
+    if councilWindows then councilWindows.main.repaint() end
+  end
   hooks.onSessionStarted = repaintPanel
+  -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
+  -- window opens and nothing starts), or Custom (no raid: a name, which starts as the date). Cancel or Escape starts nothing.
+  -- The box Quick Session Mode at its bottom keeps the answer for the Starts that follow (game/CouncilSession).
+  hooks.onFilingChoice = function(request)
+    local windows = getCouncilWindows()
+    windows.choice.ask(request.question, function(id, quick)
+      if id == "import" then
+        windows.import.open(importModel())
+      elseif id == "date" then
+        askLabel(windows, "Custom", "Start", function(name) request.choose("date", name, quick) end)
+      else
+        request.choose(id, nil, quick)
+      end
+    end)
+  end
   hooks.onResponse = repaintPanel
   hooks.onHello = repaintPanel
   -- An award or a delivery changes the awards string: the export window, when it is on screen, shows the new one.
   local function repaintExport()
     if councilWindows and councilWindows.export.isShown() then councilWindows.export.update(exportModel()) end
     if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
+    if councilWindows then councilWindows.main.repaint() end -- the Raid Desk tab counts the awards to export
   end
   hooks.onAwarded = function()
     repaintPanel()
     repaintExport()
+  end
+  -- An award heard from another loot master's session went into the loot history.
+  hooks.onSeen = function()
+    if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
   end
   hooks.onGiven = hooks.onAwarded
   hooks.onEnd = function()
@@ -344,7 +598,7 @@ end
 
 -- /im drops [list, all, <numbers> or dj <dungeon>]: the drops string for the Raid Desk's drop list import (core/Drops.lua), in the drops
 -- window. Which zones it holds is remembered until the next /im drops.
-local DROPS_NOTICE = "The Raid Desk cannot import drops strings yet (LOOT-008): this one is for testing."
+local DROPS_NOTICE = "The Raid Desk can't import drops strings yet."
 local DAY = 86400
 dropsChoice = { days = 7, scope = "seen in the last 7 days", includeJournal = false }
 
@@ -385,7 +639,7 @@ local function openDrops()
   return vm
 end
 
-local function runDrops(argument)
+function runDrops(argument)
   local text = string.match(argument or "", "^%s*(.-)%s*$")
   local word, rest = string.match(text, "^(%S*)%s*(.-)$")
   word = string.lower(word or "")
@@ -437,6 +691,30 @@ local function runDrops(argument)
   end
   local vm = openDrops()
   out(ns.UI.DropsWindow.summary(vm))
+end
+
+-- What the Raid Desk tab of the main window shows: the night in the addon, what /im export would hold, and what the drop log holds.
+function deskModel()
+  local night = importModel()
+  local vm = getExchange().exportModel(exportEverything)
+  local zones = getDropLog().zones()
+  local since, recent = GetServerTime() - 7 * DAY, 0
+  for _, zone in ipairs(zones) do
+    if (zone.last or 0) >= since then recent = recent + 1 end
+  end
+  return {
+    night = night.current, sessionOpen = night.sessionOpen,
+    awards = { count = vm.count, new = vm.new, changed = vm.changed, hasNight = vm.hasNight, everything = vm.everything, left = vm.left },
+    drops = { zones = #zones, recent = recent },
+  }
+end
+
+-- /im export (and Export awards in the Raid Desk tab): the export window with what is new, or everything when its box is ticked.
+function openExport()
+  exportPick = nil
+  local vm = exportModel()
+  out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export."))
+  getCouncilWindows().export.open(vm)
 end
 
 -- /im history [words]: the loot history window, with the words in its search box. /im history stats: how many awards the history
@@ -512,10 +790,68 @@ local function runFacts(argument)
   IntrepidManagerDB.run = label ~= "" and { label = label } or nil
 end
 
+-- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, rolltest, window, dj) are typed commands only; the rest
+-- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
+-- a raider uses; the others still work.
+local function raiderHelpText()
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words]"
+end
+
+local function helpText()
+  if not audience().lootMaster then return raiderHelpText() end
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+end
+
+-- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
+-- Key Bindings list shows come from the two BINDING_ globals.
+function IntrepidManager_ToggleMain()
+  local ok, err = pcall(function() getCouncilWindows().main.toggle() end)
+  if not ok then out("error: " .. tostring(err)) end
+end
+BINDING_HEADER_INTREPIDMANAGER = "Intrepid Manager"
+BINDING_NAME_INTREPIDMANAGER_TOGGLE = "Open or close Intrepid Manager"
+
+-- The minimap button (ui/MinimapButton.lua), made at login; IntrepidManagerDB.settings keeps its angle and whether it is hidden (the
+-- box in the Settings tab). Without a minimap there is no button, and the window still opens from /im and the key.
+local minimapButton
+function setMinimapShown(shown)
+  IntrepidManagerDB = IntrepidManagerDB or {}
+  IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
+  if minimapButton then
+    minimapButton.setHidden(not shown)
+  else
+    IntrepidManagerDB.settings.minimapHidden = (not shown) or nil
+  end
+end
+
+local function makeMinimapButton()
+  if minimapButton then return end
+  IntrepidManagerDB = IntrepidManagerDB or {}
+  IntrepidManagerDB.settings = IntrepidManagerDB.settings or {}
+  local made, button = pcall(ns.UI.MinimapButton.new, {
+    settings = IntrepidManagerDB.settings, toggle = IntrepidManager_ToggleMain,
+    onError = function(err) out("minimap button: " .. tostring(err)) end,
+  })
+  if made then
+    minimapButton = button
+  else
+    -- a button the game refused halfway is hidden, not left half made on the minimap
+    local half = _G.IntrepidManagerMinimapButton
+    if type(half) == "table" and half.Hide then pcall(half.Hide, half) end
+    error(button, 0)
+  end
+end
+
 local function handle(input)
   local command, argument = string.match(input or "", "^%s*(%S*)%s*(.-)%s*$")
   command = string.lower(command or "")
-  if command == "version" then
+  if command == "" then
+    getCouncilWindows().main.toggle() -- the same as the minimap button and the key (the loot owner, 2026-11-15)
+  elseif command == "show" then
+    getCouncilWindows().main.open()
+  elseif command == "help" then
+    out(helpText())
+  elseif command == "version" then
     out("version " .. addonVersion())
   elseif command == "selftest" then
     runSelfTest(argument)
@@ -527,6 +863,8 @@ local function handle(input)
     getInspect().run()
   elseif command == "msgtest" then
     getMsgTest().command(argument)
+  elseif command == "rolltest" then
+    getRollTest().command(argument)
   elseif command == "loot" then
     getLoot().command(argument)
   elseif command == "session" then
@@ -544,10 +882,7 @@ local function handle(input)
   elseif command == "import" then
     getCouncilWindows().import.open(importModel())
   elseif command == "export" then
-    exportPick = nil
-    local vm = exportModel()
-    out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export."))
-    getCouncilWindows().export.open(vm)
+    openExport()
   elseif command == "award" then
     getCouncil().awardCommand(argument)
   elseif command == "trade" then
@@ -564,7 +899,7 @@ local function handle(input)
     windows.offers.update(getCouncil().offerModel())
     windows.offers.show()
   else
-    out("version " .. addonVersion() .. ". Commands: /im version, /im selftest [label], /im window [session, import, export, history, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results or end], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council [rank <name>], /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]")
+    out(helpText())
   end
 end
 
@@ -578,8 +913,21 @@ end
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
-frame:SetScript("OnEvent", function(_, event, name)
-  if event == "ADDON_LOADED" and name == ADDON then
+frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:SetScript("OnEvent", function(_, event, name, reloading)
+  if event == "PLAYER_ENTERING_WORLD" then
+    -- (name is isInitialLogin here: a login clears Quick Session Mode, a /reload keeps it)
+    local ok, err = pcall(function() getCouncil().entered(name == true, reloading == true) end)
+    if not ok then out("the login could not be told to the loot session: " .. tostring(err)) end
+  elseif event == "PLAYER_LOGIN" then
+    local ok, err = pcall(makeMinimapButton)
+    if not ok then out("the minimap button could not be made: " .. tostring(err)) end
+    -- A loot session (the loot master's, or a raider's offers) kept across a /reload, a disconnect or a logout comes back
+    -- (game/CouncilSession.lua): the main window opens on Loot session, or the answer and voting windows open, by the session's hooks.
+    local restored, why = pcall(function() getCouncil().restore() end)
+    if not restored then out("the saved loot session could not be brought back: " .. tostring(why)) end
+  elseif event == "ADDON_LOADED" and name == ADDON then
     IntrepidManagerDB = IntrepidManagerDB or {}
     IntrepidManagerDB.schema = IntrepidManagerDB.schema or 1
     IntrepidManagerDB.addonVersion = addonVersion() -- so a saved file says which build wrote it
@@ -589,6 +937,9 @@ frame:SetScript("OnEvent", function(_, event, name)
     if not lootOk then out("the loot test could not start listening: " .. tostring(lootErr)) end
     local dropsOk, dropsErr = pcall(function() getDropWatch().listen() end)
     if not dropsOk then out("the drop log could not start listening: " .. tostring(dropsErr)) end
+    -- (after the drop log: it reads each roll's item before this test may answer the roll)
+    local rollOk, rollErr = pcall(function() getRollTest().listen() end)
+    if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end
     local councilOk, councilErr = pcall(function()
       getCouncil().listen()
       wireCouncilWindows()

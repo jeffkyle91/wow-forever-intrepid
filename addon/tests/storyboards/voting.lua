@@ -40,11 +40,21 @@ return function(story)
   story.snap("After voting for Mirelle Dunmore: her button says Voted, and the tie with Bram Tollet tints both rows")
 
   voting({}, { council = false })
-  story.snap("A raider off the council: the same counts, no Vote buttons, and the line at the bottom says who votes")
+  story.snap("A raider off the council: the same counts, no Vote buttons")
 
   local window = voting({})
   window.parts.leftRows[2].frame:GetScript("OnClick")(window.parts.leftRows[2].frame)
   story.snap("An item the loot master awarded: Awarded to Selwyn Crake, and voting on it is over")
+
+  -- Decided by Roll: the voting window of every raider lists the rolls once the answers close
+  do
+    local ns, kit = load()
+    local _, _, model, rows = ns.UI.Sample.rolled()
+    local rolled = ns.UI.VotingWindow.new(kit, { model = function() return model end, rows = function(n) return rows[n] or {} end })
+    rolled.update(model)
+    rolled.show()
+    story.snap("Decided by Roll: every voting window lists the rolls, best answer first; the top roll is in green")
+  end
 
   voting({}, nil, { density = "roomy" })
   story.snap("The voting window roomy")

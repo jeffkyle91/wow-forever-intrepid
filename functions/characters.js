@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import classes from './characterClasses.json' with { type: 'json' }
 import { id, input, membership } from './access.js'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 const kinds = ['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'promote-main']
 const fail = (message) => { throw new HttpsError('failed-precondition', message) }
@@ -94,6 +95,7 @@ export async function submitCharacterRequest(db, request) {
   const characterId = ['create-main', 'create-alt'].includes(data.kind) ? guild.collection('roster').doc().id : id(data.characterId)
   await db.runTransaction(async (tx) => {
     const member = await membership(tx, guild, data.uid)
+    await assertRosterDependencyWriteAllowed(tx, guild, characterId, member.playerId)
     const existing = await tx.get(ref)
     if (existing.exists) throw new HttpsError('already-exists', 'This request was already submitted. Check your request history.')
     let mainId
@@ -145,6 +147,7 @@ export async function resolveCharacterRequest(db, request) {
     }
     if (change.status !== 'pending') fail('This request has already been resolved.')
     if (data.action === 'approve') {
+      await assertRosterDependencyWriteAllowed(tx, guild, id(change.characterId), id(change.mainId))
       const owner = await membership(tx, guild, change.userId)
       if (change.kind === 'create-main') {
         const lockRef = guild.collection('pendingFirstMainRequests').doc(change.userId)

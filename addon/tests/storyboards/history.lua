@@ -2,7 +2,7 @@
 -- search that finds nothing, the same window roomy and with the flat frame. The window is the addon's real code (IntrepidManager/ui/);
 -- the history is built by the real core/History.lua from an invented awards log. Invented names, items and places only.
 
-local FILES = { "core/History", "ui/Kit", "ui/HistoryWindow" }
+local FILES = { "core/History", "ui/Kit", "ui/HistoryWindow", "ui/Confirm" }
 
 return function(story)
   story.describe("Loot history",
@@ -43,12 +43,42 @@ return function(story)
 
   local function clock(at) return os.date("!*t", at) end
 
+  -- The same weeks and, on the Saturday after the last, a practice of three awards (one taken back).
+  local function withPractice()
+    local log = sampleLog()
+    local at = WED + 24 * DAY + 2 * HOUR
+    for k, name in ipairs({ "Practice Blade", "Practice Shield", "Practice Ring" }) do
+      log[#log + 1] = {
+        id = "s-tpu5k0-q4tz-" .. k, rev = 1, at = at + k * 60, date = os.date("!%Y-%m-%d", at), itemId = 920000 + k, item = name,
+        to = k == 2 and "Guild bank" or "Jorren Ashvale", pseudo = k == 2 and "guild-bank" or nil, decision = "council",
+        delivery = { state = "assigned" }, practice = true, session = "s-tpu5k0-q4tz", status = k == 3 and "removed" or nil,
+      }
+    end
+    return log
+  end
+
+  -- The same, and two awards of a session named with Custom later that Saturday, both given.
+  local function withNamed()
+    local log = withPractice()
+    local at = WED + 24 * DAY + 3 * HOUR
+    for k, name in ipairs({ "Crown of Samples", "Boots of the Dry Run" }) do
+      log[#log + 1] = {
+        id = "s-tpu7a0-q4tz-" .. k, rev = 1, at = at + k * 60, date = os.date("!%Y-%m-%d", at), itemId = 930000 + k, item = name,
+        to = k == 1 and "Jorren Ashvale" or "Mirabel Quint", decision = "council", label = "Alt run with Bram",
+        delivery = { state = "received", at = at + k * 60 + 30, how = "manual" }, session = "s-tpu7a0-q4tz",
+      }
+    end
+    return log
+  end
+
   local function open(options, log, search)
     local game = story.reset({})
     local ns = {}
     for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
     local kit = ns.UI.Kit.new({ density = options and options.density, chrome = options and options.chrome })
-    local window = ns.UI.HistoryWindow.new(kit)
+    local names = { "Bram Tollet", "Jorren Ashvale", "Mirabel Quint", "Odile Fenwick", "Tavian Marrow", "Disenchant", "Guild bank" }
+    local window = ns.UI.HistoryWindow.new(kit, { names = function() return names end })
+    window.kit, window.ns = kit, ns
     window.open({
       history = ns.History.build(log, clock), year = 2026, limit = 10000, search = search,
       today = ns.History.dayNumber(2027, 1, 2),
@@ -86,6 +116,56 @@ return function(story)
   window, game = open(nil, sampleLog())
   game.fire(window.parts.datesButton, "OnClick", "LeftButton")
   story.snap("The Dates dropdown: the last days, or a month")
+
+  window, game = open(nil, withPractice())
+  story.snap("A practice: its awards say Practice, in orange, and are never exported")
+
+  game.fire(window.parts.awardList.lines[2].frame, "OnClick", "RightButton")
+  story.snap("Right click on a practice award: Log this practice, Change winner, Decided by, Delete")
+
+  window, game = open(nil, withPractice())
+  game.fire(window.parts.awardList.lines[5].frame, "OnClick", "RightButton")
+  story.snap("Right click on a logged award: the award is marked; Change winner, Decided by, Take back")
+
+  game.fire(window.parts.menuLines[1].frame, "OnClick", "LeftButton")
+  story.snap("Change winner: the names, with a find box")
+
+  game.state(window.parts.pickerFind).text = "Ness Coyle"
+  game.fire(window.parts.pickerFind, "OnTextChanged", true)
+  story.snap("Change winner: a name typed that is not listed")
+
+  -- the question Take back asks: the award stays marked behind it
+  window, game = open(nil, withPractice())
+  game.fire(window.parts.awardList.lines[5].frame, "OnClick", "RightButton")
+  game.fire(window.parts.menuLines[6].frame, "OnClick", "LeftButton")
+  local line = window.parts.awardList.lines[5].row
+  window.ns.UI.Confirm.newChoice(window.kit).ask({ title = "Take back this award?", lines = { line.item .. " - " .. line.to },
+    choices = { { id = "yes", label = "Take back" } } }, function() end)
+  story.snap("Take back asks first; the award stays marked until the question closes")
+
+  -- a session named with Custom: its own raid, under its name
+  window, game = open(nil, withNamed())
+  story.snap("A session named with Custom: a raid of its own, under its name")
+
+  game.fire(window.parts.raidList.lines[5].frame, "OnClick", "RightButton")
+  story.snap("Right click on a raid on the left: it is picked; Rename, Delete this session")
+
+  window, game = open(nil, withNamed())
+  game.fire(window.parts.raidList.lines[5].frame, "OnClick", "LeftButton")
+  window.ns.UI.Confirm.newText(window.kit).ask({ title = "Rename", lines = { "2 awards" }, text = "Alt run with Bram",
+    maxLetters = 60, confirm = "Rename" }, function() end)
+  story.snap("Rename: the name it has now, selected; it goes on each award, to the Raid Desk too")
+
+  window, game = open(nil, withNamed())
+  game.fire(window.parts.raidList.lines[5].frame, "OnClick", "LeftButton")
+  local typed = window.ns.UI.Confirm.newText(window.kit)
+  typed.ask({ title = "Delete this session?", warnings = { "Alt run with Bram: 2 awards" }, lines = { "Type delete this session" },
+    text = "", maxLetters = 40, match = "delete this session", confirm = "Delete" }, function() end)
+  story.snap("Delete this session: the button is off until the words are typed")
+
+  typed.parts.box:SetText("delete this session")
+  game.fire(typed.parts.box, "OnTextChanged", true)
+  story.snap("Delete this session: the words typed, the button on")
 
   open(nil, sampleLog(), "cloak")
   story.snap("A search for an item: the raids on the left are those with a match, with how many")

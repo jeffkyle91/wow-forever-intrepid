@@ -108,6 +108,11 @@ function Sample.historyLog(now)
       delivery = given and { state = "received", at = at + 300, how = "trade" } or { state = "assigned" },
       status = (n % 11 == 0) and "removed" or nil, place = place,
     }
+    -- the second raid of the night is rolled (Decided by Roll): its winners keep their rolls
+    if not pseudo and place == "Onyx Test Lair" then
+      log[#log].decision = "roll"
+      log[#log].roll = 40 + (n * 37) % 60
+    end
     -- the council's votes on every other award of the raid (who voted for the winner, and one vote for somebody else)
     if not pseudo and place == "Molten Test Core" and n % 2 == 0 then
       local record = log[#log]
@@ -172,4 +177,136 @@ function Sample.voting(mine)
     if mine[n] then item.voted = item.voted + 1 end
   end
   return model, rows
+end
+
+-- The same sessions once rolled (Decided by Roll): the loot master's over, its answers rolled, and the voting window's. Each list is
+-- best answer first, then the highest roll; the top roll is marked. Returns the loot master's model and rows, then the voting window's.
+function Sample.rolled()
+  local model, rows = Sample.master()
+  model.state, model.remaining, model.decision = "closed", nil, "roll"
+  local rolls = { ["Garrick Vole"] = 31, ["Lysa Thorne"] = 88, ["Orrin Vale"] = 64, ["Zorn Quillby"] = 97 }
+  for _, row in ipairs(rows[1]) do
+    row.roll, row.canVote = rolls[row.who], nil
+  end
+  table.sort(rows[1], function(a, b)
+    local order = { b = 1, u = 2, o = 3, p = 4 }
+    local ra, rb = order[a.code or "p"] or 5, order[b.code or "p"] or 5
+    if ra ~= rb then return ra < rb end
+    return (a.roll or 0) > (b.roll or 0)
+  end)
+  rows[1][1].topRoll = true
+  rows[2][1].roll, rows[2][2].roll, rows[2][2].topRoll = 12, 75, true
+  rows[2][1], rows[2][2] = rows[2][2], rows[2][1]
+  for _, item in ipairs(model.items) do item.votingOpen = nil end
+  local voting, votingRows = Sample.voting()
+  voting.state, voting.remaining = "over", nil
+  for _, item in ipairs(voting.items) do item.open = nil end
+  local votingRolls = { ["Bram Tollet"] = 22, ["Mirelle Dunmore"] = 91, ["Tamsin Rook"] = 58, ["Selwyn Crake"] = 70, ["Garrick Vole"] = 44 }
+  for _, list in pairs(votingRows) do
+    for _, row in ipairs(list) do
+      row.roll, row.canVote = votingRolls[row.who], nil
+    end
+    if list[1] then list[1].topRoll = true end
+  end
+  return model, rows, voting, votingRows
+end
+
+-- An invented loot session for the loot master's window (ui/SessionPanel) in the main window (/im window main): running, three items,
+-- the first one answered by five raiders of the group, filed under the night's raid. Returns the model and the answers of each item, as
+-- the session gives them.
+function Sample.master()
+  local function item(n, name, quality, icon, counts, change)
+    local data = { n = n, item = "item:" .. (900200 + n), name = name, quality = quality, icon = icon, counts = counts, asked = 6, voted = 0 }
+    for key, value in pairs(change or {}) do data[key] = value end
+    return data
+  end
+  local model = {
+    state = "running", timer = 60, remaining = 42, responders = 5, hellos = 5, group = 6, answers = 9, expected = 18, councilSize = 3,
+    filed = { before = "Filed under: ", name = "Molten Test Core", after = ", Wed, Dec 9 (night copied 2 hours ago)" },
+    items = {
+      item(1, "Blade of the Fixture", 4, "Interface\\Icons\\INV_Sword_27", { b = 2, u = 1, o = 1, p = 1, total = 5 },
+        { voted = 2, votingOpen = true, source = "Lord Fixture, Molten Test Core" }),
+      item(2, "Cloak of the Mock", 3, "Interface\\Icons\\INV_Misc_Cape_18", { b = 0, u = 2, o = 0, p = 1, total = 3 }, { votingOpen = true }),
+      item(3, "Ring of Placeholders", 3, "Interface\\Icons\\INV_Jewelry_Ring_14", { b = 0, u = 1, o = 0, p = 0, total = 1 },
+        { winner = "Tobin Ashvale" }),
+    },
+  }
+  local rows = {
+    [1] = {
+      { who = "Garrick Vole", class = "WARRIOR", code = "b", label = "Best in slot", note = "last piece for my set", votes = 2,
+        voters = { "Jorren Ashvale", "Mirelle Dunmore" }, leader = true, canVote = true },
+      { who = "Lysa Thorne", class = "ROGUE", code = "b", label = "Best in slot", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Orrin Vale", class = "PALADIN", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Zorn Quillby", class = "HUNTER", code = "o", label = "Off-spec", note = "for my tank set", votes = 0, voters = {}, canVote = true },
+      { who = "Bram Marrow", class = "MAGE", code = "p", label = "Pass", note = "", votes = 0, voters = {} },
+      { who = "(you)", display = "Jorren Ashvale (you)", class = "PRIEST", label = "Waiting", note = "", missing = true },
+    },
+    [2] = {
+      { who = "Lysa Thorne", class = "ROGUE", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Orrin Vale", class = "PALADIN", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, canVote = true },
+      { who = "Bram Marrow", class = "MAGE", code = "p", label = "Pass", note = "", votes = 0, voters = {} },
+    },
+    [3] = {
+      { who = "Tobin Ashvale", class = "WARRIOR", code = "u", label = "Upgrade", note = "", votes = 0, voters = {}, winner = true },
+    },
+  }
+  return model, rows
+end
+
+-- The question of Start when the night loaded is old (ui/Confirm's choice), as game/Exchange asks it, and the session's line before the
+-- start (in the warning color: Start asks first).
+function Sample.filingQuestion()
+  return {
+    title = "File this session under", warnings = { "The night loaded was copied 3 days ago." },
+    lines = {},
+    choices = {
+      { id = "night", before = "File under ", name = "Molten Test Core", after = ", Sun, Dec 6" },
+      { id = "import", label = "Import a new night" }, { id = "date", label = "Custom" },
+    },
+    check = { label = "Quick Session Mode", checked = false },
+  }, { before = "Filed under: ", name = "Molten Test Core", after = ", Sun, Dec 6 (night copied 3 days ago)" }
+end
+
+-- What Start asks outside a group (game/Exchange's soloQuestion), with tonight's night loaded.
+function Sample.soloQuestion()
+  return {
+    title = "You are not in a group", warnings = {}, lines = {},
+    choices = {
+      { id = "practice", label = "Practice" },
+      { id = "night", before = "Log it under ", name = "Molten Test Core", after = ", Wed, Dec 9" },
+      { id = "date", label = "Custom" },
+    },
+    check = { label = "Quick Session Mode", checked = false },
+  }
+end
+
+-- An invented group for the version list (ui/VersionWindow) in the main window: the player, four of the same build, one older, one
+-- without the addon.
+function Sample.versions(mine)
+  mine = mine or "0.0.29"
+  local rows = {
+    { who = "Jorren Ashvale", class = "PRIEST", me = true, status = "ok", version = mine, kind = "same" },
+    { who = "Bram Marrow", class = "MAGE", status = "ok", version = mine, kind = "same" },
+    { who = "Garrick Vole", class = "WARRIOR", status = "ok", version = mine, kind = "same" },
+    { who = "Lysa Thorne", class = "ROGUE", status = "ok", version = mine, kind = "same" },
+    { who = "Mirelle Dunmore", class = "DRUID", status = "ok", version = mine, kind = "same" },
+    { who = "Orrin Vale", class = "PALADIN", status = "ok", version = "0.0.27", kind = "older" },
+    { who = "Zorn Quillby", class = "HUNTER", status = "missing", kind = "missing" },
+  }
+  return {
+    mine = mine, checked = true, waiting = false, rows = rows,
+    summary = { same = 5, older = 1, newer = 0, other = 0, waiting = 0, missing = 1, offline = 0, unchecked = 0 },
+  }
+end
+
+-- The rest of the main window on invented data: the Raid Desk tab, the council beside the version list, the Settings tab.
+function Sample.desk()
+  return {
+    night = "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities.", sessionOpen = false,
+    awards = { count = 5, new = 3, changed = 2, hasNight = true }, drops = { zones = 3, recent = 1 },
+  }
+end
+
+function Sample.council(rank)
+  return { rank = rank or "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore", "Garrick Vole" } }
 end

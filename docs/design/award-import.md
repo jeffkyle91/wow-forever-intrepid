@@ -202,7 +202,8 @@ A row **conflicts** when the app already has an award with its source id, and th
 - **Its format is [`docs/spec/exchange-v0.md`](../spec/exchange-v0.md)** (ADDON-001, #193): the envelope, the checksum, the errors in plain words and the award rows. It follows this document:
   - no snapshots (section 5), and every award that isn't a pseudo award says how it was decided;
   - pseudo recipients are Skipped until section 10 changes;
-  - an award imported before shows as Duplicate, Stale or Conflict ([Conflicts](#conflicts)).
+  - an award imported before shows as Duplicate, Stale or Conflict ([Conflicts](#conflicts));
+  - an award's `label` (draft 5, 2026-11-17: the name the loot master gave it in the addon) is the dungeon of its "dungeon · boss" text, in place of the raid's. It's read when the award is created; a later rename isn't a conflict (open question 4).
 - **A sample** from the draft's test files is in [`award-import-samples/awards-string.txt`](award-import-samples/awards-string.txt). It's one line, and all its names are invented.
 - **Who owns what:** ADDON-001 owns the string's format, LOOT-005 the importer and this document. `python3 addon/tools/exchange_fixtures.py build` keeps the sample below equal to the format's own sample.
 
@@ -245,3 +246,4 @@ None of these are made here. Each needs its own commit and rules tests when the 
 1. The maintainer's approval of the columns, `recordedBy`, and saving into a finished phase.
 2. Whether the guild will use RCLootCouncil on Forever at all, and how its "response" maps to `decision`.
 3. Whether `sourcePriority` is worth a field, or the preview showing it is enough.
+4. Whether a rename in the addon after an import should reach the award (the loot owner wants names on the site, 2026-11-17). It would make the place an award edit can change: a rules change to `awardEditFields`, and a Conflict on the place.

@@ -8,6 +8,8 @@
 --   local world = FakeChat.new({ delay = 0.3, tick = 0.7, perTick = 3, burst = 10 })
 --   local one = world.join(gameOne, "Jorren Ashvale")      -- the name other clients see as the sender
 --   world.advance(30)                                      -- 30 seconds pass in every joined game, messages arrive on the way
+--   world.rejoin(one, gameAgain)                           -- the same player in a new stand-in game: a /reload (the old game gets
+--                                                          -- nothing from now on; give the new one the old one's clock)
 --
 -- options: delay (seconds from sending to arriving, default 0.3), tick (when above 0, messages arrive only at multiples of
 -- it), perTick (at most this many messages arrive per recipient per tick, the rest wait a tick), maxLength (default 255),
@@ -18,12 +20,15 @@
 --
 -- A client has: name, inGroup (default true), raid, encounter (sends return AddOnMessageLockdown), combat, offset (added to
 -- its GetTimePreciseSec, to show that two clocks differ), prefixes (the registered ones), received (count), class (a class token, for
--- UnitClass), connected (false: UnitIsConnected says no).
+-- UnitClass), connected (false: UnitIsConnected says no), ignore(delivery) (true: this client's addon never sees that delivery, as an
+-- older build that does not read such a message; it still counts as delivered to the client).
 --
 -- The group as a client sees it: "player" is the client, party1 to party4 (or raid1 to raidN, the client included) are the clients
 -- that joined, in the order they joined: UnitExists, GetUnitName, UnitClass (only for clients that have a class) and UnitIsConnected
 -- answer for them.
 --
+-- The guild channel (GUILD) reaches every joined client of the sender's guild, the sender too, grouped or not; IsInGuild says
+-- whether the client has a guild.
 -- The guild, for the council: a client's guild = { name, rank, index } (nil: not in a guild). GetGuildInfo(unit) answers for the
 -- group as the game does (the guild's name, the rank's name and its index, 0 being the Guild Master), and GetGuildRosterInfo(i) lists
 -- the joined clients of the player's guild, then world.roster ({ { name, rank, index }, ... }: members who are not in the group).
@@ -58,13 +63,16 @@ function FakeChat.new(options)
     end
   end
 
-  function world.join(game, name)
-    local client = { game = game, name = name, inGroup = true, offset = 0, prefixes = {}, received = 0, instant = nil, counts = {}, base = game.clock }
-    world.clients[#world.clients + 1] = client
+  -- The game's side of a client: its functions in the game's globals. (A client that joins when the world has run for a while gets
+  -- the world's time: its messages leave at the right moment.)
+  local function install(client, game)
+    client.game, client.base, client.prefixes, client.instant, client.counts = game, game.clock - world.time, {}, nil, {}
+    local name = client.name
     local env = game.env
     env.Enum = { SendAddonMessageResult = SEND, RegisterAddonMessagePrefixResult = REGISTER }
     env.IsInGroup = function() return client.inGroup end
     env.IsInRaid = function() return client.inGroup and client.raid or false end
+    env.IsInGuild = function() return client.guild ~= nil end
     env.GetNumGroupMembers = function()
       if not client.inGroup then return 0 end
       return #world.clients
@@ -129,10 +137,12 @@ function FakeChat.new(options)
         if client.encounter then return SEND.AddOnMessageLockdown end
         if not client.prefixes[prefix] then return SEND.InvalidPrefix end
         if type(text) ~= "string" or #text > (options.maxLength or 255) then return SEND.InvalidMessage end
-        if chat ~= "PARTY" and chat ~= "RAID" and chat ~= "WHISPER" then return SEND.InvalidChatType end
+        if chat ~= "PARTY" and chat ~= "RAID" and chat ~= "WHISPER" and chat ~= "GUILD" then return SEND.InvalidChatType end
         if chat == "WHISPER" then
           if not target then return SEND.TargetRequired end
           if not byName(target) then return SEND.TargetOffline end
+        elseif chat == "GUILD" then
+          if not client.guild then return SEND.NotInGuild end
         elseif not client.inGroup then
           return SEND.NotInGroup
         end
@@ -144,6 +154,10 @@ function FakeChat.new(options)
         local recipients = {}
         if chat == "WHISPER" then
           recipients[1] = byName(target)
+        elseif chat == "GUILD" then
+          for _, other in ipairs(world.clients) do
+            if other.guild and other.guild.name == client.guild.name then recipients[#recipients + 1] = other end
+          end
         else
           for _, other in ipairs(world.clients) do
             if other.inGroup then recipients[#recipients + 1] = other end
@@ -159,6 +173,19 @@ function FakeChat.new(options)
         return SEND.Success
       end,
     }
+  end
+
+  function world.join(game, name)
+    local client = { name = name, inGroup = true, offset = 0, received = 0 }
+    world.clients[#world.clients + 1] = client
+    install(client, game)
+    return client
+  end
+
+  -- The same player in a new game (a /reload, or a login after a disconnect): the prefixes must be registered again, and what arrives
+  -- from now on goes to the new game.
+  function world.rejoin(client, game)
+    install(client, game)
     return client
   end
 
@@ -208,7 +235,9 @@ function FakeChat.new(options)
       for _, item in ipairs(now) do
         item.recipient.received = item.recipient.received + 1
         world.delivered[#world.delivered + 1] = item.delivery
-        item.recipient.game.send("CHAT_MSG_ADDON", item.delivery.prefix, item.delivery.text, item.delivery.chat, item.delivery.from)
+        if not (item.recipient.ignore and item.recipient.ignore(item.delivery)) then
+          item.recipient.game.send("CHAT_MSG_ADDON", item.delivery.prefix, item.delivery.text, item.delivery.chat, item.delivery.from)
+        end
       end
     end
   end

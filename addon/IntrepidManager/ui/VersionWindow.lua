@@ -18,6 +18,8 @@
 --   model()    the model as it is now
 --   check()    "Check again" was pressed: ask the group
 --
+-- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
+--
 -- VersionWindow.statusText(model) and VersionWindow.stateText(row) are the sentences, for the tests.
 
 local _, ns = ...
@@ -57,8 +59,8 @@ function VersionWindow.stateText(row)
   return STATE_WORDS[row.kind or row.status] or ""
 end
 
-function VersionWindow.new(kit, callbacks)
-  callbacks = callbacks or {}
+function VersionWindow.new(kit, callbacks, options)
+  callbacks, options = callbacks or {}, options or {}
   local m, colors = kit.m, kit.colors
   local self = {}
 
@@ -84,7 +86,7 @@ function VersionWindow.new(kit, callbacks)
   local barTop = warnTop + header + gap * 2
   local height = barTop + m.button + pad + 28
 
-  local window = kit.window({ name = NAME, title = "Versions", width = width, height = height, chrome = "clear" })
+  local window = kit.window({ name = NAME, title = "Versions", width = width, height = height, chrome = "clear", dock = options.dock })
   local body = window.body
 
   local groupHead = kit.label(body, "YOUR GROUP", { font = "gold", width = 190 })

@@ -633,3 +633,87 @@ test("the pictures of classes are the game's own files for the nine classes seen
   eq(Kit.classIconFile(nil), nil)
   eq(Kit.classIconFile(7), nil)
 end)
+
+-- A host for docked windows: a page in a frame of its own, and a dock that records what the kit asks of it.
+local function dockHost(game, tabShown)
+  local host = { frame = game.env.CreateFrame("Frame", nil, game.env.UIParent), calls = {}, on = tabShown ~= false }
+  host.frame:SetSize(900, 500)
+  host.frame:SetPoint("CENTER")
+  host.page = game.env.CreateFrame("Frame", nil, host.frame)
+  host.page:SetSize(900, 450)
+  host.page:SetPoint("TOPLEFT", 0, -20)
+  host.dock = {
+    page = host.page,
+    show = function()
+      host.calls[#host.calls + 1] = "show"
+      host.frame:Show()
+    end,
+    hide = function()
+      host.calls[#host.calls + 1] = "hide"
+      host.frame:Hide()
+    end,
+    isShown = function() return host.frame:IsShown() and host.on end,
+    attach = function(frame, width, height) host.attached = { frame, width, height } end,
+  }
+  return host
+end
+
+test("a docked window is a plain frame at the top left of the page, as big as its body was: no chrome, title, drag, saved place or Escape", function()
+  local game, kit = setup({ positions = { IntrepidDocked = { left = 10, top = 700 } } })
+  local host = dockHost(game)
+  local window = kit.window({ name = "IntrepidDocked", title = "Docked", width = 400, height = 300, chrome = "clear", dock = host.dock,
+    anchor = { point = "TOPLEFT", x = 40, y = -90 } })
+  eq(window.chrome, "docked")
+  eq(window.body, window.frame)
+  local mine = game.state(window.frame)
+  eq(mine.kind, "Frame")
+  eq(#mine.templates, 0)
+  eq(mine.parent, host.page)
+  deep_eq({ mine.width, mine.height }, { 390, 272 }) -- the body of a 400 by 300 stock window
+  deep_eq({ mine.points[1].point, mine.points[1].relativeTo, mine.points[1].x, mine.points[1].y }, { "TOPLEFT", host.page, 0, 0 })
+  eq(#mine.points, 1) -- the saved place and the anchor are the host's business
+  deep_eq(host.attached, { window.frame, 390, 272 })
+  deep_eq(game.env.UISpecialFrames, {})
+  eq(mine.movable, nil)
+  eq(mine.drag, nil)
+  eq(mine.scripts.OnDragStart, nil)
+  eq(#mine.children, 0) -- no close button
+  eq(game.visible(window.title), false) -- the host has the title bar
+  window.setTitle("Other")
+  eq(game.state(window.title).text, "Other")
+  eq(game.env.IntrepidDocked, window.frame) -- the name stays, for the tests and the facts
+  deep_eq(game.audit(), {})
+end)
+
+test("a docked window: show opens the host on its page, isShown follows the host, hide closes the host only on its page", function()
+  local game, kit = setup()
+  local host = dockHost(game, false)
+  host.frame:Hide()
+  local window = kit.window({ name = "IntrepidDocked", title = "Docked", width = 400, height = 300, dock = host.dock })
+  eq(window.isShown(), false)
+  window.hide() -- the host does not show this page: nothing happens
+  deep_eq(host.calls, {})
+  window.show()
+  deep_eq(host.calls, { "show" })
+  eq(window.isShown(), false) -- the host is open on another page
+  host.on = true
+  is_true(window.isShown())
+  window.frame:Hide() -- (the host hides the frame with its page)
+  eq(window.isShown(), false)
+  window.frame:Show()
+  window.toggle()
+  deep_eq(host.calls, { "show", "hide" })
+  eq(window.isShown(), false)
+  window.toggle()
+  deep_eq(host.calls, { "show", "hide", "show" })
+  is_true(window.isShown())
+end)
+
+test("a window made without a host is the same as before: it has a frame of its own", function()
+  local game, kit = setup()
+  local window = kit.window({ name = "IntrepidPlain", title = "Plain", width = 400, height = 300 })
+  eq(window.chrome, "stock")
+  eq(game.state(window.frame).parent, game.env.UIParent)
+  eq(window.dock, nil)
+  deep_eq(game.env.UISpecialFrames, { "IntrepidPlain" })
+end)

@@ -35,7 +35,7 @@ PRIORITY = ["id", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lin
 LINE = ["k", "name", "text", "awarded", "done"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
 AWARD = ["id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
-         "priority", "encounter", "npcId", "zoneId", "note", "delivery", "status"]
+         "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status"]
 DELIVERY = ["state", "at", "how"]
 # The drops string (section 14), in the order IntrepidManager/core/Drops.lua writes it.
 DROPS = ["schema", "id", "at", "by", "journal", "zones"]
@@ -391,6 +391,7 @@ def check_awards(m):
               and a.get("decision") in ((None, *DECISIONS) if "pseudo" in a else DECISIONS)
               and optional(a.get("priority"), is_id) and is_text(a.get("encounter"), 120, required=False)
               and optional(a.get("npcId"), is_game_id) and optional(a.get("zoneId"), is_game_id)
+              and is_text(a.get("label"), 60, required=False)
               and is_text(a.get("note"), 500, required=False) and delivery_ok and a.get("status") in (None, "removed"))
         if not ok:
             errors.append(aid)
@@ -802,8 +803,9 @@ def cases():
         m["awards"][1]["to"] = "Nobody"
         m["awards"].append(json.loads(json.dumps(m["awards"][0])))  # repeated id
         m["awards"].append(dict(json.loads(json.dumps(m["awards"][2])), id="s-tpt55c-j7wd-9", pseudo="guild-bank"))
+        m["awards"][4]["label"] = "x" * 61                         # a label over 60 characters (draft 5)
     case("ok-row-errors", "awards", string_for("awards", mutated("awards-small", broken_awards)), "OK",
-         ["s-tpt2u0-q4tz-2", "s-tpt55c-j7wd-2", "award:6", "s-tpt55c-j7wd-9"])
+         ["s-tpt2u0-q4tz-2", "s-tpt55c-j7wd-2", "s-tpg4mo-k3p9-2", "award:6", "s-tpt55c-j7wd-9"])
 
     # The drops string (section 14): the app's drop list import reads every string it finds, as the awards importer does.
     drops = load("drops-small")

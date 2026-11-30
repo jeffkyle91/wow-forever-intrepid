@@ -110,8 +110,7 @@ function ResponseFrame.new(kit, callbacks)
   local popupWidth = m.popupWidth
   local popupInner = popupWidth - 12 - pad * 2
   local noteTop = pad + header + gap
-  local noteHintTop = noteTop + m.input + gap
-  local noteButtonsTop = noteHintTop + header + gap
+  local noteButtonsTop = noteTop + m.input + gap * 2
   local popup = kit.window({
     name = NOTE_NAME, title = "Note", width = popupWidth, height = 24 + noteButtonsTop + m.button + pad + 6, strata = "FULLSCREEN_DIALOG",
   })
@@ -119,8 +118,6 @@ function ResponseFrame.new(kit, callbacks)
   popupItem:SetPoint("TOPLEFT", pad, -pad)
   local noteBox = kit.input(popup.body, { width = popupInner - 4, maxLetters = NOTE_LETTERS })
   noteBox:SetPoint("TOPLEFT", pad + 4, -noteTop)
-  local popupHint = kit.label(popup.body, "", { width = popupInner, color = colors.muted })
-  popupHint:SetPoint("TOPLEFT", pad, -noteHintTop)
   local saveButton = kit.button(popup.body, "Save", { primary = true, width = 90 })
   saveButton:SetPoint("TOPLEFT", (popupWidth - 12) / 2 - 90 - gap / 2, -noteButtonsTop)
   local cancelButton = kit.button(popup.body, "Cancel", { width = 90 })
@@ -153,7 +150,6 @@ function ResponseFrame.new(kit, callbacks)
     local color = ns.UI.Kit.qualityColor(data.quality or 1)
     popupItem:SetText(kit.fit(data.n .. ". " .. (data.name or "?"), popupInner))
     popupItem:SetTextColor(color[1], color[2], color[3])
-    popupHint:SetText(data.myCode and "Saving sends your answer again with this note." or "The note goes with your answer.")
     noteBox:SetText(data.note or "")
     popup.show()
     noteBox:SetFocus()
@@ -275,7 +271,7 @@ function ResponseFrame.new(kit, callbacks)
   self.frame = window.frame
   function self.editing() return editing end
   self.parts = {
-    window = window, from = from, list = list, rows = rows, popup = popup, popupItem = popupItem, noteBox = noteBox, popupHint = popupHint,
+    window = window, from = from, list = list, rows = rows, popup = popup, popupItem = popupItem, noteBox = noteBox,
     save = saveButton, cancel = cancelButton,
   }
   self.metrics = { rowHeight = rowHeight, width = width, heightFor = heightFor, visible = VISIBLE }

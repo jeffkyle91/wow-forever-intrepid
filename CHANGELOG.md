@@ -6,6 +6,7 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Raid teams:** characters with Reached level 60 saved on their readiness checklist can be assigned before completing every checkpoint. A yellow ! identifies incomplete checklists. Members with a character on a team matching a scheduled raid's size are invited, as are members with fully raid-ready mains. (MEMBER-014)
 - **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
 - **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.
 

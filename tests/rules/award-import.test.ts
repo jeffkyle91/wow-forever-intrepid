@@ -280,6 +280,34 @@ describe('the widest entries an import makes', () => {
   })
 })
 
+// MEMBER-013's roster deletion guard (settings/rosterDeletionGuard, written by the server only). While a deletion checks for references, it freezes every
+// award write, an import and an import's edit included. After the first deletion it holds the deleted ids, the deleted character's roster entry is gone,
+// and an import naming it is refused like any id the roster does not have. The widest import entries still fit with the guard in place.
+const guardState = (state: string, deletedIds: string[] = []) => asAdmin((db) => setDoc(guildDoc(db, 'settings/rosterDeletionGuard'), { deletedIds, state }))
+
+describe('the roster deletion guard (MEMBER-013)', () => {
+  test('a freeze refuses an import and an import\'s edit until it is released', async () => {
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'an import before the freeze')
+    await guardState('frozen')
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc()), 'a new import')
+    await expectDenied(fixAward(dbFor('guildLeader'), 'guildLeader', ADDON, { sourceRev: REV + 1 }, 'edit', KEPT_APP), 'keeping the app\'s version over a later copy')
+    await guardState('active')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc()), 'a new import after the freeze')
+    await expectAllowed(fixAward(dbFor('guildLeader'), 'guildLeader', ADDON, { sourceRev: REV + 1 }, 'edit', KEPT_APP), 'the edit after the freeze')
+  })
+  test('after a deletion, an import naming the deleted character is refused, and one naming a character on the roster is saved', async () => {
+    await guardState('active', ['p-deleted'])
+    await expectDenied(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ recipient: 'Halden', recipientId: 'p-deleted' })), 'the deleted character')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc()), 'a character on the roster')
+  })
+  test('the widest import and the widest edit of one still fit with the guard in place', async () => {
+    await guardState('active', ['p-deleted'])
+    const fields = addonAwardDoc({ item: 'x'.repeat(120), encounter: 'x'.repeat(120), awardNote: 'x'.repeat(500), sourceId: `addon-${'x'.repeat(94)}`, sourcePriority: 'x'.repeat(120), itemId: 100_000_000, sourceRev: 2 ** 53 - 2 })
+    await expectAllowed(importAward(dbFor('guildLeader'), 'guildLeader', fields), 'the widest import')
+    await expectAllowed(fixAward(dbFor('guildLeader'), 'guildLeader', fields.sourceId, { recipient: rosterDoc(3).name, recipientId: PLAYER_3, awardedAt: '2026-12-10', awardNote: 'y'.repeat(500), decision: 'council', status: 'removed', removedReason: 'x'.repeat(300), sourceRev: 2 ** 53 - 1 }, 'remove', 'x'.repeat(300)), 'the widest edit')
+  })
+})
+
 // A conflict choice is the audited award edit Fix receipt writes (award-import.md, Conflicts), with the reason saying it came from an import.
 for (const who of RAID_STAFF as readonly Staff[]) {
   describe(`a ${LABEL[who]} corrects an imported award`, () => {

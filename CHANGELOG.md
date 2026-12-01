@@ -5,11 +5,16 @@ Member-facing changes, grouped by verified production release. See [contribution
 These entries reconcile changes present in verified production releases. They do not assert that Discord patch notes were published.
 
 ## Unreleased
+
+## 2026-12-01 - b3c51e6
+
+Refresh open tabs to load the update.
+
 - **Raid Calendar:** once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, so its starting roster stays as it was. To postpone a raid that has started, cancel it and add a new one.
-
-
 - Guild and Raid Leaders can press **Import awards** on Loot priorities to bring a night's awards in from the loot spreadsheet, pasted or as a .csv file. A preview flags errors, duplicates and changes, and nothing is saved until you confirm.
 - An imported award says in the Log who uploaded it, the raid night it was decided and who wrote the row. Recently recorded and Fix receipt say the same, but name the uploader only if it was you or you are a Guild Leader.
+
+Verified production deployment of #233 and the spreadsheet portion of #234. Firestore rules were deployed and matched source before Hosting; both Hosting domains matched built HTML/JS/CSS. Required indexes were READY and all 23 existing Functions were ACTIVE; Functions, indexes and Storage rules were unchanged and not redeployed. Build and lint passed, as did 1,733 unit and 2,740 isolated emulator rules/server tests. Local emulator UI checks covered import preview, character selection, confirmation counts, hiding import in VIEW AS, and the started-raid date/time lock without saving changes. Authenticated production imports and raid edits were not exercised. The addon award importer remains outstanding under LOOT-005. Discord publication was not performed.
 
 ## 2026-11-30 - 076d824
 

@@ -5,7 +5,7 @@ Member-facing changes, grouped by verified production release. See [contribution
 These entries reconcile changes present in verified production releases. They do not assert that Discord patch notes were published.
 
 ## Unreleased
-- Once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, which keeps its starting roster intact. To postpone a raid that has started, cancel it and add a new one.
+- **Raid Calendar:** once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, so its starting roster stays as it was. To postpone a raid that has started, cancel it and add a new one.
 
 - **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
 - **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.

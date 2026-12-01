@@ -6,10 +6,17 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
-- **Raid teams:** characters with Reached level 60 saved on their readiness checklist can be assigned before completing every checkpoint. A yellow ! identifies incomplete checklists. Members with a character on a team matching a scheduled raid's size are invited, as are members with fully raid-ready mains. (MEMBER-014)
-- **Loot priorities:** Hide completed is now **Hide completed & unassigned**. It also hides items nobody is listed for yet, so the items with priorities are easy to find. (LOOT-007)
 - **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
 - **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.
+
+## 2026-11-30 - 076d824
+
+Refresh open tabs to load the update.
+
+- **Raid teams:** characters with Reached level 60 saved on their readiness checklist can be assigned before completing every checkpoint. A yellow ! identifies incomplete checklists. Members with a character on a team matching a scheduled raid's size are invited, as are members with fully raid-ready mains. (MEMBER-014)
+- **Loot priorities:** Hide completed is now **Hide completed & unassigned**. It also hides items nobody is listed for yet, so the items with priorities are easy to find. (LOOT-007)
+
+Verified production deployment of #225 and #230. Required indexes were READY, all 23 Functions were ACTIVE, the invitation reconciliation job completed its first scheduled run, and both Hosting domains matched built HTML/JS/CSS. Build and lint passed, as did 1,598 unit and 2,628 isolated emulator rules/server tests. Authenticated production assignment and invitation behavior was not exercised. Discord publication was not performed.
 
 ## 2026-11-29 - 800e847
 

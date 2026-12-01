@@ -33,8 +33,7 @@ local DEBOUNCE = 0.3 -- seconds after the last change before the string is read
 local STATUS_LINES = 6
 local SMALL, LARGE = 70, 90 -- button widths: Clear and Close, Import
 
-local HELP = 'Paste the night string from the Raid Desk ("Copy for addon"), then press Import. A new night replaces the one the addon has now.'
-local PLACEHOLDER = "Click here and paste (Ctrl+V, or Cmd+V on a Mac)."
+local PLACEHOLDER = "Paste here."
 local EMPTY = "Nothing pasted yet."
 local READING = "Reading..."
 local KEPT = "The night you have now is kept."
@@ -65,7 +64,7 @@ function ImportWindow.new(kit, callbacks, deps)
   local inner = width - 10 - pad * 2
   local boxHeight = m.row * 8
   local statusHeight = STATUS_LINES * header + 8
-  local currentTop = pad + 2 * header + gap
+  local currentTop = pad
   local headTop = currentTop + header + gap
   local boxTop = headTop + header
   local statusTop = boxTop + boxHeight + gap
@@ -75,8 +74,6 @@ function ImportWindow.new(kit, callbacks, deps)
   local window = kit.window({ name = NAME, title = "Intrepid Manager - Import a night", width = width, height = height })
   local body = window.body
 
-  local intro = kit.label(body, HELP, { wrap = true, width = inner })
-  intro:SetPoint("TOPLEFT", pad, -pad)
   local current = kit.label(body, "", { width = inner, color = colors.muted })
   current:SetPoint("TOPLEFT", pad, -currentTop)
   local heading = kit.label(body, "NIGHT STRING", { font = "gold" })
@@ -245,7 +242,7 @@ function ImportWindow.new(kit, callbacks, deps)
   function self.isShown() return window.isShown() end
   self.window = window
   self.parts = {
-    intro = intro, current = current, heading = heading, count = count, region = region, scroll = scroll, edit = edit,
+    current = current, heading = heading, count = count, region = region, scroll = scroll, edit = edit,
     placeholder = placeholder,
     statusPanel = statusPanel, status = status, clearButton = clearButton, closeButton = closeButton,
     importButton = importButton, hint = hint,

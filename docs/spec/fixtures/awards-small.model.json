@@ -90,6 +90,7 @@
       "toId": "AbCdEfGhIjKlMnOpQr01",
       "to": "Jorren Ashvale",
       "decision": "council",
+      "label": "Alt run",
       "note": "Given to the wrong player; removed",
       "delivery": { "state": "assigned" },
       "status": "removed"

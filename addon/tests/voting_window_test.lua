@@ -66,9 +66,6 @@ test("the sentences: votes so far and the time left, over, awarded; the count of
   eq(W.statusText({ state = "none", items = {} }, nil), "No session with a council yet.")
   eq(W.itemCount(data, item(1, { voted = 2 })), "2/3")
   eq(W.itemCount(data, item(1, { winner = "Mirelle Dunmore" })), "won")
-  is_true(string.find(W.hintText(data), "You are on the council", 1, true) == 1)
-  eq(W.hintText(model(1, { council = false })), "Only the council votes (Officer Alt and higher, and the loot master). Hover a vote count to see who voted.")
-  eq(W.hintText({ state = "none", items = {} }), "The window fills when a loot master starts a session.")
 end)
 
 test("the candidates of the picked item: name, answer, note, votes; the council's Vote button votes, and the most voted is tinted", function()
@@ -121,7 +118,6 @@ test("a raider off the council sees the votes without a button; an awarded item 
   eq(shown(scene, right[1].leaderBg), false)
   eq(text(scene, scene.parts.status), "Awarded to Bram Tollet")
   eq(text(scene, scene.parts.leftRows[1].count), "won")
-  is_true(string.find(text(scene, scene.parts.hint), "Only the council votes", 1, true) == 1)
 end)
 
 test("nobody has asked yet, and no session at all, each say so; the window opens at the top left and reads the model every second", function()
@@ -162,4 +158,48 @@ test("the window holds together: inside, no text too wide, no controls overlappi
       deep_eq(problems, {})
     end
   end
+end)
+
+test("the voting window shows the session's state in a pill at the top right, the lists in framed boxes, and the player's own row with (you)", function()
+  local mine = candidate("Mirelle Dunmore", "u", "Upgrade", { display = "Mirelle Dunmore (you)" })
+  local scene = setup({ rows = { [1] = { mine, candidate("Bram Tollet", "b", "Best in slot") } } })
+  scene.window.update(scene.model)
+  scene.window.show()
+  local pill = scene.parts.pill
+  is_true(shown(scene, pill.frame))
+  eq(text(scene, pill.label), "IN PROGRESS")
+  local warn = scene.kit.colors.warn
+  deep_eq(scene.game.state(pill.label).textColor, { warn[1], warn[2], warn[3] })
+  eq(scene.game.state(pill.frame).points[1].point, "TOPRIGHT")
+  eq(text(scene, scene.parts.rightRows[1].who), "Mirelle Dunmore (you)")
+  eq(text(scene, scene.parts.rightRows[2].who), "Bram Tollet")
+  press(scene, scene.parts.rightRows[1].vote)
+  deep_eq(scene.calls[#scene.calls], { "vote", 1, "Mirelle Dunmore" }) -- the vote names the raider, never the shown words
+  scene.model = model(2, { state = "over", remaining = nil })
+  scene.window.update(scene.model)
+  eq(text(scene, pill.label), "COMPLETE")
+  scene.model = { state = "none", items = {} }
+  scene.window.update(scene.model)
+  eq(shown(scene, pill.frame), false)
+  for _, well in ipairs({ scene.parts.leftWell, scene.parts.rightWell }) do eq(#well.edges, 4) end
+  local W = scene.ns.UI.VotingWindow
+  deep_eq({ W.pillState({ state = "running" }), W.pillState({ state = "over" }), W.pillState({ state = "none" }) }, { "progress", "complete", nil })
+  deep_eq(scene.errors, {})
+end)
+
+test("Decided by Roll: every voting window lists the rolls, the top one in green", function()
+  local scene = setup({ model = model(1, { state = "over", remaining = nil }), rows = {
+    [1] = {
+      candidate("Mirelle Dunmore", "u", "Upgrade", { roll = 91, topRoll = true }),
+      candidate("Bram Tollet", "u", "Upgrade", { roll = 22 }),
+      candidate("Cass Wren", "p", "Pass"),
+    },
+  } })
+  scene.window.update(scene.model)
+  scene.window.show()
+  local rows = scene.parts.rightRows
+  is_true(shown(scene, scene.parts.headRoll))
+  deep_eq({ text(scene, rows[1].roll), text(scene, rows[2].roll), text(scene, rows[3].roll) }, { "91", "22", "" })
+  deep_eq(scene.game.state(rows[1].roll).textColor, { 0.27, 1, 0.4 })
+  deep_eq(scene.errors, {})
 end)

@@ -1,7 +1,8 @@
 import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import { id, input, membership } from './access.js'
-import { isRaidReady } from './readiness.js'
+import { isTeamEligible } from './readiness.js'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 export const standingDefinitions = [
   { size: 10, collection: 'teamAssignments', teams: ['blue', 'yellow', 'red', 'white'] },
@@ -19,6 +20,7 @@ export async function changeStandingTeam(db, request) {
   await db.runTransaction(async (tx) => {
     const member = await membership(tx, guild, data.uid)
     if (!['Guild Leader', 'Raid Leader'].includes(member.role)) throw new HttpsError('permission-denied', 'Only Guild and Raid Leaders can edit standing teams.')
+    if (data.team !== null) await assertRosterDependencyWriteAllowed(tx, guild, data.characterId)
     const [roster, assignments, readiness] = await Promise.all([
       tx.get(guild.collection('roster')), tx.get(guild.collection(definition.collection)), tx.get(guild.collection('characterReadiness').doc(data.characterId)),
     ])
@@ -27,7 +29,7 @@ export async function changeStandingTeam(db, request) {
     await tx.get(lock)
     const characters = roster.docs.map((entry) => ({ ...entry.data(), id: entry.id }))
     const character = characters.find((entry) => entry.id === data.characterId)
-    if (!character || !isRaidReady(readiness.data())) throw new HttpsError('failed-precondition', 'Only raid-ready characters with a completed checklist can be added or moved. Existing unready assignments may be removed.')
+    if (!character || !isTeamEligible(readiness.data())) throw new HttpsError('failed-precondition', 'Characters must have a saved, valid checklist with Reached level 60 checked to be added or moved. Existing assignments may be removed.')
     const peers = assignments.docs.filter((entry) => entry.id !== data.characterId && entry.data().team === data.team)
     if (peers.length >= data.size) throw new HttpsError('failed-precondition', 'That standing team is full.')
     const identity = (entry) => entry.mainId && characters.some((main) => main.id === entry.mainId && !main.mainId) ? entry.mainId : entry.id

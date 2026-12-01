@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { after, beforeEach, describe, test } from 'node:test'
 import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
-import { changePlacement, createScheduledRaid, eligibleInvitations, initializePlanning, planningRef, startInstant, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
-import { addAbsence, removeAbsence, saveResponse, synchronizeRaid } from './raids.js'
+import { changePlacement, createScheduledRaid, eligibleInvitations, initializePlanning, planningRef, startInstant, synchronizeOpenPlanning, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
+import { addAbsence, removeAbsence, updateAbsence, saveResponse, synchronizeRaid } from './raids.js'
 import { changeStandingTeam } from './standingTeams.js'
+import { acquireDeletionFreeze, releaseDeletionFreeze } from './rosterDeletionFreeze.js'
 import { readinessChecks } from '../src/shared/members/readiness.ts'
 
-const readyRecord = () => ({ schemaVersion: 1, ready: true, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, true])) })
+const readyRecord = () => ({ schemaVersion: 1, ready: true, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, true])), updatedBy: 'member', updatedAt: Timestamp.fromMillis(10) })
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
 if (!host || !/^(127\.0\.0\.1|localhost):\d+$/.test(host)) throw new Error('Planning tests require a local Firestore emulator.')
@@ -24,6 +25,9 @@ const move = async (characterId, destination, extra = {}, uid = 'leader') => cha
 }, uid))
 const ids = (state, size, team) => state.lineups.find((entry) => entry.size === size).teams.find((entry) => entry.key === team).characterIds
 const denied = (promise, code) => assert.rejects(promise, (error) => error.code === code)
+const removeMainStanding = async () => {
+  for (const collection of ['teamAssignments', 'teamAssignments20', 'teamAssignments40']) await guild.collection(collection).doc('main').delete()
+}
 
 beforeEach(async () => {
   const cleared = await fetch(`http://${host}/emulator/v1/projects/demo-intrepid/databases/(default)/documents`, { method: 'DELETE' })
@@ -52,6 +56,79 @@ beforeEach(async () => {
 })
 after(() => deleteApp(app))
 
+describe('raid references during roster deletion', () => {
+  const create = () => createScheduledRaid(db, request({
+    raidId: 'new', date: '2090-06-12', time: '21:00', name: 'Invented Raid',
+    zones: [{ id: 'z10', name: 'Invented Zone', size: 10 }],
+  }))
+  const absence = () => addAbsence(db, request({ startDate: '2090-06-11', endDate: '2090-06-11' }, 'member'))
+  const guard = () => guild.collection('settings').doc('rosterDeletionGuard')
+
+  test('raid creation and initial roster copying wait for the freeze', async () => {
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(create(), 'failed-precondition')
+    await denied(initialize(), 'failed-precondition')
+    assert.equal((await guild.collection('raids').doc('new').get()).exists, false)
+    assert.equal(await plan(), undefined)
+    await releaseDeletionFreeze(db, guild, token)
+    await create()
+    await initialize()
+    assert.ok(await plan())
+  })
+
+  test('response and placements pause but unassignment remains available', async () => {
+    await initialize()
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(respond(), 'failed-precondition')
+    await denied(move('main', 'bench'), 'failed-precondition')
+    assert.equal((await raid.collection('signups').doc('member').get()).exists, false)
+    await move('main', 'unassigned')
+    await releaseDeletionFreeze(db, guild, token)
+    await respond()
+    await move('main', 'bench')
+    assert.deepEqual((await plan()).lineups.find((entry) => entry.size === 10).bench, ['main'])
+  })
+
+  test('invitation synchronization retries instead of dropping a frozen update', async () => {
+    await removeMainStanding()
+    await guild.collection('characterReadiness').doc('main').set({ ready: false })
+    await initialize()
+    await guild.collection('characterReadiness').doc('main').set(readyRecord())
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(synchronizePlanning(db, guild.id, raid.id), 'failed-precondition')
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), false)
+    await releaseDeletionFreeze(db, guild, token)
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
+  })
+
+  test('absence creation, edit, removal and synchronization do not introduce signups during a freeze', async () => {
+    const old = guild.collection('afkEntries').doc('old')
+    await old.set({ userId: 'member', displayName: 'Invented Raider', startDate: '2090-06-11', endDate: '2090-06-11' })
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(absence(), 'failed-precondition')
+    await denied(removeAbsence(db, request({ entryId: old.id }, 'member')), 'failed-precondition')
+    await denied(updateAbsence(db, request({ entryId: old.id, startDate: '2090-06-10', endDate: '2090-06-11' }, 'member')), 'failed-precondition')
+    await denied(synchronizeRaid(db, guild.id, raid.id), 'failed-precondition')
+    assert.equal((await raid.collection('signups').doc('member').get()).exists, false)
+    assert.equal((await old.get()).exists, true)
+    await releaseDeletionFreeze(db, guild, token)
+    await synchronizeRaid(db, guild.id, raid.id)
+    assert.equal((await raid.collection('signups').doc('member').get()).data().status, 'absent')
+  })
+
+  test('deleted IDs and malformed guards fail closed when new references are written', async () => {
+    await guard().set({ deletedIds: ['main'] })
+    await denied(create(), 'failed-precondition')
+    await denied(initialize(), 'failed-precondition')
+    await denied(respond(), 'failed-precondition')
+    await denied(absence(), 'failed-precondition')
+    await guard().set({ deletedIds: ['duplicate', 'duplicate'] })
+    await denied(create(), 'failed-precondition')
+    await denied(respond(), 'failed-precondition')
+  })
+})
+
 describe('scheduled raid creation and copying', () => {
   test('creates raid and independent working lineup atomically with zone snapshots', async () => {
     await createScheduledRaid(db, request({ raidId: 'new', date: '2090-06-12', time: '21:00', name: ' New raid ', zones: [{ id: 'z123', name: 'Invented Zone', size: 20 }], description: ' Bring supplies ' }))
@@ -63,11 +140,11 @@ describe('scheduled raid creation and copying', () => {
     assert.equal(state.invitations.length, 2)
     await denied(createScheduledRaid(db, request({ raidId: 'new', date: '2090-06-12', time: '21:00', name: 'Again', zones: [{ id: 'z1', name: 'Zone', size: 10 }] })), 'already-exists')
   })
-  test('copies unready assigned characters but never invites an alt-only ready account', async () => {
+  test('invites a linked account when an unready character is copied from a matching team', async () => {
     await guild.collection('characterReadiness').doc('main').set({ ready: false })
     await initialize()
     const state = await plan()
-    assert.deepEqual(state.invitations.map((entry) => entry.uid), ['other-member'])
+    assert.deepEqual(state.invitations.map((entry) => entry.uid).sort(), ['member', 'other-member'])
     assert.deepEqual(ids(state, 10, 'blue'), ['main'])
     assert.deepEqual(state.lineups[0].bench, [])
   })
@@ -201,6 +278,7 @@ describe('scheduled raid creation and copying', () => {
 
 describe('invitation synchronization', () => {
   test('readiness gains append once, readiness loss retains invite and position', async () => {
+    await removeMainStanding()
     await guild.collection('characterReadiness').doc('main').set({ ready: false })
     await initialize()
     await guild.collection('characterReadiness').doc('main').set(readyRecord())
@@ -211,18 +289,36 @@ describe('invitation synchronization', () => {
     await guild.collection('characterReadiness').doc('main').set({ ready: false })
     await synchronizePlanning(db, guild.id, raid.id)
     assert.equal((await plan()).invitations.length, 2)
-    assert.deepEqual(ids(await plan(), 10, 'blue'), ['main'])
+    assert.deepEqual(ids(await plan(), 10, 'blue'), [])
     assert.equal((await raid.collection('signups').doc('member').get()).data().status, 'accept')
   })
   test('unlinked, removed and foreign main pointers never qualify', () => {
-    assert.deepEqual(eligibleInvitations([{ id: 'main', linkedUid: 'elsewhere' }], [{ id: 'member', playerId: 'main', role: 'Member' }], [{ id: 'main', ...readyRecord() }]), [])
-    assert.deepEqual(eligibleInvitations([{ id: 'main', linkedUid: 'member' }], [{ id: 'member', playerId: 'main', role: 'Removed' }], [{ id: 'main', ...readyRecord() }]), [])
+    const raidData = { size: 10 }
+    const assignments = { 10: [{ id: 'main', team: 'blue' }], 20: [], 40: [] }
+    assert.deepEqual(eligibleInvitations([{ id: 'main', linkedUid: 'elsewhere' }], [{ id: 'member', playerId: 'main', role: 'Member' }], [{ id: 'main', ...readyRecord() }], raidData, assignments), [])
+    assert.deepEqual(eligibleInvitations([{ id: 'main', linkedUid: 'member' }], [{ id: 'member', playerId: 'main', role: 'Removed' }], [{ id: 'main', ...readyRecord() }], raidData, assignments), [])
+  })
+  test('each raid size qualifies only its own valid team assignments and reciprocal character links', () => {
+    const members = [{ id: 'member', playerId: 'main', role: 'Member' }]
+    const roster = [{ id: 'main', linkedUid: 'member' }, { id: 'alt', mainId: 'main' }]
+    for (const [size, team] of [[10, 'blue'], [20, 'green'], [40, 'brown']]) {
+      const assignments = { 10: [], 20: [], 40: [], [size]: [{ id: 'alt', team }] }
+      assert.deepEqual(eligibleInvitations(roster, members, [], { size }, assignments), [{ uid: 'member', mainId: 'main' }])
+      assert.deepEqual(eligibleInvitations(roster, members, [], { size: size === 10 ? 20 : 10 }, assignments), [])
+      assert.deepEqual(eligibleInvitations([roster[0], { ...roster[1], linkedUid: 'other' }], members, [], { size }, assignments), [])
+      assignments[size][0].team = 'invalid'
+      assert.deepEqual(eligibleInvitations(roster, members, [], { size }, assignments), [])
+    }
   })
   test('legacy and incomplete ready flags do not create invitations; completing the checklist does', async () => {
+    await removeMainStanding()
     const ref = guild.collection('characterReadiness').doc('main')
-    await ref.set({ ready: true })
+    await ref.set({ ...readyRecord(), ready: false, checklist: { ...readyRecord().checklist, enchants: false } })
     await initialize()
     assert.deepEqual((await plan()).invitations.map((entry) => entry.uid), ['other-member'])
+    await ref.set({ ready: true })
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.length, 1)
     await ref.set({ ...readyRecord(), checklist: { ...readyRecord().checklist, level60: false } })
     await synchronizePlanning(db, guild.id, raid.id)
     assert.equal((await plan()).invitations.length, 1)
@@ -233,10 +329,11 @@ describe('invitation synchronization', () => {
     await ref.set({ ...readyRecord(), ready: false, checklist: { ...readyRecord().checklist, enchants: false } })
     await synchronizePlanning(db, guild.id, raid.id)
     assert.equal((await plan()).invitations.length, 2)
-    assert.deepEqual(ids(await plan(), 10, 'blue'), ['main'])
+    assert.deepEqual(ids(await plan(), 10, 'blue'), [])
     assert.equal((await raid.collection('signups').doc('member').get()).data().status, 'accept')
   })
   test('cancelled and started plans never receive late additions', async () => {
+    await removeMainStanding()
     await guild.collection('characterReadiness').doc('main').set({ ready: false })
     await initialize()
     await guild.collection('characterReadiness').doc('main').set(readyRecord())
@@ -245,6 +342,45 @@ describe('invitation synchronization', () => {
       await synchronizePlanning(db, guild.id, raid.id)
       assert.equal((await plan()).invitations.length, 1)
     }
+  })
+  test('matching-size standing assignments invite the linked account, including an alt; unrelated sizes do not', async () => {
+    await removeMainStanding()
+    await guild.collection('characterReadiness').doc('main').set({ ready: false })
+    await raid.update({ zones: [{ id: 'ten', name: 'Ten', size: 10 }] })
+    await initialize()
+    await guild.collection('teamAssignments20').doc('alt').set({ team: 'green' })
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), false)
+    await guild.collection('teamAssignments').doc('alt').set({ team: 'red' })
+    await synchronizePlanningGuild(db, guild.id)
+    assert.deepEqual((await plan()).invitations.find((entry) => entry.uid === 'member'), { uid: 'member', mainId: 'main' })
+    await guild.collection('teamAssignments').doc('alt').delete()
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.filter((entry) => entry.uid === 'member').length, 1)
+  })
+  test('periodic reconciliation backfills existing open raid plans using current teams and sizes', async () => {
+    await removeMainStanding()
+    await guild.collection('characterReadiness').doc('main').set({ ready: false })
+    await raid.update({ zones: [{ id: 'ten', name: 'Ten', size: 10 }] })
+    await initialize()
+    await guild.collection('teamAssignments20').doc('alt').set({ team: 'pink' })
+    await synchronizeOpenPlanning(db)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), false)
+    await raid.update({ zones: [{ id: 'twenty', name: 'Twenty', size: 20 }] })
+    await synchronizeOpenPlanning(db)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
+  })
+  test('scheduled team placement adds an invitation atomically; bench alone does not', async () => {
+    await removeMainStanding()
+    const ref = guild.collection('characterReadiness').doc('main')
+    await ref.set({ ...readyRecord(), ready: false, checklist: { ...readyRecord().checklist, enchants: false } })
+    await initialize()
+    await move('main', 'bench')
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), false)
+    await move('main', 'red')
+    assert.deepEqual((await plan()).invitations.find((entry) => entry.uid === 'member'), { uid: 'member', mainId: 'main' })
+    await move('main', 'unassigned')
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
   })
 })
 
@@ -302,6 +438,28 @@ describe('leader placements and safety', () => {
     await ref.set(readyRecord())
     await move('main', 'red')
     await changeStandingTeam(db, request({ size: 20, characterId: 'main', team: 'pink' }))
+  })
+  test('saved level-60 characters can be placed in all sizes without weakening other safeguards', async () => {
+    const ref = guild.collection('characterReadiness').doc('main')
+    const partial = { ...readyRecord(), ready: false, checklist: { ...readyRecord().checklist, raidKnowledge: false } }
+    await ref.set(partial)
+    await denied(move('main', 'red', {}, 'member'), 'permission-denied')
+    for (const [size, team] of [[10, 'red'], [20, 'pink'], [40, 'brown']]) {
+      await changeStandingTeam(db, request({ size, characterId: 'main', team }))
+      await move('main', team, { size })
+      assert.deepEqual(ids(await plan(), size, team), size === 40 ? ['other', 'main'] : ['main'])
+    }
+    await ref.set({ ...partial, checklist: { ...partial.checklist, level60: false } })
+    await denied(move('main', 'bench'), 'failed-precondition')
+    await move('main', 'unassigned')
+  })
+  test('an invited member can select and place a level-60 alt with an incomplete checklist', async () => {
+    const ref = guild.collection('characterReadiness').doc('alt')
+    await ref.set({ ...readyRecord(), ready: false, checklist: { ...readyRecord().checklist, enchants: false } })
+    await denied(move('alt', 'red'), 'failed-precondition')
+    await respond('accept', 'alt')
+    await move('alt', 'red')
+    assert.deepEqual(ids(await plan(), 10, 'red'), ['alt'])
   })
   test('lineups are independent, and same player can appear on separate individual teams', async () => {
     await respond('accept', 'alt')

@@ -1,7 +1,7 @@
 // A raid's category (shared/raids/raidCategory.ts, RAID-019): Scheduled, In Progress, Complete or Cancelled, at its boundaries.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { isMarkedComplete, markCompleteAction, RAID_CATEGORIES, raidCategory, raidCategoryLabel, raidStartIsFixed, STARTED_RAID_FIXED_MESSAGE, STAYS_AFTER_START_MS } from '../../src/shared/raids/raidCategory.ts'
+import { isMarkedComplete, markCompleteAction, RAID_CATEGORIES, raidCategory, raidCategoryLabel, raidStartEdit, raidStartIsFixed, STARTED_RAID_FIXED_MESSAGE, STAYS_AFTER_START_MS } from '../../src/shared/raids/raidCategory.ts'
 import { STAYS_AFTER_START_MS as SCHEDULED_RAIDS_WINDOW } from '../../src/features/scheduled-raids/groupRaids.ts'
 
 const NOW = Date.parse('2026-12-10T12:00:00Z')
@@ -150,5 +150,40 @@ describe('a raid\'s date and time', () => {
   test('come with a message that says how to postpone instead', () => {
     assert.match(STARTED_RAID_FIXED_MESSAGE, /has started/)
     assert.match(STARTED_RAID_FIXED_MESSAGE, /cancel it and add a new raid/)
+  })
+})
+
+// RAID-021: what updateRaidEvent does with an edit's date and time. A started raid's other fields still save, and its saved start is never worked out again.
+describe('an edit of a raid\'s start', () => {
+  const saved = (offsetHours: number | null, status?: string) => ({ ...raid(offsetHours, status), date: '2026-12-10', time: '07:00' })
+  const same = { date: '2026-12-10', time: '07:00' }
+
+  test('follows the edit\'s date and time while the start is still to come, or was never saved', () => {
+    assert.equal(raidStartEdit(saved(2), { date: '2026-12-11', time: '21:00' }, NOW), 'follow')
+    assert.equal(raidStartEdit(saved(2), same, NOW), 'follow')
+    assert.equal(raidStartEdit(saved(0.0001), { ...same, time: '07:30' }, NOW), 'follow', 'a moment before the start')
+    assert.equal(raidStartEdit(saved(null), { date: '2026-12-01', time: '21:00' }, NOW), 'follow')
+  })
+
+  test('refuses a changed date or time from the very moment it starts, whatever the category', () => {
+    assert.equal(raidStartEdit(saved(0), { ...same, time: '07:05' }, NOW), 'refuse')
+    assert.equal(raidStartEdit(saved(-1), { ...same, date: '2026-12-11' }, NOW), 'refuse')
+    assert.equal(raidStartEdit(saved(-1), { ...same, date: '2026-12-09' }, NOW), 'refuse', 'earlier as well as later')
+    assert.equal(raidStartEdit(saved(-1, 'complete'), { ...same, time: '09:00' }, NOW), 'refuse')
+    assert.equal(raidStartEdit(saved(-1, 'cancelled'), { ...same, time: '09:00' }, NOW), 'refuse')
+  })
+
+  test('keeps the saved start of a started raid whose date and time are unchanged, so its name, zones or description still save', () => {
+    assert.equal(raidStartEdit(saved(-1), same, NOW), 'keep')
+    assert.equal(raidStartEdit(saved(-1, 'complete'), same, NOW), 'keep')
+    assert.equal(raidStartEdit(saved(-1, 'cancelled'), same, NOW), 'keep')
+  })
+
+  test('keeps a started raid\'s saved start even where its saved date and time disagree with it', () => {
+    // Like the emulator seed's started raid: its start was an hour ago, but its date and time are a week later. Working the start out again from them would move the
+    // raid a week later, and the check on that moved start refused the whole edit, so not even its name could change.
+    const disagreeing = { ...raid(-1), date: '2026-12-17', time: '21:00' }
+    assert.equal(raidStartEdit(disagreeing, { date: '2026-12-17', time: '21:00' }, NOW), 'keep')
+    assert.equal(raidStartEdit(disagreeing, { date: '2026-12-10', time: '07:00' }, NOW), 'refuse', 'and changing them to agree is still a change')
   })
 })

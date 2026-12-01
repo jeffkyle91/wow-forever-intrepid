@@ -54,6 +54,18 @@ export function raidStartIsFixed(raid: Pick<RaidTiming, 'startsAt'>, now: number
   return raid.startsAt !== undefined && now >= raid.startsAt.toMillis()
 }
 
+/**
+ * What an edit does to a raid's saved start at `now` (RAID-021), from the raid's saved date and time and the edit's:
+ * - `follow`: the start is still to come, or was never saved, so the saved start follows the edit's date and time.
+ * - `keep`: the start has passed and the date and time are unchanged, so the saved start stays as it is and the rest of the edit saves. It is never worked out again from
+ *   the date and time, which an older or hand-written raid's saved start can disagree with.
+ * - `refuse`: the start has passed and the date or time would change.
+ */
+export function raidStartEdit(saved: Pick<RaidTiming, 'startsAt'> & { date: string; time: string }, next: { date: string; time: string }, now: number): 'follow' | 'keep' | 'refuse' {
+  if (!raidStartIsFixed(saved, now)) return 'follow'
+  return next.date === saved.date && next.time === saved.time ? 'keep' : 'refuse'
+}
+
 /** Whether a Guild or Raid Leader pressed Mark Complete (the stored half of Complete). */
 export const isMarkedComplete = (raid: Pick<RaidTiming, 'status'>) => raid.status === 'complete'
 

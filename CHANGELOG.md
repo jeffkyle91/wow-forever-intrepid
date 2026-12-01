@@ -5,6 +5,7 @@ Member-facing changes, grouped by verified production release. See [contribution
 These entries reconcile changes present in verified production releases. They do not assert that Discord patch notes were published.
 
 ## Unreleased
+- **Raid Calendar:** once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, so its starting roster stays as it was. To postpone a raid that has started, cancel it and add a new one.
 
 
 ## 2026-11-30 - 076d824

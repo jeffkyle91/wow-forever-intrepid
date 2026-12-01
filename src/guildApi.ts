@@ -30,7 +30,7 @@ import { EMPTY_ZONE_ART, ZONE_IMAGE_LIMIT, fullPath, isImageName, newImageId, re
 import { auditReason, awardCreateFields, awardEditFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
 import { normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
-import { isMarkedComplete } from './shared/raids/raidCategory'
+import { isMarkedComplete, raidStartEdit, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
 import { isReadinessChecklist, normalizeReadiness, readinessProgress, type ReadinessChecklist } from './shared/members/readiness'
@@ -564,7 +564,12 @@ async function writeRaidChange(raid: RaidRecord, changes: Record<string, unknown
 
 export async function updateRaidEvent(raid: RaidRecord, edit: RaidEdit, who: RaidWho) {
   const changes: Record<string, unknown> = {}
-  const startsAt = Timestamp.fromDate(raidStartDate(edit.date ?? raid.date, edit.time ?? raidTimeOf(raid)))
+  const date = edit.date ?? raid.date
+  const time = edit.time ?? raidTimeOf(raid)
+  // RAID-021: a started raid keeps its saved start. Edit Raid already shows its date and time as fixed; this also refuses a dialog opened before the start and saved after it.
+  const start = raidStartEdit({ startsAt: raid.startsAt, date: raid.date, time: raidTimeOf(raid) }, { date, time }, Date.now())
+  if (start === 'refuse') throw new Error(STARTED_RAID_FIXED_MESSAGE)
+  const startsAt = start === 'keep' && raid.startsAt ? raid.startsAt : Timestamp.fromDate(raidStartDate(date, time))
   if (!raid.startsAt?.isEqual(startsAt)) changes.startsAt = startsAt
   // A raid marked complete (RAID-019) that moves to a start still to come has not been held at that time, so the same audited edit puts it back to scheduled (the rules
   // refuse a complete raid whose start is still to come).

@@ -27,12 +27,13 @@ import { nextPhaseRev } from './shared/game/phases'
 import type { TableWrite } from './shared/game/guildTables'
 import { isHexColor, isZoneKey } from './shared/game/zoneColors'
 import { EMPTY_ZONE_ART, ZONE_IMAGE_LIMIT, fullPath, isImageName, newImageId, readZoneArt, thumbPath, zonesUsing, type ZoneArt, type ZoneImage } from './shared/game/zoneArt'
-import { awardCreateFields, awardEditFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
+import { auditReason, awardCreateFields, awardEditFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
 import { normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
 import { isMarkedComplete, raidStartIsFixed, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
+import { isReadinessChecklist, normalizeReadiness, readinessProgress, type ReadinessChecklist } from './shared/members/readiness'
 import { normalizeCharacterRequest, type CharacterProposal, type CharacterRequest } from './shared/characters/requests'
 export type { PlayerRecord } from './shared/game/players'
 
@@ -167,10 +168,20 @@ export async function submitCharacterRequest(requestId: string, proposal: Charac
   await httpsCallable(functions, 'submitCharacterRequest')({ guildId, requestId, ...proposal, note })
 }
 
-export async function setCharacterReadiness(characterId: string, ready: boolean) {
+export async function setCharacterReadiness(characterId: string, checklist: ReadinessChecklist, expectedUpdatedAt: Timestamp | null) {
   if (!auth?.currentUser) throw new Error('Sign in to update raid readiness.')
-  await setDoc(doc(requireDb(), 'guilds', guildId, 'characterReadiness', characterId), {
-    ready, updatedBy: auth.currentUser.uid, updatedAt: serverTimestamp(),
+  if (!isReadinessChecklist(checklist)) throw new Error('Complete a valid raid-readiness checklist.')
+  const updatedBy = auth.currentUser.uid
+  const database = requireDb()
+  const ref = doc(database, 'guilds', guildId, 'characterReadiness', characterId)
+  await runTransaction(database, async (transaction) => {
+    const snapshot = await transaction.get(ref)
+    const current = snapshot.exists() ? normalizeReadiness(characterId, snapshot.data()) : null
+    if (snapshot.exists() && !current) throw new Error('This readiness record could not be read. Ask a Guild Leader to check it.')
+    if (expectedUpdatedAt ? !current?.updatedAt.isEqual(expectedUpdatedAt) : snapshot.exists()) {
+      throw new Error('Readiness changed while you were editing. Close and reopen the checklist to review the latest progress.')
+    }
+    transaction.set(ref, { schemaVersion: 1, checklist, ready: readinessProgress(checklist).ready, updatedBy, updatedAt: serverTimestamp() })
   })
 }
 
@@ -613,8 +624,9 @@ export type NewAward = { priorityId: string; item: string; encounter: string; re
 // A fresh id for every new priority: an entry id (`priority_{id}_{rev}`) can be used only once, so the id of a deleted priority cannot be created again.
 export const newPriorityId = () => crypto.randomUUID()
 
-function auditEntry(who: AuditWho, targetType: 'priority' | 'award' | 'phase' | 'table', targetId: string, rev: number, action: string, item: string, description: Record<string, unknown>) {
-  return { at: serverTimestamp(), by: who.uid, byName: who.displayName, targetType, targetId, rev, action, item, ...description }
+// `reason`, when there is one, is written on the entry as it is given (see auditReason in lootAudit.ts for what the rules accept).
+function auditEntry(who: AuditWho, targetType: 'priority' | 'award' | 'phase' | 'table', targetId: string, rev: number, action: string, item: string, description: Record<string, unknown>, reason?: string) {
+  return { at: serverTimestamp(), by: who.uid, byName: who.displayName, targetType, targetId, rev, action, item, ...description, ...(reason ? { reason } : {}) }
 }
 
 function inBatches<T>(items: T[]): T[][] {
@@ -688,8 +700,11 @@ export async function deletePriorities(priorities: PriorityRecord[], who: AuditW
 
 // The guild's own loot tables (the lootTables collection, see shared/game/guildTables.ts): each write is a new document (revision 1) or an edit of
 // one that exists, with its entry (`table_{id}_{rev}`) in the same batch. A table is never deleted; taking one away sets `removed`. The rules check
-// the entry like any other (docs/design/audit-first-loot.md). `onWritten` is told which ids a batch wrote, as for priorities.
-export async function writeLootTables(writes: TableWrite[], who: AuditWho, onWritten?: (ids: string[]) => void) {
+// the entry like any other (docs/design/audit-first-loot.md). `onWritten` is told which ids a batch wrote, as for priorities. A `reason` (1 to 300
+// characters once trimmed; a blank one is none) is written on every entry of the call, so the Log says where the changes came from, such as an import of
+// drop lists (docs/design/drop-list-import.md section 7). One the rules would refuse throws before anything is written.
+export async function writeLootTables(writes: TableWrite[], who: AuditWho, onWritten?: (ids: string[]) => void, reason?: string) {
+  const why = auditReason(reason)
   const database = requireDb()
   for (const group of inBatches(writes)) {
     const batch = writeBatch(database)
@@ -698,14 +713,14 @@ export async function writeLootTables(writes: TableWrite[], who: AuditWho, onWri
       if ('create' in write) {
         const record = Object.fromEntries(Object.entries(write.create).filter(([, value]) => value !== undefined))
         batch.set(doc(database, 'guilds', guildId, 'lootTables', write.id), { ...record, rev: 1, updatedBy: who.uid, updatedAt: serverTimestamp() })
-        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_1`), auditEntry(who, 'table', write.id, 1, 'create', String(record.name ?? ''), describeCreate(record, tableAuditFields)))
+        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_1`), auditEntry(who, 'table', write.id, 1, 'create', String(record.name ?? ''), describeCreate(record, tableAuditFields), why))
       } else {
         const description = describeEdit(write.existing as unknown as Record<string, unknown>, write.changes, tableAuditFields)
         if (!description) continue
         const rev = write.existing.rev + 1
         const update = Object.fromEntries(description.changed.map((key) => [key, write.changes[key as keyof typeof write.changes] === undefined ? deleteField() : write.changes[key as keyof typeof write.changes]]))
         batch.update(doc(database, 'guilds', guildId, 'lootTables', write.id), { ...update, rev, updatedBy: who.uid, updatedAt: serverTimestamp() })
-        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_${rev}`), auditEntry(who, 'table', write.id, rev, 'edit', ('name' in write.existing ? write.existing.name : undefined) ?? '', description))
+        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_${rev}`), auditEntry(who, 'table', write.id, rev, 'edit', ('name' in write.existing ? write.existing.name : undefined) ?? '', description, why))
       }
       written.push(write.id)
     }

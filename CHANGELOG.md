@@ -5,8 +5,84 @@ Member-facing changes, grouped by verified production release. See [contribution
 These entries reconcile changes present in verified production releases. They do not assert that Discord patch notes were published.
 
 ## Unreleased
-
 - Once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, which keeps its starting roster intact. To postpone a raid that has started, cancel it and add a new one.
+
+- **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
+- **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.
+
+## 2026-11-30 - 076d824
+
+Refresh open tabs to load the update.
+
+- **Raid teams:** characters with Reached level 60 saved on their readiness checklist can be assigned before completing every checkpoint. A yellow ! identifies incomplete checklists. Members with a character on a team matching a scheduled raid's size are invited, as are members with fully raid-ready mains. (MEMBER-014)
+- **Loot priorities:** Hide completed is now **Hide completed & unassigned**. It also hides items nobody is listed for yet, so the items with priorities are easy to find. (LOOT-007)
+
+Verified production deployment of #225 and #230. Required indexes were READY, all 23 Functions were ACTIVE, the invitation reconciliation job completed its first scheduled run, and both Hosting domains matched built HTML/JS/CSS. Build and lint passed, as did 1,598 unit and 2,628 isolated emulator rules/server tests. Authenticated production assignment and invitation behavior was not exercised. Discord publication was not performed.
+
+## 2026-11-29 - 800e847
+
+Refresh open tabs to load the update.
+
+- Guild Leaders can confirm removal of a roster character and review a deletion history. Deletion is blocked by protected references or unresolved legacy name-only loot; linked accounts keep their access and a removed main's alts become standalone. Failed deletion notices appear in a separate red-tinted box. (MEMBER-013)
+
+Verified production deployment. Source PR: #227. Required indexes were READY before the staged rules and Functions rollout; all 19 Functions were verified ACTIVE, and both Hosting domains matched built HTML/JS/CSS. Both new callables refused unauthenticated requests. Local browser checks covered deletion, refusal, unlinking, alt detachment and history; authenticated production deletion and legacy-data feasibility were not exercised. No production character was deleted for testing. Discord publication was not performed.
+
+## 2026-11-29 - 72a4227
+
+Refresh open tabs to load the update.
+
+- Guild and Raid Leaders can import drop lists in **Edit the drop lists**: paste the addon's drops string (`/im drops` in the game) or a capture file, check what it adds and where, answer what isn't clear, and save it in one step. A Guild Leader can make a new zone from it. Items from the DungeonJournal addon (`/im drops dj` in the game) can be added one boss at a time. Every change is in the Log, with where it came from.
+- **Edit the drop lists:** an item you take off is remembered even if you added it in the same phase, so you can bring it back. Item links copied from the game can be pasted. An item on a creature taken out of the lists stays there, and Bring back says why when it can't. When Wowhead can't be reached, items are no longer marked unknown.
+- Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request.
+- Guild Roster displays each character's first name and surname when available.
+
+Cumulative production release. Source PRs: #214, #215, and #216. The character-request review and the Guild Roster names were live from November 23 (985d79a); the drop list import and editor changes were deployed November 29, when the release script completed for 72a4227 (its last-deploy tag). Both Hosting domains served its built assets. Sign-in, authenticated production approvals and imports were not checked.
+
+## 2026-11-14 - 427f745
+
+Refresh open tabs to load the update.
+
+- Guild and Raid Leaders can press **Copy for addon** on Loot priorities to copy the current phase's priority lists, who has already received, the roster and the raid night for the loot master's addon, then paste it in the game with `/im import`. The dialog lists anything the addon will skip before you copy.
+
+Verified production deployment. Source PR: #207. Both Hosting domains served the built assets and sign-in rendered; authenticated production export and in-game import were not tested. The addon must be installed separately.
+
+## 2026-11-14 - 0f75b2f
+
+Refresh open tabs to load the update.
+
+- My dashboard has a Raid Readiness checklist and progress bar for each character. Save progress as you go; all nine checks are required to be Raid Ready. Previously marked characters need to complete the checklist.
+- Guild Roster has tighter rows. Guild Leaders see separate App Access and Raid Readiness columns with compact progress indicators.
+- Guild Roster starts with alts hidden and names sorted A–Z. You can show alts and sort by column; alts stay with their mains.
+- The roster header shows separate totals for mains and alts. An alt's App Access reflects its main's linked account.
+- Unassigned alts have a blank 10-player team cell; unassigned mains show "Unassigned."
+
+Verified cumulative production release. Source PRs: #197, #201, and #204. Roster sorting/counts were deployed November 12, the checklist November 13, and the roster/checklist refinements November 14. Both Hosting domains served the built assets; authenticated production checklist saves were not tested.
+
+## 2026-11-11 - 6c261bc
+
+Refresh open tabs to load the update.
+
+- The guild overview appears on My dashboard instead of every page.
+- Guild Roster shows each linked account's Casual or Raider selection, including on its alts.
+
+Verified production deployment. Source PR: #191. Both Hosting domains served the built assets and sign-in rendered; authenticated production behavior was not exercised.
+
+## 2026-11-08 - 635f8bf
+
+Refresh open tabs to load the update.
+
+- Members without a linked character can request their first main from My dashboard, including an optional note to Guild Leaders. A Guild Leader must approve before the character is created and linked.
+- A member can have one pending first-main request and may withdraw it before submitting another.
+
+Verified production deployment. Source PR: #187. The deployment receipt records the public smoke checks; the authenticated production request and approval flow has not been exercised end to end.
+
+## 2026-11-08 - 6721a31
+
+Refresh open tabs to load the update.
+
+- A raid's starting roster is captured every five minutes instead of waiting until 9 PM Eastern, so later raids get a snapshot the same night. Sign-ups and roster changes saved within one minute after the start can still count.
+
+Verified production deployment. Source PR: #184. This is the first step of RAID-014; the backlog item remains in progress.
 
 ## 2026-11-02 - bb1a2d2
 

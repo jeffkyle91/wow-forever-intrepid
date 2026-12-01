@@ -17,13 +17,13 @@ A React + TypeScript + Vite guild-operations app on Firebase Authentication and 
 ## Rules that must not be broken
 
 - Firestore security rules are the authorization boundary. UI role checks only hide controls, and the VIEW AS preview must never reach a data hook or a write helper.
-- Award snapshots (the candidate order and council note at decision time) are immutable. Raids cannot be updated or deleted from the client, and awards cannot be deleted (the only exception is the maintainer's one-time launch reset, a script run outside the app: `docs/design/launch-reset.md`). An award can be edited only by a Guild or Raid Leader in a batch that also writes its audit entry (see `docs/design/audit-first-loot.md`); audit entries can never be changed or deleted.
+- Award snapshots (the candidate order and council note at decision time) are immutable. Raids cannot be updated or deleted from the client, and awards cannot be deleted (the only exceptions are the maintainer's one-time launch reset, a script run outside the app: `docs/design/launch-reset.md`, or if directly requested by Nathan or Jeff). An award can be edited only by a Guild or Raid Leader in a batch that also writes its audit entry (see `docs/design/audit-first-loot.md`); audit entries can never be changed or deleted unless requested directly by Nathan or Jeff.
 - Do not imply that local browser data is shared. Only authenticated Firestore data is.
 - This repository is public. Never put real character names, account emails, keys or service-account files in code, fixtures, tests or screenshots; use invented names.
 
 ## Layout
 
-- `addon/` holds the in-game Lua addon work (a probe so far). It is not part of the web build; the plan is `docs/design/loot-addon.md`. Never copy code from RCLootCouncil (GPL-3.0) or Gargul (All Rights Reserved) into it.
+- `addon/` holds the in-game Lua addons (Intrepid Manager and the IntrepidProbe developer tool). It is not part of the web build; before changing it, read `addon/AGENTS.md`, whose checks run from `addon/` and must pass. The plan is `docs/design/loot-addon.md`. Never copy code from RCLootCouncil (GPL-3.0), Gargul (All Rights Reserved) or DungeonJournal (All Rights Reserved), or DungeonJournal's data, into it.
 - `src/shell/` is the frame (sidebar, top bar, dialog host, and the tab registry in `tabs.ts`). `src/shared/` holds what features share. `src/features/<name>/` holds one feature each.
 - A feature is a `tab.tsx` exporting a `TabDefinition` (written `as const satisfies TabDefinition`, never annotated), a content component, and any dialogs. Register it with one import and one line in `src/shell/tabs.ts`. Do not add feature code to `src/App.tsx`.
 - Imports go one way: `core and shared <- features <- shell <- App`. A feature never imports another feature or the shell; shared never imports a feature or the shell.

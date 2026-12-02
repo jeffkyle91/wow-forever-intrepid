@@ -64,7 +64,7 @@ AwardSync.LOGIN_DELAY = { 30, 90 } -- seconds after login before the first hello
 AwardSync.CHANGE_DELAY = 20 -- seconds after the last change to the awards before the hello that says so
 AwardSync.ANSWER_DELAY = { 2, 8 } -- seconds before an answer
 AwardSync.STALL = 30 -- seconds without a part before a guildmate is given up
-AwardSync.ASK_AGAIN = 120 -- seconds before a guildmate given up is asked again (doubling), or sent the same inventory again
+AwardSync.ASK_AGAIN = 120 -- seconds before a guildmate given up is asked again (doubling)
 AwardSync.MAX_WAIT = 960 -- the longest wait before asking again
 AwardSync.MAX_SENDS = 20 -- officers queued to be sent something at one time
 AwardSync.MAX_SESSIONS = 64 -- sessions queued for one officer
@@ -105,7 +105,6 @@ function AwardSync.new(context)
   local outgoing = {} -- { { to, key, kind = "v" or "b", sessions, text, stream, size, total, seq, last, tries } }: the first one now
   local sending = false
   local streams = 0 -- this client's stream counter
-  local served = {} -- key -> { digest, at, name }: the inventory last sent to each officer
   local lastServed -- { name, at }: the last officer sent anything
   local pull -- { name, key, digest, stage = "inventory" or "sessions", wanted, next, round, incoming, last, result }: the guildmate asked
   local asked = {} -- key -> { next, misses }: a guildmate given up, and when it may be asked again
@@ -464,7 +463,7 @@ function AwardSync.new(context)
     if current.kind == "v" then
       if current.done then return false end
       current.done = true
-      current.text, current.digest = Collected.inventory(mine), mine.digest
+      current.text = Collected.inventory(mine)
     else
       local key = table.remove(current.sessions, 1)
       if not key then return false end
@@ -509,7 +508,6 @@ function AwardSync.new(context)
         current.text = nil
         stats.served = stats.served + 1
         lastServed = { name = current.to, at = server() }
-        if current.kind == "v" then served[current.key] = { digest = current.digest, at = now() } end
       end
     else
       current.tries = (current.tries or 0) + 1
@@ -526,7 +524,8 @@ function AwardSync.new(context)
     end
   end
 
-  -- An officer asked for the inventory (only an officer collects; nobody off the guild roster is answered).
+  -- An officer asked for the inventory (only an officer collects; nobody off the guild roster is answered). One already queued for
+  -- them is enough; one sent before is sent again, as they ask again only after giving the last one up.
   local function serveInventory(name)
     local key = keyOf(name)
     if not key then return end
@@ -535,8 +534,6 @@ function AwardSync.new(context)
     end
     if #outgoing >= AwardSync.MAX_SENDS then return end
     if officer(name) ~= true then return end
-    local done = served[key]
-    if done and done.digest == holdings().digest and now() - done.at < AwardSync.ASK_AGAIN then return end -- (sent a moment ago)
     queue({ to = name, key = key, kind = "v" })
   end
 

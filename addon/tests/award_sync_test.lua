@@ -321,6 +321,29 @@ test("a boss fight pauses the sending, and so does the loot master's own loot se
   eq(sentBy(scene, "Jorren Ashvale", "I"), 1) -- (he waited through the fight: never gave up and asked again)
 end)
 
+test("an officer who gave up during the loot master's session and asks again when it ends is sent the inventory again", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  scene.world.advance(100)
+  mirelle.open = true
+  local award = scene.award(mirelle, 1, "Blade of the Fixture", "Tobin Ashvale")
+  scene.world.advance(30)
+  -- (Jorren asks while her session runs: a hello of hers reached him before it began)
+  jorren.sync.onMessage("IMAwards1", "H~1~0badf00d~1~n", "GUILD", "Mirelle Dunmore")
+  scene.world.advance(3600) -- (he gives up, and asks again now and then; her inventory waits for her session)
+  is_true(jorren.sync.stats().inventories > 1)
+  eq(held(jorren, award.id), nil)
+  mirelle.open = false
+  -- the inventory that waited goes out while he is not asking; her hello then has him ask again, and he is answered
+  local waited = 0
+  while held(jorren, award.id) == nil and waited < 600 do
+    scene.world.advance(5)
+    waited = waited + 5
+  end
+  is_true(waited <= 60)
+end)
+
 test("no message is longer than the game takes, and the hellos stay few", function()
   local scene = guild()
   local jorren = scene.add("Jorren Ashvale")

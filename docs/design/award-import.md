@@ -219,6 +219,7 @@ A row **conflicts** when the app already has an award with its source id, and th
   - **Two leaders saving at once.** When another leader saved an older copy of an award a moment before, the result says so: "an older copy was saved meanwhile; paste the string again to take this one".
   - **An award the content check rejects** is an Error row that names the fields that failed, and says to tell the addon maintainers.
   - **"It's another copy"** answers a look-alike only: addon ids are unique for good, so an addon row the app has is never a second copy.
+  - **An award's `master` isn't read yet.** The loot owner's decision 3a (2026-12-01, ADDON-004 as proposed) adds it: the loot master who made the award, shown as Recorded by. This branch ignores it, so a string that has it imports without it and the preview doesn't say so. Recorded by can't be added to a saved award later (`validAwardEdit` keeps `recordedBy`, and the rules refuse it on an addon row), and the same string pasted again is a Duplicate. So reading `master`, showing it as Recorded by and the rules that let an addon award carry `recordedBy` are deployed before any addon string is imported for real. Otherwise the loot owner and the maintainer agree first that the awards imported before then stay without it.
 - **Who owns what:** ADDON-001 owns the string's format, LOOT-005 the importer and this document. `python3 addon/tools/exchange_fixtures.py build` keeps the sample below equal to the format's own sample.
 
 **An RCLootCouncil-style CSV.**

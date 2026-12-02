@@ -25,11 +25,13 @@ core\DropLog.lua
 core\Drops.lua
 core\History.lua
 core\Seen.lua
+core\Collected.lua
 game\LootWindow.lua
 net\CouncilWire.lua
 net\Outbox.lua
 net\MsgTest.lua
 net\PrioSync.lua
+net\AwardSync.lua
 game\Bags.lua
 game\Trade.lua
 game\Exchange.lua

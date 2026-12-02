@@ -44,6 +44,7 @@
 --   exchange.takeBack(id)                   -- the loot history's Take back
 --   exchange.deletePractice(ids)            -- practice awards deleted (ids: a list); returns how many
 --   exchange.deleteAwards(ids)              -- the loot history's Delete this session: awards of either log deleted; how many
+--   exchange.tombstones()                   -- the awards log's deletions the receipts sync passes on (below)
 --   exchange.rename(ids, label)             -- the loot history's Rename: the awards' label (a new revision); how many changed
 --   exchange.defaultLabel()                 -- the name Custom starts with: today's date, "Tue, Nov 17"
 --   exchange.logPractice(sessionId, filed)  -- the practice's awards logged after all, filed under `filed`; returns how many
@@ -63,7 +64,18 @@
 --
 -- Delete this session (the loot owner's decision of 2026-11-17, after typing "delete this session") deletes the awards of a raid or
 -- a night of the loot history from either log. The Raid Desk keeps any it imported already. The highest number each session had is
--- kept in db.awards.deleted (session id -> number), so a number is never used twice, not even after a delete.
+-- kept in db.awards.deleted (session id -> number), so a number is never used twice, not even after a delete. Each award deleted from
+-- the awards log leaves a tombstone in db.awards.gone (id -> { session, at, gone, master }: the award's time, the time of the delete
+-- and its loot master) for Exchange.GONE_KEEP after the award's time, so the receipts sync (net/AwardSync) drops the copies officers'
+-- addons collected.
+--
+-- Who made an award (the loot owner's decision 3a of 2026-12-01): since 0.0.48 every new award keeps `master`, the full name of the
+-- character who is loot master (GetUnitName), as the spec has it (section 6.1, draft 9); Change winner keeps the award's. An award made
+-- before has none: the export and the receipts sync give it the name of the character logged in now (the saved variables are the
+-- account's, so an award an alt made before 0.0.48 goes out under the name logged in).
+--
+-- The export holds the receipts too (context.collected: the awards other loot masters' addons passed on, core/Collected), in time
+-- order with this account's own, by the same rules (spec section 6.1): the loot owner exports them all from his addon.
 --
 -- A label (the same decision) is the name the loot master gave a session or a raid: Custom at Start (it starts as the date), or
 -- Rename in the loot history. Every award keeps it as `label` (spec section 6.1, draft 5: the Raid Desk shows it where the dungeon
@@ -116,6 +128,11 @@ end
 
 -- The longest label (spec section 6.1).
 Exchange.LABEL_MAX = 60
+-- The longest master (spec section 6.1, draft 9).
+Exchange.MASTER_MAX = 60
+-- How long a deleted award's tombstone is kept after the award's time: a day longer than the receipts sync passes awards on
+-- (core/Collected.WINDOW, 30 days).
+Exchange.GONE_KEEP = 31 * 86400
 
 -- A label as typed, made fit to keep (core/Council's cleanLabel, at Exchange.LABEL_MAX characters). Nil when nothing is left.
 function Exchange.cleanLabel(text)
@@ -249,7 +266,8 @@ Exchange.forExport = forExport
 
 -- options: db (the saved variables), version (the addon's), now (server time, default GetServerTime), dateOf(at) (the loot master's
 -- local date as YYYY-MM-DD), random (math.random), sessionOpen() (a loot session runs), place() (the dungeon or raid the player is
--- in, default Exchange.currentPlace).
+-- in, default Exchange.currentPlace), me() (the character's full name, default GetUnitName("player", true)), collected() (the
+-- receipts, oldest first, or nil).
 function Exchange.new(context)
   local db = context.db
   local Council, Names, Ids, Awards, Night, Envelope = ns.Council, ns.Names, ns.Ids, ns.Awards, ns.Night, ns.Envelope
@@ -259,11 +277,24 @@ function Exchange.new(context)
   local place = context.place or Exchange.currentPlace
   local self = {}
 
+  -- The character's full name, as the game shows it, or nil.
+  local function me()
+    local name
+    if context.me then
+      name = context.me()
+    elseif GetUnitName then
+      local ok, got = pcall(GetUnitName, "player", true)
+      name = ok and got or nil
+    end
+    if type(name) == "string" and string.match(name, "[^ ]") then return cut(name, Exchange.MASTER_MAX) end
+    return nil
+  end
+
   local part = Ids.randomPart(random) -- for every session of this load
   local sessions = {} -- key -> { id, next }
   local current = {} -- key .. "/" .. n -> the record of the award the item has now
   local rosterIndex, priorityIndex
-  local nextNumber -- (below)
+  local nextNumber, tombs -- (below)
 
   local function log()
     if not db.awards then db.awards = { schema = 1, log = {} } end
@@ -398,6 +429,13 @@ function Exchange.new(context)
     return awards.deleted
   end
 
+  -- The tombstones of the awards log's deletions: id -> { session, at, gone, master } (see the top of the file).
+  tombs = function()
+    deleted()
+    if type(db.awards.gone) ~= "table" then db.awards.gone = {} end
+    return db.awards.gone
+  end
+
   -- One more than the number of every award of session `sessionId` in either log, or deleted from them (a number is never used
   -- twice).
   local function numberAfter(sessionId)
@@ -499,6 +537,7 @@ function Exchange.new(context)
       if player then record.toId = player.id end
     end
     record.decision = Exchange.DECISIONS[decision] and decision or "council"
+    record.master = me()
     local priority = not info.practice and priorityFor(itemId, player) or nil
     if priority then
       record.priority = priority.id
@@ -741,7 +780,7 @@ function Exchange.new(context)
       if type(id) == "string" then wanted[id] = true end
     end
     local gone = 0
-    local function sweep(entries)
+    local function sweep(entries, tomb)
       local kept = {}
       for _, record in ipairs(entries) do
         if wanted[record.id] then
@@ -754,16 +793,24 @@ function Exchange.new(context)
             local marks = deleted()
             if not marks[session] or marks[session] < number then marks[session] = number end
           end
+          if tomb and type(record.at) == "number" then
+            -- (after every revision it had: a copy of any revision is older than its tombstone)
+            local at = now()
+            tombs()[record.id] = {
+              session = session, at = record.at, gone = math.max(at, (type(record.rev) == "number" and record.rev or 0) + 1),
+              master = record.master or me(),
+            }
+          end
         else
           kept[#kept + 1] = record
         end
       end
       return kept
     end
-    local practice = sweep(practiceLog())
+    local practice = sweep(practiceLog(), false)
     db.practice.log = practice
     if both then
-      local awards = sweep(log())
+      local awards = sweep(log(), true)
       db.awards.log = awards
     end
     return gone
@@ -778,6 +825,25 @@ function Exchange.new(context)
   function self.deleteAwards(ids)
     return deleteFrom(ids, true)
   end
+
+  -- The tombstones of the awards log's deletions (see the top of the file), as a list of { id, session, at, gone, master }; the
+  -- ones older than Exchange.GONE_KEEP are let go first.
+  function self.tombstones()
+    local list, cutoff = {}, now() - Exchange.GONE_KEEP
+    local kept = tombs()
+    for id, tomb in pairs(kept) do
+      if type(tomb) ~= "table" or type(tomb.at) ~= "number" or tomb.at < cutoff then
+        kept[id] = nil
+      else
+        list[#list + 1] = { id = id, session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master or me() }
+      end
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    return list
+  end
+
+  -- The name every award of this account goes out under when it has none (made before 0.0.48).
+  function self.me() return me() end
 
   -- The awards `ids` (a list) named `label` (nil or blank: no name, the place shows again). Each award of the awards log that
   -- changes is a new revision. Returns how many changed.
@@ -856,22 +922,60 @@ function Exchange.new(context)
   -- The export
   ---------------------------------------------------------------------------------------------------------------
 
+  -- The awards log and the receipts (context.collected, oldest first) as one list in time order, and the receipts as a set. An
+  -- award of the log is never taken from another addon, so an id is in one of the two; the log's wins all the same.
+  local function withReceipts()
+    local others = context.collected and context.collected() or nil
+    local own = log()
+    if type(others) ~= "table" or #others == 0 then return own, {} end
+    local ids, theirs = {}, {}
+    for _, record in ipairs(own) do ids[record.id] = true end
+    local list, i, j = {}, 1, 1
+    while i <= #own or j <= #others do
+      local mine, other = own[i], others[j]
+      if other and ids[other.id] then
+        j = j + 1
+      elseif mine and (not other or (mine.at or 0) <= (other.at or 0)) then
+        list[#list + 1] = mine
+        i = i + 1
+      else
+        list[#list + 1] = other
+        theirs[other] = true
+        j = j + 1
+      end
+    end
+    return list, theirs
+  end
+
   -- The view-model of the export window (ui/ExportWindow): which awards the string holds is decided by Awards.select (spec 6.1),
   -- and the string never passes Awards.LIMIT: what does not fit waits for the next export (`left`). `only` = { ids = award id ->
-  -- true, label = "Molten Core - Wed, Dec 9, 2026, 8:05 PM" }: those awards only, a night or a raid of the loot history.
+  -- true, label = "Molten Core - Wed, Dec 9, 2026, 8:05 PM" }: those awards only, a night or a raid of the loot history. The
+  -- receipts are in it with this account's own (`others`: how many of the string's awards are receipts).
   function self.exportModel(everything, only)
     local at = now()
     local night = db.night and { model = { phase = db.night.phase }, known = db.night.known or {} } or nil
     everything = everything and not only
-    local selected = Awards.select(log(), night, at, everything, only and only.ids)
-    local plain = {}
-    for index, award in ipairs(selected.awards) do plain[index] = forExport(award) end
+    local source, theirs = withReceipts()
+    local selected = Awards.select(source, night, at, everything, only and only.ids)
+    local plain, others, mine = {}, {}, me()
+    for index, award in ipairs(selected.awards) do
+      plain[index] = forExport(award)
+      if theirs[award] then
+        others[index] = true
+      elseif plain[index].master == nil then
+        plain[index].master = mine -- (an award made before 0.0.48)
+      end
+    end
     selected.awards = plain
     selected = Awards.fit(selected)
+    local count = 0
+    for index = 1, selected.count do
+      if others[index] then count = count + 1 end
+    end
     local vm = {
       count = selected.count, new = selected.new, changed = selected.changed, left = selected.left, hasNight = night ~= nil,
       everything = everything and true or false, sessionOpen = context.sessionOpen and context.sessionOpen() or false,
-      session = only and only.label or nil,
+      session = only and only.label or nil, others = count,
     }
     if selected.count > 0 then
       vm.text = Awards.encode({

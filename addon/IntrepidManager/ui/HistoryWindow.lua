@@ -17,8 +17,12 @@
 --
 -- Both lists draw only the lines on screen, so ten thousand awards cost no more frames than twenty.
 --
+-- Since 0.0.48 an officer's window lists the receipts too (other loot masters' awards their addons passed on, core/Collected), as the
+-- loot master's own awards are listed, their loot master in the tooltip; Export holds them, and they have no menu (only their loot
+-- master changes them), and Rename and Delete this session leave them as they are.
+--
 -- The loot master's practice awards (since 0.0.36) are listed with the state Practice, in orange; Export never holds them. A right
--- click on one of the loot master's own awards (never on one only seen, and never in a raider's window) opens its menu
+-- click on one of the loot master's own awards (never on one only seen or a receipt, and never in a raider's window) opens its menu
 -- (HistoryWindow.menu): Change winner (a list of names with a find box), Decided by, Take back, and for a practice award Log this
 -- practice, Delete and Delete this practice. The engine asks before what cannot be undone. The award right-clicked is marked (the
 -- picked color) until the menu, the name list or the engine's question closes.
@@ -42,7 +46,8 @@
 --                  "other"), "takeback", "log", "delete" or "deleteAll" (row.session: the practice); done(): call it when the
 --                  question asked about it closes (the mark goes)
 --   group(action, pick, done)   a choice of the menu of a night or a raid: "rename" or "deleteGroup"; pick = { kind, key, name
---                  (what it is called now), ids (its awards, every one listed), count }; done as edit's
+--                  (what it is called now), ids (its awards, every one listed but the receipts), count, others (its receipts) };
+--                  done as edit's
 --   names()        the names Change winner offers: { "Bram Tollet", ... } (the engine adds Disenchant and Guild bank)
 --
 -- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
@@ -115,11 +120,11 @@ end
 
 HistoryWindow.DECISIONS = { { "council", "Council" }, { "roll", "Roll" }, { "other", "Other" } }
 
--- The menu of one of the loot master's awards (a right click), or nil: none for an award only seen, nor for one taken back unless it
--- is a practice award (which can still be deleted). `count`: how many awards its practice has. Each entry is { id, text, value,
--- checked } or { heading = true, text }.
+-- The menu of one of the loot master's awards (a right click), or nil: none for an award only seen or a receipt, nor for one taken
+-- back unless it is a practice award (which can still be deleted). `count`: how many awards its practice has. Each entry is { id,
+-- text, value, checked } or { heading = true, text }.
 function HistoryWindow.menu(row, count)
-  if row.seen then return nil end
+  if row.seen or row.collected then return nil end
   local entries = {}
   local function add(entry) entries[#entries + 1] = entry end
   if not row.removed then
@@ -139,10 +144,11 @@ function HistoryWindow.menu(row, count)
 end
 
 -- The menu of an entry of the list on the left ({ night = n } or { raid = r }, as HistoryWindow.entries makes them), or nil (All
--- raids): Rename for a raid or a night of one raid (its raid), then Delete this session.
-function HistoryWindow.groupMenu(entry)
+-- raids, or a night or raid of receipts only: `receiptsOnly`): Rename for a raid or a night of one raid (its raid), then Delete
+-- this session.
+function HistoryWindow.groupMenu(entry, receiptsOnly)
   local group = entry and (entry.raid or entry.night)
-  if not group then return nil end
+  if not group or receiptsOnly then return nil end
   local entries = {}
   if HistoryWindow.renamed(entry) then entries[#entries + 1] = { id = "rename", text = "Rename" } end
   entries[#entries + 1] = { id = "deleteGroup", text = "Delete this session" }
@@ -257,8 +263,8 @@ function HistoryWindow.entries(history, counts, total, selected)
   return list
 end
 
--- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master and logged, not only awards it saw
--- or practice awards? Export copies only those.
+-- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master and logged, or a receipt, not only
+-- awards it saw or practice awards? Export copies only those.
 function HistoryWindow.hasOwn(history, entry)
   for _, row in ipairs(history.rows or {}) do
     if (row.night == entry or row.raid == entry) and not row.seen and not row.practice then return true end
@@ -689,7 +695,11 @@ function HistoryWindow.new(kit, callbacks, options)
   function menu.openGroup(entry, anchor, index)
     closeDropdowns()
     unmark()
-    local entries = HistoryWindow.groupMenu(entry)
+    local group, receiptsOnly = entry.raid or entry.night, true
+    for _, row in ipairs(current.history.rows or {}) do
+      if (row.raid == group or row.night == group) and not row.collected then receiptsOnly = false end
+    end
+    local entries = HistoryWindow.groupMenu(entry, receiptsOnly)
     if not entries then return end
     menu.group, menu.row, menu.anchor, menu.index = entry, nil, anchor, index
     showMenu(entries, anchor, index > VISIBLE / 4, gap * 4)
@@ -712,12 +722,14 @@ function HistoryWindow.new(kit, callbacks, options)
     local group = groupNow(entry.raid or entry.night)
     if not group then return nil end
     entry = group.kind == "raid" and { raid = group } or { night = group }
-    local ids = {}
+    local ids, others = {}, 0
     for _, row in ipairs(current.history.rows or {}) do
-      if row.raid == group or row.night == group then ids[#ids + 1] = row.id end
+      if row.raid == group or row.night == group then
+        if row.collected then others = others + 1 else ids[#ids + 1] = row.id end
+      end
     end
     local raid = HistoryWindow.renamed(entry)
-    return { kind = group.kind, key = group.key, name = raid and raid.placeText or group.label, ids = ids, count = #ids }
+    return { kind = group.kind, key = group.key, name = raid and raid.placeText or group.label, ids = ids, count = #ids, others = others }
   end
 
   function menu.pick(entry)

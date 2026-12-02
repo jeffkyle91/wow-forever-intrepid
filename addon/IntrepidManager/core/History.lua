@@ -4,7 +4,10 @@
 -- The log it is given is the loot master's awards log (game/Exchange) followed by the awards this client saw in other loot masters'
 -- sessions (core/Seen, since 0.0.33): a row of those has seen = true and master, the loot master who announced it. A raider's history
 -- is only those. Since 0.0.36 the loot master's practice awards (game/Exchange's practice log) are in it too: a row of those has
--- practice = true, and its state says Practice (they are never exported).
+-- practice = true, and its state says Practice (they are never exported). Since 0.0.48 an officer's history has the receipts too (core/
+-- Collected: other loot masters' awards their addons passed on): a row of those has collected = true and master, and shows as the
+-- loot master's own rows do. A receipt the officer also heard live (a row of core/Seen of the same loot master, loot session and
+-- item, within History.SAME_SESSION) shows once: the receipt, the loot master's own record.
 --
 -- A raid here is a dungeon or raid of the game and a time, never a raid of the Raid Desk: the awards made in one place, each within
 -- History.GAP of the one before, are one raid ("Molten Core - Wed, Dec 9, 2026, 8:05 PM"). The place is the dungeon or raid the loot
@@ -17,7 +20,7 @@
 -- exports for the Raid Desk on its own.
 --
 --   local history = History.build(log, clock)   -- log: the awards, oldest first; clock(at): date("*t", at), the local time
---   History.merge(awards, seen, practice)        -- the awards log, the seen log and the practice log as one log for build
+--   History.merge(awards, seen, practice, collected) -- the awards log, the seen log, the practice log and the receipts as one log
 --   history.rows                                 -- newest first
 --   history.raids                                -- newest first, each with its rows' count
 --   history.nights                               -- newest first, each with its raids in the order they happened
@@ -39,6 +42,7 @@ local History = {}
 ns.History = History
 
 History.GAP = 6 * 3600 -- the longest wait between two awards of one raid
+History.SAME_SESSION = 12 * 3600 -- a receipt and an award heard live further apart than this are two awards (as core/Seen has it)
 History.NO_PLACE = "Outside a dungeon or raid"
 
 local DAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
@@ -135,6 +139,7 @@ local function rowOf(award, clock)
     pseudo = award.pseudo, place = award.place, removed = award.status == "removed", received = delivery.state == "received",
     encounter = filled(award.encounter), note = filled(award.note), votes = type(award.votes) == "table" and award.votes or nil,
     seen = award.seen == true or nil, master = filled(award.master), practice = award.practice == true or nil,
+    collected = award.collected == true or nil,
     session = award.session, decision = award.decision, label = filled(award.label),
     roll = type(award.roll) == "number" and award.roll or nil,
   }
@@ -175,13 +180,45 @@ local function rowOf(award, clock)
   return row
 end
 
--- The awards log, the awards seen (core/Seen) and the practice awards as one list for History.build (build puts them in time
--- order).
-function History.merge(awards, seen, practice)
-  local list = {}
+-- The loot master, loot session in the addon and item number an award was heard live by, or made with: what tells a receipt the
+-- officer also heard live (the name without a realm, as the chat may add one).
+local function liveKey(award)
+  if type(award.master) ~= "string" or type(award.sid) ~= "string" or type(award.n) ~= "number" then return nil end
+  local name = string.match(award.master, "^([^%-]*)") or award.master
+  local key = ns.Names and ns.Names.key(name) or string.lower(name)
+  return key .. "\0" .. award.sid .. "\0" .. string.format("%.0f", award.n)
+end
+
+-- The awards log, the awards seen (core/Seen), the practice awards and the receipts (core/Collected) as one list for History.build
+-- (build puts them in time order). An award seen that a receipt is (see the top of the file) is left out; each receipt is a copy
+-- with collected = true.
+function History.merge(awards, seen, practice, collected)
+  local list, received = {}, {}
   for _, award in ipairs(awards or {}) do list[#list + 1] = award end
-  for _, award in ipairs(seen or {}) do list[#list + 1] = award end
+  for _, award in ipairs(collected or {}) do
+    local key = type(award) == "table" and liveKey(award)
+    if key then
+      received[key] = received[key] or {}
+      table.insert(received[key], award.at)
+    end
+  end
+  for _, award in ipairs(seen or {}) do
+    local key = type(award) == "table" and liveKey(award)
+    local same = false
+    for _, at in ipairs(key and received[key] or {}) do
+      if type(at) == "number" and type(award.at) == "number" and math.abs(at - award.at) <= History.SAME_SESSION then same = true end
+    end
+    if not same then list[#list + 1] = award end
+  end
   for _, award in ipairs(practice or {}) do list[#list + 1] = award end
+  for _, award in ipairs(collected or {}) do
+    if type(award) == "table" then
+      local copy = {}
+      for key, value in pairs(award) do copy[key] = value end
+      copy.collected = true
+      list[#list + 1] = copy
+    end
+  end
   return list
 end
 

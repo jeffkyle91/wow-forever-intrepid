@@ -1748,3 +1748,95 @@ test("on the whole addon a night copied without zone names heads each zone with 
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The receipts sync on the whole addon (ADDON-004 as proposed, build 0.0.48)
+-------------------------------------------------------------------------------------------------------------
+
+test("on the whole addon, a loot master below Officer Alt reaches an officer: his History shows the award once, and his export has it", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local officer = load({ chat = world, prepare = prepare })
+  local master = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = prepare })
+  world.advance(100) -- (the login hellos)
+  master.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r")
+  master.say("session start 60 date")
+  world.advance(2)
+  officer.say("respond 1 up")
+  world.advance(1)
+  master.say("award 1 Jorren Ashvale")
+  world.advance(2)
+  master.say("session end")
+  world.advance(120)
+  -- the officer heard it live (core/Seen) and has it from her addon (core/Collected): one row, the receipt
+  local db = officer.env.IntrepidManagerDB
+  eq(#db.seen.log, 1)
+  local receipts = {}
+  for _, award in pairs(db.collected.awards) do receipts[#receipts + 1] = award end
+  eq(#receipts, 1)
+  deep_eq({ receipts[1].item, receipts[1].to, receipts[1].master, receipts[1].sid, receipts[1].n }, { "Crown 401", "Jorren Ashvale",
+    "Mirelle Dunmore", db.seen.log[1].sid, 1 })
+  is_true(string.find(officer.output(), "Receipts: 1 award from Mirelle Dunmore's addon.", 1, true) ~= nil)
+  eq(master.env.IntrepidManagerDB.collected, nil)
+  officer.say("history")
+  local crowns = 0
+  for _, widget in ipairs(officer.frames) do
+    for _, region in ipairs(officer.state(widget).regions) do
+      local state = officer.state(region)
+      if state.kind == "FontString" and state.text == "Crown 401" and officer.visible(region) then crowns = crowns + 1 end
+    end
+  end
+  eq(crowns, 1)
+  -- his export holds it, with her name; hers has it with her name too
+  officer.say("export")
+  is_true(string.find(officer.output(), "1 award to export (1 from other loot masters).", 1, true) ~= nil)
+  local function exported(game)
+    for _, frame in ipairs(game.frames) do
+      local text = game.state(frame).text
+      if type(text) == "string" and string.find(text, "^IM1:awards:") then return game.ns.Envelope.read(text, "awards").model end
+    end
+  end
+  eq(exported(officer).awards[1].master, "Mirelle Dunmore")
+  master.say("export")
+  eq(exported(master).awards[1].master, "Mirelle Dunmore")
+  -- /im sync says so on both
+  officer.say("sync")
+  is_true(string.find(officer.output(), "Receipts: 1 award from 1 loot master, the last from Mirelle Dunmore's addon", 1, true) ~= nil)
+  master.say("sync")
+  is_true(string.find(master.output(), "Receipts: your 1 award of the last 30 days go to the officers' addons.", 1, true) ~= nil)
+  eq(string.find(officer.output(), "error", 1, true), nil)
+  eq(string.find(master.output(), "error", 1, true), nil)
+  deep_eq(officer.audit(), {})
+end)
+
+test("after a /reload over 0.0.46 (0.0.48's new files not loaded) one line says to restart; the rest works, and /im sync says why", function()
+  local game = loadWithMain({ skip = { ["core/Collected.lua"] = true, ["net/AwardSync.lua"] = true } })
+  local restart = "restart the game to finish installing this build: a /reload does not load its new files (the receipts sync waits until then)."
+  is_true(string.find(game.output(), restart, 1, true) ~= nil)
+  eq(string.find(game.output(), "could not start", 1, true), nil)
+  game.say("history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  game.say("export")
+  is_true(string.find(game.output(), "No awards to export yet.", 1, true) ~= nil)
+  local before = #game.printed
+  game.say("sync")
+  is_true(#game.printed >= before + 3)
+  eq(game.printed[#game.printed], "|cff66ccffIntrepid Manager:|r " .. restart)
+  is_true(string.find(game.output(), "You have no copy of the priorities yet.", 1, true) ~= nil)
+  game.say("sync send")
+  is_true(string.find(game.output(), "which copy of the priorities you hold.", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)

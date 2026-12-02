@@ -415,3 +415,30 @@ test("a label stands in for the place: the awards of one name are a raid of thei
   blank.label = ""
   eq(History.build({ blank }, clock).rows[1].placeText, "Onyx Test Lair")
 end)
+
+test("an officer's receipts merge in as rows of their own, with their loot master; one also heard live shows once", function()
+  local logged = award(1, { at = WED })
+  -- Bram's award of his session ab1, item 2: heard live (core/Seen) and passed on by his addon (core/Collected)
+  local heard = { id = "seen-" .. (WED + 62) .. "-ab1-2", at = WED + 62, date = "2026-12-09", item = "Seen Blade", to = "Mirabel Quint",
+    seen = true, master = "Bram Tollet-Some Realm", sid = "ab1", n = 2 }
+  local other = { id = "seen-" .. (WED + 90) .. "-ab1-3", at = WED + 90, date = "2026-12-09", item = "Seen Ring", to = "Tobin Ashvale",
+    seen = true, master = "Bram Tollet", sid = "ab1", n = 3 }
+  local stale = { id = "seen-" .. (WED - 20 * HOUR) .. "-ab1-2", at = WED - 20 * HOUR, date = "2026-12-08", item = "Old Blade",
+    to = "Tobin Ashvale", seen = true, master = "Bram Tollet", sid = "ab1", n = 2 } -- (another night's session ab1)
+  local receipt = award(2, { at = WED + 60, received = true })
+  receipt.id, receipt.session, receipt.master, receipt.sid, receipt.n = "s-tpt9zz-k3p9-2", "s-tpt9zz-k3p9", "Bram Tollet", "ab1", 2
+  receipt.to, receipt.item = "Mirabel Quint", "Seen Blade"
+  local merged = History.merge({ logged }, { heard, other, stale }, {}, { receipt })
+  eq(#merged, 4)
+  for _, entry in ipairs(merged) do is_true(entry ~= heard) end
+  eq(receipt.collected, nil) -- (the receipts themselves are not changed: the rows are made from copies)
+  local rows = History.build(merged, clock).rows
+  local byId = {}
+  for _, row in ipairs(rows) do byId[row.id] = row end
+  deep_eq({ byId[receipt.id].collected, byId[receipt.id].master, byId[receipt.id].state, byId[receipt.id].seen }, { true, "Bram Tollet", "Given", nil })
+  eq(byId[other.id].seen, true)
+  eq(byId[stale.id].seen, true)
+  eq(byId[logged.id].collected, nil)
+  -- with no receipts, as before
+  eq(#History.merge({ logged }, { heard }, {}), 2)
+end)

@@ -1098,3 +1098,53 @@ test("the lists sit in frames like the Loot session's, and the ROLL column shows
   eq(found, "87")
   deep_eq(scene.errors, {})
 end)
+
+-- A receipt: Bram's award his addon passed on (core/Collected's shape, as History.merge marks it).
+local function receipt(n, options)
+  local made = award(n, options)
+  made.id, made.session, made.master, made.collected = "s-tpt9zz-k3p9-" .. n, "s-tpt9zz-k3p9", "Bram Tollet", true
+  return made
+end
+
+test("an officer's receipts: listed as awards are, their loot master in the tooltip, no menu, and Export holds them", function()
+  local scene = setup()
+  local W = scene.ns.UI.HistoryWindow
+  local log = twoRaids()
+  log[#log + 1] = receipt(6, { item = "Ring of Receipts", to = "Tobin Ashvale", received = true })
+  log[#log + 1] = receipt(7, { place = "Hollow Test Keep", at = WED + 3 * DAY, item = "Helm of Receipts" })
+  scene.window.open(vm(scene, log))
+  local lines = awardLines(scene)
+  eq(#lines, 7)
+  is_true(string.find(lines[4], "Ring of Receipts | Tobin Ashvale | Molten Test Core | Given", 1, true) ~= nil)
+  local rows = scene.window.shown()
+  local ring
+  for _, row in ipairs(rows) do
+    if row.item == "Ring of Receipts" then ring = row end
+  end
+  eq(W.menu(ring), nil)
+  local details = W.details(ring)
+  local master
+  for _, pair in ipairs(details) do
+    if pair[1] == "Loot master" then master = pair[2] end
+  end
+  eq(master, "Bram Tollet")
+  -- a night of receipts only: Export is on, and it has no menu (nothing in it is this account's to rename or delete)
+  local history = scene.ns.History.build(log, clock)
+  local keep
+  for _, night in ipairs(history.nights) do
+    if night.raids[1].placeText == "Hollow Test Keep" then keep = night end
+  end
+  is_true(W.hasOwn(history, keep))
+  eq(W.groupMenu({ night = keep }, true), nil)
+  -- a night with both: Delete this session hands over this account's awards, and says how many receipts stay
+  deep_eq(leftLines(scene), { "All raids *", "Wed, Dec 16, 2026", "Sat, Dec 12, 2026", "Wed, Dec 9, 2026" })
+  rightClickLeft(scene, 3)
+  eq(shown(scene, scene.parts.menu), false)
+  rightClickLeft(scene, 4)
+  deep_eq(menuLines(scene), { "Rename", "Delete this session" })
+  press(scene, scene.parts.menuLines[2].frame)
+  local pick = scene.groups[1][2]
+  deep_eq({ pick.count, pick.others, #pick.ids }, { 3, 1, 3 })
+  for _, id in ipairs(pick.ids) do is_true(id ~= "s-tpt9zz-k3p9-6") end
+  deep_eq(scene.errors, {})
+end)

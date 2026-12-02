@@ -101,12 +101,17 @@ local council
 local exchange
 local exportEverything = false
 local exportPick -- nil: the usual export; else the night or raid picked in the loot history, { kind, key, label }
+local receipts -- (below: the receipts, for the guild rank Officer Alt and higher)
 local function getExchange()
   if not exchange then
     IntrepidManagerDB = IntrepidManagerDB or {}
     exchange = ns.Game.Exchange.new({
       db = IntrepidManagerDB, version = addonVersion(), random = random,
       sessionOpen = function() return council ~= nil and council.sessionOpen() end,
+      collected = function()
+        local ok, list = pcall(receipts)
+        return ok and list or nil
+      end,
     })
   end
   return exchange
@@ -134,6 +139,9 @@ end
 -- a restart of the game does), so everything that uses them asks first, and the rest of the addon works without them.
 local RESTART = "restart the game to finish installing this build: a /reload does not load its new files (the Priorities tab and the priority sync wait until then)."
 local function newFilesLoaded() return ns.PriorityView ~= nil and ns.Net ~= nil and ns.Net.PrioSync ~= nil end
+-- The same for the files 0.0.48 added (core/Collected.lua, net/AwardSync.lua): the receipts sync waits for a restart.
+local RESTART_RECEIPTS = "restart the game to finish installing this build: a /reload does not load its new files (the receipts sync waits until then)."
+local function receiptFilesLoaded() return ns.Collected ~= nil and ns.Net ~= nil and ns.Net.AwardSync ~= nil end
 
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
@@ -166,15 +174,34 @@ local function prioritiesModel(state)
   }
 end
 
--- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen and every practice award,
--- in local time. Export and the awards' menu are the loot master's.
+-- The receipts (core/Collected, ADDON-004 as proposed): other loot masters' awards that their addons passed on, kept by the addon of
+-- the guild rank Officer Alt or higher. Below that rank (or before the game is restarted after installing 0.0.48), none.
+local collectedStore
+local function getCollected()
+  if not receiptFilesLoaded() then return nil end
+  if not collectedStore then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    collectedStore = ns.Collected.new(IntrepidManagerDB)
+  end
+  return collectedStore
+end
+function receipts()
+  local store = getCollected()
+  if not store or not audience().byRank then return nil end
+  return store.list()
+end
+
+-- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen, every practice award and
+-- the receipts, in local time. Export and the awards' menu are the loot master's.
 local function historyModel(search)
   local now = date("*t")
   local seenLog = {}
   local ok, list = pcall(function() return getSeen().log() end)
   if ok and type(list) == "table" then seenLog = list end
+  local okReceipts, collected = pcall(receipts)
   return {
-    history = ns.History.build(ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog()),
+    history = ns.History.build(
+      ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog(), okReceipts and collected or nil),
       function(at) return date("*t", at) end),
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
     exporter = audience().lootMaster,
@@ -298,6 +325,29 @@ function getSync()
   return prioSync
 end
 
+-- The receipts sync (net/AwardSync.lua, ADDON-004 as proposed; the loot owner's decisions 1a to 3a of 2026-12-01): every loot
+-- master's awards reach the addons of Officer Alt and higher, which keep them (getCollected) and pass them on; below that rank the
+-- addon offers only its own. Told of every change to the awards log (the session's onAwarded); /im sync says what it knows. Nil
+-- until the game is restarted after installing 0.0.48 (receiptFilesLoaded).
+local awardSync
+local function getAwardSync()
+  if not receiptFilesLoaded() then return nil end
+  if not awardSync then
+    awardSync = ns.Net.AwardSync.new({
+      store = getCollected(), version = addonVersion(), out = out,
+      own = function() return getExchange().log() end,
+      tombs = function() return getExchange().tombstones() end,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      sessionOpen = function() return council ~= nil and council.sessionOpen() end,
+      changed = function()
+        if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
+        if councilWindows then councilWindows.main.repaint() end -- (the Raid Desk tab counts the awards to export)
+      end,
+    })
+  end
+  return awardSync
+end
+
 -- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
 -- every winner of the history, A to Z, then Disenchant and Guild bank.
 local function historyNames()
@@ -383,17 +433,19 @@ end
 local DELETE_WORDS = "delete this session"
 
 -- A choice from the menu of a night or a raid in the loot history (ui/HistoryWindow's group): Rename asks the name, Delete this
--- session asks for the words typed. `pick` = { kind, key, name, ids, count }.
+-- session asks for the words typed. `pick` = { kind, key, name, ids, count, others }: the receipts in it (`others`) stay as they are,
+-- and the question says so.
 local function historyGroup(windows, action, pick, done)
   local session = getCouncil()
+  local others = (pick.others or 0) > 0 and (awardsText(pick.others) .. " of other loot masters stay as they are.") or nil
   if action == "rename" then
-    windows.text.ask({ title = "Rename", lines = { awardsText(pick.count) }, text = pick.name or "",
+    windows.text.ask({ title = "Rename", lines = { awardsText(pick.count), others }, text = pick.name or "",
       maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = "Rename" },
       function(name) session.renameGroup(pick.ids, name) end, done)
   elseif action == "deleteGroup" then
     windows.text.ask({
       title = "Delete this session?", warnings = { tostring(pick.name) .. ": " .. awardsText(pick.count) },
-      lines = { "Type " .. DELETE_WORDS }, text = "", maxLetters = 40, match = DELETE_WORDS, confirm = "Delete",
+      lines = { "Type " .. DELETE_WORDS, others }, text = "", maxLetters = 40, match = DELETE_WORDS, confirm = "Delete",
     }, function() session.deleteGroup(pick.ids) end, done)
   elseif done then
     done()
@@ -643,6 +695,8 @@ local function wireCouncilWindows()
   hooks.onAwarded = function()
     repaintPanel()
     repaintExport()
+    local sync = getAwardSync()
+    if sync then pcall(sync.changed) end -- (the officers' addons hear of it a moment later)
   end
   -- An award heard from another loot master's session went into the loot history.
   hooks.onSeen = function()
@@ -841,7 +895,8 @@ end
 function openExport()
   exportPick = nil
   local vm = exportModel()
-  out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export."))
+  local others = (vm.others or 0) > 0 and (" (" .. vm.others .. " from other loot masters)") or ""
+  out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export" .. others .. "."))
   getCouncilWindows().export.open(vm)
 end
 
@@ -995,13 +1050,20 @@ local function handle(input)
     getRollTest().command(argument)
   elseif command == "sync" then
     local sync = getSync()
+    local receiptSync = getAwardSync()
     if not sync then
       out(RESTART)
     elseif argument == "send" then
       sync.imported()
-      out("the guild hears in a few seconds which copy of the priorities you hold.")
+      if receiptSync then receiptSync.hello("j") end
+      out("the guild hears in a few seconds which copy of the priorities you hold" .. (receiptSync and " and which awards." or "."))
     else
       for _, line in ipairs(sync.status(GetServerTime())) do out(line) end
+      if receiptSync then
+        for _, line in ipairs(receiptSync.status(GetServerTime())) do out(line) end
+      else
+        out(RESTART_RECEIPTS)
+      end
     end
   elseif command == "loot" then
     getLoot().command(argument)
@@ -1088,6 +1150,12 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     else
       local syncOk, syncErr = pcall(function() getSync().listen() end)
       if not syncOk then out("the priority sync could not start listening: " .. tostring(syncErr)) end
+      if not receiptFilesLoaded() then
+        out(RESTART_RECEIPTS)
+      else
+        local receiptsOk, receiptsErr = pcall(function() getAwardSync().listen() end)
+        if not receiptsOk then out("the receipts sync could not start listening: " .. tostring(receiptsErr)) end
+      end
     end
   end
 end)

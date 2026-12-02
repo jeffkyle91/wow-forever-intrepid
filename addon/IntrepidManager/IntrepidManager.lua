@@ -337,6 +337,7 @@ local function getAwardSync()
       store = getCollected(), version = addonVersion(), out = out,
       own = function() return getExchange().log() end,
       tombs = function() return getExchange().tombstones() end,
+      masterOf = function(record) return getExchange().masterOf(record) end,
       officer = function(name) return getCouncil().atCouncilRank(name) end,
       sessionOpen = function() return council ~= nil and council.sessionOpen() end,
       changed = function()

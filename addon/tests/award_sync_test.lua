@@ -44,6 +44,7 @@ local function guild(options)
     })
     mine.sync = ns.Net.AwardSync.new({
       store = mine.store, own = function() return mine.exchange.log() end, tombs = function() return mine.exchange.tombstones() end,
+      masterOf = function(record) return mine.exchange.masterOf(record) end,
       officer = function(who)
         local key = ns.Collected.nameKey(who)
         for each in pairs(OFFICERS) do
@@ -200,7 +201,7 @@ test("a lower rank's addon passing on someone else's award is refused and counte
   local forger = scene.add("Mirelle Dunmore", { me = "Bram Tollet" })
   scene.world.advance(100)
   local forged = scene.award(forger, 1, "Blade of the Fixture", "Mirelle Dunmore")
-  eq(forged.master, "Bram Tollet")
+  eq(forger.exchange.masterOf(forged), "Bram Tollet")
   scene.world.advance(60)
   eq(count(jorren), 0)
   eq(jorren.sync.stats().refused, 1)

@@ -25,7 +25,7 @@
 --
 -- Who keeps what: an addon of Officer Alt or higher (the guild roster; the same check as the priority sync) keeps the receipts and
 -- asks for what it lacks or holds older, one guildmate at a time; its own awards stay in its awards log. Below that rank the addon
--- never asks and keeps nothing, and offers only its own awards: those whose `master` is the character logged in (an award made
+-- never asks and keeps nothing, and offers only its own awards: those whose loot master is the character logged in (an award made
 -- before 0.0.48 has none and goes out under that name). Trust: a string is read whole (Collected.read) before anything in it is
 -- taken; an award is taken from an Officer Alt or higher (a relay, any loot master's) or from a lower rank only when its `master` is
 -- that sender (the sender's name comes from the game server); everything else is refused and counted. Nothing is taken from, or
@@ -38,6 +38,7 @@
 --     store = ns.Collected.new(db),                  -- the receipts
 --     own = function() return exchange.log() end,    -- the awards log
 --     tombs = function() return exchange.tombstones() end,
+--     masterOf = function(record) return exchange.masterOf(record) end, -- the loot master of an award of the log
 --     officer = function(name) return true, false or nil end, -- Officer Alt or higher (nil: not on the guild roster)
 --     sessionOpen = function() return false end,     -- this client's own loot session runs
 --     changed = function() end,                      -- the receipts changed (the history repaints)
@@ -121,6 +122,12 @@ function AwardSync.new(context)
 
   local function isMe(name) return keyOf(name) ~= nil and keyOf(name) == keyOf(me()) end
 
+  -- The loot master of an award of the awards log (kept beside it, game/Exchange), or nil.
+  local function masterOf(record)
+    if context.masterOf then return context.masterOf(record) end
+    return record.master
+  end
+
   local function send(text, chat, target)
     if not registered then return false end
     local sender = context.send or function(...) return C_ChatInfo.SendAddonMessage(...) end
@@ -181,7 +188,10 @@ function AwardSync.new(context)
       if type(record) == "table" and type(record.id) == "string" then
         ids[record.id] = true
         -- (an officer passes on everything in its log; a lower rank only what it made as the character logged in)
-        if not record.practice and (rank or record.master == nil or keyOf(record.master) == mine) then awards[#awards + 1] = record end
+        if not record.practice then
+          local master = not rank and masterOf(record) or nil
+          if rank or master == nil or keyOf(master) == mine then awards[#awards + 1] = record end
+        end
       end
     end
     for _, tomb in ipairs(context.tombs and context.tombs() or {}) do
@@ -462,6 +472,7 @@ function AwardSync.new(context)
       current.text = Collected.write(mine.sessions[key], {
         id = ns.Ids.exportId(at, function(n) return math.floor(random() * n) % n + 1 end), at = at,
         by = "IntrepidManager/" .. string.sub(tostring(context.version or "unknown"), 1, 40), master = me(),
+        masterOf = context.masterOf,
       })
     end
     current.stream = nextStream(current.kind)

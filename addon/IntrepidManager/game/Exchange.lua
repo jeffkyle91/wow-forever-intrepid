@@ -69,10 +69,13 @@
 -- and its loot master) for Exchange.GONE_KEEP after the award's time, so the receipts sync (net/AwardSync) drops the copies officers'
 -- addons collected.
 --
--- Who made an award (the loot owner's decision 3a of 2026-12-01): since 0.0.48 every new award keeps `master`, the full name of the
--- character who is loot master (GetUnitName), as the spec has it (section 6.1, draft 9); Change winner keeps the award's. An award made
--- before has none: the export and the receipts sync give it the name of the character logged in now (the saved variables are the
--- account's, so an award an alt made before 0.0.48 goes out under the name logged in).
+-- Who made an award (the loot owner's decision 3a of 2026-12-01): since 0.0.48 every new award has a loot master, the full name of the
+-- character who is loot master (GetUnitName), which the export and the receipts sync write as `master` (spec section 6.1, draft 9);
+-- Change winner keeps the award's. The names are kept beside the logs, in db.masters (id -> name), never on the awards: a build
+-- before 0.0.48 exports every field of an award but its own and stops at one it does not know, so a `master` on the award would
+-- break its export after going back to it. An award made before has none: the export and the receipts sync give it the name of the
+-- character logged in now (the saved variables are the account's, so an award an alt made before 0.0.48 goes out under the name
+-- logged in).
 --
 -- The export holds the receipts too (context.collected: the awards other loot masters' addons passed on, core/Collected), in time
 -- order with this account's own, by the same rules (spec section 6.1): the loot owner exports them all from his addon.
@@ -294,7 +297,7 @@ function Exchange.new(context)
   local sessions = {} -- key -> { id, next }
   local current = {} -- key .. "/" .. n -> the record of the award the item has now
   local rosterIndex, priorityIndex
-  local nextNumber, tombs -- (below)
+  local nextNumber, tombs, masters -- (below)
 
   local function log()
     if not db.awards then db.awards = { schema = 1, log = {} } end
@@ -436,6 +439,46 @@ function Exchange.new(context)
     return db.awards.gone
   end
 
+  -- The loot master of each award of either log: id -> full name (see the top of the file). Tidied the first time a load asks: a name
+  -- an earlier 0.0.48 build kept on the award moves here, and the names of awards in neither log go.
+  local tidied
+  masters = function()
+    local kept = db.masters
+    if type(kept) == "table" and kept == tidied then return kept end
+    if type(kept) ~= "table" then
+      kept = {}
+      db.masters = kept
+    end
+    local held = {}
+    -- (the logs as they are: a practice award never makes the awards log)
+    local function scan(part)
+      for _, record in ipairs(type(part) == "table" and type(part.log) == "table" and part.log or {}) do
+        if type(record) == "table" and type(record.id) == "string" then
+          held[record.id] = true
+          if record.master ~= nil then
+            if kept[record.id] == nil and type(record.master) == "string" then kept[record.id] = record.master end
+            record.master = nil
+          end
+        end
+      end
+    end
+    scan(db.awards)
+    scan(db.practice)
+    for id, name in pairs(kept) do
+      if not held[id] or type(name) ~= "string" then kept[id] = nil end
+    end
+    tidied = kept
+    return kept
+  end
+
+  -- The loot master of award `record` of either log: the name kept for it, else (an award made before 0.0.48) the name of the
+  -- character logged in. Nil when the game gives no name.
+  local function masterOf(record)
+    local name = type(record) == "table" and masters()[record.id] or nil
+    if type(name) == "string" then return name end
+    return me()
+  end
+
   -- One more than the number of every award of session `sessionId` in either log, or deleted from them (a number is never used
   -- twice).
   local function numberAfter(sessionId)
@@ -537,7 +580,7 @@ function Exchange.new(context)
       if player then record.toId = player.id end
     end
     record.decision = Exchange.DECISIONS[decision] and decision or "council"
-    record.master = me()
+    masters()[record.id] = me()
     local priority = not info.practice and priorityFor(itemId, player) or nil
     if priority then
       record.priority = priority.id
@@ -728,7 +771,7 @@ function Exchange.new(context)
     if not pseudo and Names.key(winner) == Names.key(record.to) then return nil, "it is awarded to " .. tostring(record.to) end
     local made = {}
     for key, value in pairs(record) do made[key] = copy(value) end
-    made.status, made.to, made.toId, made.pseudo = nil, nil, nil, nil
+    made.status, made.to, made.toId, made.pseudo, made.master = nil, nil, nil, nil, nil
     -- (the roll was the old winner's: the new one's when the session knows it)
     made.roll = type(roll) == "number" and roll >= 1 and roll <= Council.MAX_ROLL and roll % 1 == 0 and roll or nil
     made.id = Ids.awardId(record.session, nextNumber(record.session))
@@ -740,6 +783,7 @@ function Exchange.new(context)
       local player = which == "awards" and rosterEntry(winner) or nil
       if player then made.toId = player.id end
     end
+    masters()[made.id] = masters()[record.id]
     removeRecord(record)
     local entries = which == "practice" and practiceLog() or log()
     entries[#entries + 1] = made
@@ -798,9 +842,10 @@ function Exchange.new(context)
             local at = now()
             tombs()[record.id] = {
               session = session, at = record.at, gone = math.max(at, (type(record.rev) == "number" and record.rev or 0) + 1),
-              master = record.master or me(),
+              master = masterOf(record),
             }
           end
+          masters()[record.id] = nil
         else
           kept[#kept + 1] = record
         end
@@ -842,8 +887,8 @@ function Exchange.new(context)
     return list
   end
 
-  -- The name every award of this account goes out under when it has none (made before 0.0.48).
-  function self.me() return me() end
+  -- The loot master of award `record` of either log (see the top of the file), or nil.
+  function self.masterOf(record) return masterOf(record) end
 
   -- The awards `ids` (a list) named `label` (nil or blank: no name, the place shows again). Each award of the awards log that
   -- changes is a new revision. Returns how many changed.
@@ -957,13 +1002,13 @@ function Exchange.new(context)
     everything = everything and not only
     local source, theirs = withReceipts()
     local selected = Awards.select(source, night, at, everything, only and only.ids)
-    local plain, others, mine = {}, {}, me()
+    local plain, others = {}, {}
     for index, award in ipairs(selected.awards) do
       plain[index] = forExport(award)
       if theirs[award] then
         others[index] = true
-      elseif plain[index].master == nil then
-        plain[index].master = mine -- (an award made before 0.0.48)
+      else
+        plain[index].master = masterOf(award)
       end
     end
     selected.awards = plain

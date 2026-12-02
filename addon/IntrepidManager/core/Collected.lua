@@ -196,10 +196,14 @@ local function onWire(award, master)
 end
 
 -- The receipts string of `session` (one of Collected.holdings' sessions, or nil for one no longer held: its string holds nothing).
--- header = { id, at, by, master }: the string's id and time, the producer, and the name an award without `master` goes under.
+-- header = { id, at, by, master, masterOf }: the string's id and time, the producer, and the name an award without `master` goes
+-- under: masterOf(award) (the awards log keeps its names beside the awards, game/Exchange), else `master`.
 function Collected.write(session, header)
   local awards, gone = {}, {}
-  for index, award in ipairs(session and session.awards or {}) do awards[index] = onWire(award, header.master) end
+  for index, award in ipairs(session and session.awards or {}) do
+    local master = award.master == nil and header.masterOf and header.masterOf(award) or nil
+    awards[index] = onWire(award, master or header.master)
+  end
   for index, tomb in ipairs(session and session.tombs or {}) do
     gone[index] = { id = tomb.id, session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master or header.master }
   end

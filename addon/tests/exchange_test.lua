@@ -943,33 +943,85 @@ end)
 
 test("every new award keeps its loot master's full name; Change winner keeps the award's; the export carries it", function()
   local name = "Jorren Ashvale"
-  local exchange = engine({ me = function() return name end })
+  local exchange, db = engine({ me = function() return name end })
   exchange.beginSession("s1")
   local first = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore")
-  eq(first.master, "Jorren Ashvale")
+  eq(exchange.masterOf(first), "Jorren Ashvale")
   name = "Jorren Ashvale-Other Realm Name That Is Far Too Long To Keep Whole In Sixty Letters"
   local made = exchange.reassign(first.id, "Bram Tollet")
-  eq(made.master, "Jorren Ashvale")
+  eq(exchange.masterOf(made), "Jorren Ashvale")
   local cut = exchange.awarded("s1", entry(2, 900002, "Ring"), "Bram Tollet")
-  eq(#cut.master, 60)
+  eq(#exchange.masterOf(cut), 60)
   is_true(valid(cut))
   local read = Envelope.read(exchange.exportModel(true).text, "awards")
-  eq(read.model.awards[1].master, "Jorren Ashvale")
+  deep_eq({ read.model.awards[1].master, read.model.awards[2].master }, { "Jorren Ashvale", "Jorren Ashvale" })
+  eq(#read.model.awards[3].master, 60)
+  -- kept beside the log, never on the awards
+  deep_eq(db.masters, { [first.id] = "Jorren Ashvale", [made.id] = "Jorren Ashvale", [cut.id] = exchange.masterOf(cut) })
+  for _, record in ipairs(db.awards.log) do eq(record.master, nil) end
   -- no name from the game (a stand-in without GetUnitName): none kept, and the export has none to give either
   local nameless = engine()
   nameless.beginSession("s1")
-  eq(nameless.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore").master, nil)
+  eq(nameless.masterOf(nameless.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore")), nil)
+  eq(Envelope.read(nameless.exportModel(true).text, "awards").model.awards[1].master, nil)
+end)
+
+test("a build before 0.0.48 still exports after 0.0.48 made awards: no award of either log has a field it does not know", function()
+  -- (an older build copies every field of an award but its own into the export, and its encoder stops at one it does not know)
+  local OLD_OWN = { place = true, votes = true, sid = true, n = true, practice = true, roll = true }
+  local fields = {}
+  for _, name in ipairs(Awards.AWARD.fields) do
+    if name ~= "master" then fields[#fields + 1] = name end
+  end
+  local OLD_AWARD = ns.Json.object(fields, { delivery = ns.Json.object({ "state", "at", "how" }) })
+  local exchange, db, clock = engine({ me = function() return "Jorren Ashvale" end })
+  exchange.beginSession("s1")
+  local one = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore", { { to = "Mirelle Dunmore", by = { "Bram Tollet" } } })
+  local two = exchange.awarded("s1", entry(2, 900002, "Ring"), "Tavian Marrow", nil, nil, "roll", 77)
+  exchange.given("s1", entry(1, 900001, "Blade"), "trade")
+  exchange.reassign(two.id, "Bram Tollet")
+  exchange.decide(one.id, "other")
+  exchange.rename({ one.id }, "Test Night")
+  clock.t = clock.t + 60
+  exchange.beginSession("p1", true)
+  exchange.awarded("p1", entry(1, 900003, "Helm"), "Tavian Marrow")
+  exchange.deleteAwards({ two.id })
+  for _, entries in ipairs({ db.awards.log, db.practice.log }) do
+    for _, record in ipairs(entries) do
+      local copy = {}
+      for key, value in pairs(record) do
+        if not OLD_OWN[key] then copy[key] = value end
+      end
+      local ok, why = pcall(ns.Json.encode, copy, OLD_AWARD)
+      if not ok then error(record.id .. ": " .. tostring(why)) end
+    end
+  end
+  eq(#db.awards.log, 2)
+end)
+
+test("a loot master an earlier 0.0.48 build kept on the award moves beside the log; names of awards no longer kept go", function()
+  local exchange, db = engine({ me = function() return "Jorren Ashvale" end })
+  exchange.beginSession("s1")
+  local one = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore")
+  local two = exchange.awarded("s1", entry(2, 900002, "Ring"), "Tavian Marrow")
+  -- the saved variables as the next load finds them
+  db.masters = { [two.id] = "Jorren Ashvale", ["s-gone00-zzzz-1"] = "Jorren Ashvale" }
+  one.master = "Bram Tollet"
+  local again = engine({ db = db, me = function() return "Ness Coyle" end, seed = 3 })
+  eq(again.masterOf(one), "Bram Tollet")
+  eq(one.master, nil)
+  deep_eq(db.masters, { [one.id] = "Bram Tollet", [two.id] = "Jorren Ashvale" })
+  eq(Envelope.read(again.exportModel(true).text, "awards").model.awards[1].master, "Bram Tollet")
 end)
 
 test("an award made before 0.0.48 has no master: the export gives it the name of the character logged in", function()
   local exchange, db = engine({ me = function() return "Bram Tollet" end })
   exchange.beginSession("s1")
   local old = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore")
-  old.master = nil -- (as an older build kept it)
+  db.masters[old.id] = nil -- (as an older build kept it)
   local read = Envelope.read(exchange.exportModel(true).text, "awards")
   eq(read.model.awards[1].master, "Bram Tollet")
   eq(db.awards.log[1].master, nil) -- (the log itself is not changed)
-  eq(exchange.me(), "Bram Tollet")
 end)
 
 test("Delete this session leaves a tombstone for each award of the awards log it deletes, never for a practice award", function()
@@ -977,7 +1029,7 @@ test("Delete this session leaves a tombstone for each award of the awards log it
   exchange.beginSession("s1")
   local one = exchange.awarded("s1", entry(1, 900001, "Blade"), "Mirelle Dunmore")
   local two = exchange.awarded("s1", entry(2, 900002, "Ring"), "Tavian Marrow")
-  two.master = nil -- (made before 0.0.48)
+  db.masters[two.id] = nil -- (made before 0.0.48)
   clock.t = clock.t + 60
   exchange.beginSession("p1", true)
   local practice = exchange.awarded("p1", entry(1, 900004, "Helm"), "Tavian Marrow")
@@ -992,6 +1044,7 @@ test("Delete this session leaves a tombstone for each award of the awards log it
   deep_eq(tombs[1], { id = one.id, session = one.session, at = one.at, gone = one.rev + 1, master = "Bram Tollet" })
   eq(tombs[2].master, "Bram Tollet")
   eq(db.awards.gone[practice.id], nil)
+  eq(next(db.masters), nil) -- (the names go with the awards)
   -- kept a day longer than the receipts sync's 30 days, then let go
   clock.t = one.at + 31 * 86400 - 1
   eq(#exchange.tombstones(), 2)

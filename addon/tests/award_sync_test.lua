@@ -10,7 +10,7 @@ local FILES = {
   "core/History", "core/Collected", "net/AwardSync", "game/Exchange",
 }
 -- Officer Alt and higher in this guild (the officer() callback the addon gets from the council session)
-local OFFICERS = { ["Jorren Ashvale"] = true, ["Bram Tollet"] = true, ["Ness Coyle"] = true }
+local OFFICERS = { ["Jorren Ashvale"] = true, ["Bram Tollet"] = true, ["Ness Coyle"] = true, ["Orrin Vale"] = true }
 local BASE = 1796866200 -- the server time when the world starts (2026-12-09)
 local DAY = 86400
 
@@ -252,6 +252,35 @@ test("a take-back and a Change winner arrive as the newer revision; Delete this 
   local stale = bram.store.take({ awards = { before }, gone = {} }, "Ness Coyle", true, nil, scene.server())
   eq(stale.gone, 1)
   eq(count(bram), 0)
+end)
+
+test("an award made before 0.0.48 keeps the name it first went out under: the account's other character changes and deletes it", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local account = {} -- (Ness Coyle and Orrin Vale, her officer alt, share the saved variables)
+  local ness = scene.add("Ness Coyle", { db = account })
+  scene.world.advance(100)
+  local award = scene.award(ness, 1, "Blade of the Fixture", "Tobin Ashvale")
+  account.masters[award.id] = nil -- (made before 0.0.48: no name kept)
+  scene.world.advance(120)
+  eq(held(jorren, award.id).master, "Ness Coyle")
+  scene.leave(ness)
+  scene.world.advance(30)
+  local alt = scene.add("Orrin Vale", { db = account })
+  scene.world.advance(100)
+  -- on the alt: Decided by (a new revision), then Delete this session
+  is_true(alt.exchange.decide(award.id, "roll"))
+  alt.sync.changed()
+  scene.world.advance(200)
+  eq(held(jorren, award.id).decision, "roll")
+  eq(held(jorren, award.id).rev, award.rev)
+  eq(alt.exchange.deleteAwards({ award.id }), 1)
+  eq(alt.exchange.tombstones()[1].master, "Ness Coyle")
+  alt.sync.changed()
+  scene.world.advance(300)
+  eq(held(jorren, award.id), nil)
+  eq(jorren.sync.stats().refused, 0)
+  eq(jorren.exchange.exportModel(true).count, 0)
 end)
 
 test("a boss fight pauses the sending, and so does the loot master's own loot session; both go on afterwards", function()

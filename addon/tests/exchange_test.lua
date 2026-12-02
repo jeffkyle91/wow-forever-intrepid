@@ -1021,7 +1021,14 @@ test("an award made before 0.0.48 has no master: the export gives it the name of
   db.masters[old.id] = nil -- (as an older build kept it)
   local read = Envelope.read(exchange.exportModel(true).text, "awards")
   eq(read.model.awards[1].master, "Bram Tollet")
-  eq(db.awards.log[1].master, nil) -- (the log itself is not changed)
+  eq(db.awards.log[1].master, nil) -- (the award itself is not changed)
+  -- the name is kept from then on: the account's other character exports it, changes it and deletes it under the same name
+  local alt = engine({ db = db, me = function() return "Ness Coyle" end, seed = 3 })
+  eq(Envelope.read(alt.exportModel(true).text, "awards").model.awards[1].master, "Bram Tollet")
+  local made = alt.reassign(old.id, "Tavian Marrow")
+  eq(alt.masterOf(made), "Bram Tollet")
+  eq(alt.deleteAwards({ old.id, made.id }), 2)
+  deep_eq({ alt.tombstones()[1].master, alt.tombstones()[2].master }, { "Bram Tollet", "Bram Tollet" })
 end)
 
 test("Delete this session leaves a tombstone for each award of the awards log it deletes, never for a practice award", function()

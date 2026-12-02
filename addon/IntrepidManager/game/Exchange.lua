@@ -73,9 +73,10 @@
 -- character who is loot master (GetUnitName), which the export and the receipts sync write as `master` (spec section 6.1, draft 9);
 -- Change winner keeps the award's. The names are kept beside the logs, in db.masters (id -> name), never on the awards: a build
 -- before 0.0.48 exports every field of an award but its own and stops at one it does not know, so a `master` on the award would
--- break its export after going back to it. An award made before has none: the export and the receipts sync give it the name of the
--- character logged in now (the saved variables are the account's, so an award an alt made before 0.0.48 goes out under the name
--- logged in).
+-- break its export after going back to it. An award made before has none: the first time it goes out (the export, the receipts sync or
+-- Delete this session's tombstone) it is given the name of the character logged in then, and keeps it, so its copies, its later
+-- revisions and its tombstone all carry one name whichever character of the account sends them (the saved variables are the
+-- account's, so an award an alt made before 0.0.48 goes out under the name logged in that first time).
 --
 -- The export holds the receipts too (context.collected: the awards other loot masters' addons passed on, core/Collected), in time
 -- order with this account's own, by the same rules (spec section 6.1): the loot owner exports them all from his addon.
@@ -472,11 +473,12 @@ function Exchange.new(context)
   end
 
   -- The loot master of award `record` of either log: the name kept for it, else (an award made before 0.0.48) the name of the
-  -- character logged in. Nil when the game gives no name.
+  -- character logged in, kept from now on (see the top of the file). Nil when the game gives no name.
   local function masterOf(record)
-    local name = type(record) == "table" and masters()[record.id] or nil
-    if type(name) == "string" then return name end
-    return me()
+    if type(record) ~= "table" or type(record.id) ~= "string" then return me() end
+    local kept = masters()
+    if type(kept[record.id]) ~= "string" then kept[record.id] = me() end
+    return kept[record.id]
   end
 
   -- One more than the number of every award of session `sessionId` in either log, or deleted from them (a number is never used
@@ -783,7 +785,7 @@ function Exchange.new(context)
       local player = which == "awards" and rosterEntry(winner) or nil
       if player then made.toId = player.id end
     end
-    masters()[made.id] = masters()[record.id]
+    masters()[made.id] = masterOf(record)
     removeRecord(record)
     local entries = which == "practice" and practiceLog() or log()
     entries[#entries + 1] = made
@@ -880,7 +882,8 @@ function Exchange.new(context)
       if type(tomb) ~= "table" or type(tomb.at) ~= "number" or tomb.at < cutoff then
         kept[id] = nil
       else
-        list[#list + 1] = { id = id, session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master or me() }
+        if tomb.master == nil then tomb.master = me() end -- (kept from now on, as an award's)
+        list[#list + 1] = { id = id, session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master }
       end
     end
     table.sort(list, function(a, b) return a.id < b.id end)

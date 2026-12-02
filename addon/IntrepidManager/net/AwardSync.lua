@@ -26,10 +26,11 @@
 -- Who keeps what: an addon of Officer Alt or higher (the guild roster; the same check as the priority sync) keeps the receipts and
 -- asks for what it lacks or holds older, one guildmate at a time; its own awards stay in its awards log. Below that rank the addon
 -- never asks and keeps nothing, and offers only its own awards: those whose loot master is the character logged in (an award made
--- before 0.0.48 has none and goes out under that name). Trust: a string is read whole (Collected.read) before anything in it is
--- taken; an award is taken from an Officer Alt or higher (a relay, any loot master's) or from a lower rank only when its `master` is
--- that sender (the sender's name comes from the game server); everything else is refused and counted. Nothing is taken from, or
--- sent to, a name off the guild roster, and only officers are answered.
+-- before 0.0.48 is given the name logged in the first time it goes out, and keeps it: game/Exchange). Trust: a string is read whole
+-- (Collected.read) before anything in it is taken; an award is taken from an Officer Alt or higher (a relay, any loot master's) or
+-- from a lower rank only when its `master` is that sender (the sender's name comes from the game server); everything else is refused
+-- and counted. An award id stays with the loot master it first came with (core/Collected): a copy or a deletion of it under another
+-- is refused and counted apart. Nothing is taken from, or sent to, a name off the guild roster, and only officers are answered.
 -- When: a boss fight pauses everything this client sends, and so does its own loot session while it runs (a session's messages go
 -- first; it all goes on when the session ends). A guildmate who goes quiet is given up after AwardSync.STALL seconds and asked again
 -- later, the wait doubling from AwardSync.ASK_AGAIN up to AwardSync.MAX_WAIT.
@@ -109,7 +110,9 @@ function AwardSync.new(context)
   local pull -- { name, key, digest, stage = "inventory" or "sessions", wanted, next, round, incoming, last, result }: the guildmate asked
   local asked = {} -- key -> { next, misses }: a guildmate given up, and when it may be asked again
   local heard = {} -- key -> { name, digest, count, kind, t, officer }: what each guildmate said last
-  local stats = { hellos = 0, inventories = 0, asks = 0, served = 0, strings = 0, refused = 0, badStrings = 0, sendErrors = 0 }
+  local stats = {
+    hellos = 0, inventories = 0, asks = 0, served = 0, strings = 0, refused = 0, conflicts = 0, badStrings = 0, sendErrors = 0,
+  }
   local held, heldAt, heldVersion, heldRank -- the holdings, kept AwardSync.REFRESH seconds
   local version = 0 -- raised when the awards log changed
 
@@ -412,6 +415,7 @@ function AwardSync.new(context)
       end
       for _, name in ipairs({ "taken", "newer", "deleted", "refused" }) do current.result[name] = current.result[name] + result[name] end
       stats.refused = stats.refused + result.refused
+      stats.conflicts = stats.conflicts + (result.conflict or 0)
       if result.taken + result.newer + result.deleted > 0 then
         held = nil -- (worked out again)
         if context.changed then pcall(context.changed) end
@@ -677,6 +681,10 @@ function AwardSync.new(context)
       end
       if stats.refused > 0 then
         lines[#lines + 1] = "Receipts: " .. awardsText(stats.refused) .. " refused since login (not that addon's to pass on)."
+      end
+      if stats.conflicts > 0 then
+        lines[#lines + 1] = "Receipts: " .. awardsText(stats.conflicts)
+          .. " refused since login (another loot master's award has the same id)."
       end
     else
       local mine = holdings()

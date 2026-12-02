@@ -7,7 +7,9 @@
 -- What is kept: db.collected = { schema = 1, awards = { [id] = award }, gone = { [id] = tombstone }, last = { at, from, count },
 -- peers = { [name key] = { digest, at } } }. An award is in the shape of the spec (docs/spec/exchange-v0.md, section 6.1) with
 -- `master`, and the addon's own `place`, `roll`, `sid` and `n` (section 6.4); a tombstone is { session, at, gone, master }: an award
--- its loot master deleted (Delete this session). For each award id the higher `rev` wins, and a tombstone wins over every copy. Only
+-- its loot master deleted (Delete this session). For each award id the higher `rev` wins, and a tombstone wins over every copy of its
+-- loot master's award (never over another loot master's). An award id belongs to the loot master it first came with: a copy or a
+-- tombstone of that id under another loot master is refused and counted (a conflict: an id is never two loot masters'). Only
 -- the awards of the last Collected.WINDOW are kept and passed on, by the newest `at` of their loot session (a session is kept or let
 -- go whole), and at most Collected.MAX: past that the oldest sessions go first. The names of players are in it, like the awards log:
 -- the saved file is not for sharing.
@@ -69,6 +71,13 @@ local function sessionOf(record)
   return Ids.isId(record.session) and record.session or Collected.NO_SESSION
 end
 
+-- Whether `tomb` deletes `award` (of the same id): only an award of its loot master. An award of the awards log keeps its loot master
+-- beside it (game/Exchange), so any of this addon's tombstones deletes it.
+local function deletes(tomb, award)
+  if award.master == nil or tomb.master == nil then return true end
+  return Collected.nameKey(tomb.master) == Collected.nameKey(award.master)
+end
+
 ---------------------------------------------------------------------------------------------------------------
 -- What an addon offers, and its inventory
 ---------------------------------------------------------------------------------------------------------------
@@ -111,12 +120,12 @@ function Collected.holdings(awards, tombs, now, master)
       sessions[key] = nil
     else
       keys[#keys + 1] = key
-      -- (a tombstone wins over the award: an award of the log is never deleted and kept at once, but a copy may be)
+      -- (a tombstone wins over its loot master's award: an award of the log is never deleted and kept at once, but a copy may be)
       local dead, parts = {}, {}
-      for _, tomb in ipairs(session.tombs) do dead[tomb.id] = true end
+      for _, tomb in ipairs(session.tombs) do dead[tomb.id] = tomb end
       local live = {}
       for _, award in ipairs(session.awards) do
-        if not dead[award.id] then live[#live + 1] = award end
+        if not (dead[award.id] and deletes(dead[award.id], award)) then live[#live + 1] = award end
       end
       session.awards = live
       for _, award in ipairs(live) do parts[#parts + 1] = award.id .. ":" .. string.format("%.0f", award.rev) end
@@ -357,11 +366,11 @@ function Collected.new(db)
   -- A string Collected.read accepted, from the addon of `from`. `rank` true: an addon of Officer Alt or higher, which passes on any
   -- loot master's awards; false: only awards whose `master` is `from`. own(id): the award is in this addon's awards log (never taken
   -- from another addon). Returns { taken (new), newer, deleted (receipts a tombstone took away), refused (not theirs to pass on),
-  -- same (held already, or older), own, old (outside the window), gone (deleted before) }. A tombstone of an award not held is kept
-  -- all the same, so the award is never taken later.
+  -- conflict (an id held under another loot master: the first is kept), same (held already, or older), own, old (outside the window),
+  -- gone (deleted before) }. A tombstone of an award not held is kept all the same, so its loot master's award is never taken later.
   function self.take(read, from, rank, own, now)
     local kept = store(true)
-    local result = { taken = 0, newer = 0, deleted = 0, refused = 0, same = 0, own = 0, old = 0, gone = 0 }
+    local result = { taken = 0, newer = 0, deleted = 0, refused = 0, conflict = 0, same = 0, own = 0, old = 0, gone = 0 }
     local fromKey = Collected.nameKey(from)
     local function theirs(master)
       if rank == true then return Collected.nameKey(master) ~= nil end
@@ -384,15 +393,18 @@ function Collected.new(db)
     local changed = false
     for _, tomb in ipairs(read.gone or {}) do
       local held = kept.awards[tomb.id]
-      if not theirs(tomb.master) or (held and Collected.nameKey(held.master) ~= Collected.nameKey(tomb.master)) then
+      if not theirs(tomb.master) then
         result.refused = result.refused + 1
       elseif own(tomb.id) then
         result.own = result.own + 1
+      elseif held and not deletes(tomb, held) then
+        result.conflict = result.conflict + 1
       elseif (newest[sessionOf(tomb)] or tomb.at) < cutoff then
         result.old = result.old + 1
       else
         local before = kept.gone[tomb.id]
-        if not before or (isWhole(before.gone) and tomb.gone > before.gone) then
+        -- (the newer delete; or the delete of the award held, over another loot master's tombstone of its id)
+        if not before or (isWhole(before.gone) and tomb.gone > before.gone) or (held and not deletes(before, held)) then
           kept.gone[tomb.id] = { session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master }
           changed = true
         end
@@ -404,19 +416,19 @@ function Collected.new(db)
       end
     end
     for _, award in ipairs(read.awards or {}) do
-      local held = kept.awards[award.id]
+      local held, tomb = kept.awards[award.id], kept.gone[award.id]
       if not theirs(award.master) then
         result.refused = result.refused + 1
       elseif own(award.id) then
         result.own = result.own + 1
-      elseif kept.gone[award.id] then
+      elseif held and Collected.nameKey(held.master) ~= Collected.nameKey(award.master) then
+        result.conflict = result.conflict + 1 -- (no copy, older or newer, changes whose award it is)
+      elseif tomb and deletes(tomb, award) then
         result.gone = result.gone + 1
       elseif (newest[sessionOf(award)] or award.at) < cutoff then
         result.old = result.old + 1
       elseif held and held.rev >= award.rev then
         result.same = result.same + 1
-      elseif held and Collected.nameKey(held.master) ~= Collected.nameKey(award.master) then
-        result.refused = result.refused + 1 -- (a newer copy never changes whose award it is)
       else
         kept.awards[award.id] = award
         if held then result.newer = result.newer + 1 else result.taken = result.taken + 1 end

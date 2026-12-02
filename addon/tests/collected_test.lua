@@ -126,14 +126,16 @@ test("who may pass on what: an officer any loot master's awards, a lower rank on
   result = store.take(read, "Bram Tollet", true, function(id) return id == "s-a-3" end, NOW)
   deep_eq({ result.taken, result.same, result.own, result.refused }, { 1, 1, 1, 0 })
   eq(#store.list(), 2)
-  -- the higher rev wins; an older copy changes nothing; a newer copy never changes whose award it is
+  -- the higher rev wins; an older copy changes nothing; no copy, newer or older, changes whose award it is (a conflict)
   local newer = award("s-a", 1, NOW - 60, "Mirelle Dunmore", { rev = NOW, status = "removed" })
   local older = award("s-a", 2, NOW - 60, "Bram Tollet", { rev = NOW - 100 })
   local stolen = award("s-a", 2, NOW - 60, "Ness Coyle", { rev = NOW + 9 })
+  local stolenOlder = award("s-a", 2, NOW - 60, "Ness Coyle", { rev = NOW - 200 })
   result = store.take({ awards = { newer, older }, gone = {} }, "Jorren Ashvale", true, never, NOW)
   deep_eq({ result.newer, result.same }, { 1, 1 })
   eq(db.collected.awards["s-a-1"].status, "removed")
-  eq(store.take({ awards = { stolen }, gone = {} }, "Jorren Ashvale", true, never, NOW).refused, 1)
+  result = store.take({ awards = { stolen, stolenOlder }, gone = {} }, "Jorren Ashvale", true, never, NOW)
+  deep_eq({ result.conflict, result.same, result.refused }, { 2, 0, 0 })
   eq(db.collected.awards["s-a-2"].master, "Bram Tollet")
   deep_eq(store.stats(), { awards = 2, masters = 2, last = db.collected.last })
 end)
@@ -149,7 +151,7 @@ test("a tombstone takes the copy away and keeps every later copy out; only the l
   eq(#store.list(), 2)
   -- a tombstone that names another loot master than the award's is refused, even from an officer
   local wrong = { id = two.id, session = "s-a", at = two.at, gone = NOW + 1, master = "Bram Tollet" }
-  eq(store.take({ awards = {}, gone = { wrong } }, "Bram Tollet", true, never, NOW).refused, 1)
+  eq(store.take({ awards = {}, gone = { wrong } }, "Bram Tollet", true, never, NOW).conflict, 1)
   local result = store.take({ awards = {}, gone = { tomb } }, "Mirelle Dunmore", false, never, NOW)
   eq(result.deleted, 1)
   eq(#store.list(), 1)
@@ -164,6 +166,34 @@ test("a tombstone takes the copy away and keeps every later copy out; only the l
   -- tombstones go a day after their awards leave the window
   store.prune(NOW + 31 * DAY)
   eq(#store.tombs(), 0)
+end)
+
+test("an award id stays with its loot master: another's tombstone of that id deletes nothing, and another's copy is a conflict", function()
+  local db = {}
+  local store = Collected.new(db)
+  local real = award("s-tpt000-abcd", 1, NOW - 100, "Bram Tollet")
+  -- Mirelle's addon (below Officer Alt) sends a tombstone, under her own name, of Bram's award id before the award came
+  local squat = { id = real.id, session = real.session, at = real.at, gone = NOW + 1000000, master = "Mirelle Dunmore" }
+  local result = store.take({ awards = {}, gone = { squat } }, "Mirelle Dunmore", false, never, NOW)
+  eq(result.refused, 0)
+  -- Bram's award then comes from an officer's addon: taken, and passed on
+  result = store.take({ awards = { real }, gone = {} }, "Jorren Ashvale", true, never, NOW)
+  deep_eq({ result.taken, result.gone }, { 1, 0 })
+  local held = Collected.holdings(store.list(), store.tombs(), NOW)
+  deep_eq({ held.awards, #held.sessions[real.session].awards }, { 1, 1 })
+  -- Bram's own delete takes it away, and stays over hers whatever time hers says
+  local tomb = { id = real.id, session = real.session, at = real.at, gone = NOW, master = "Bram Tollet" }
+  result = store.take({ awards = {}, gone = { tomb } }, "Bram Tollet", true, never, NOW)
+  eq(result.deleted, 1)
+  eq(store.tombs()[1].master, "Bram Tollet")
+  eq(store.take({ awards = { real }, gone = {} }, "Ness Coyle", true, never, NOW).gone, 1)
+  eq(#store.list(), 0)
+  -- an award under her own name with his id came first: his own is refused and counted, never taken as the same one
+  local other = Collected.new({})
+  local forged = award("s-tpt000-abcd", 1, NOW - 100, "Mirelle Dunmore", { rev = NOW + 10, to = "Mirelle Dunmore" })
+  eq(other.take({ awards = { forged }, gone = {} }, "Mirelle Dunmore", false, never, NOW).taken, 1)
+  result = other.take({ awards = { real }, gone = {} }, "Jorren Ashvale", true, never, NOW)
+  deep_eq({ result.taken, result.same, result.conflict }, { 0, 0, 1 })
 end)
 
 test("the 30 days and the limit: old sessions are not taken, and past the limit the oldest sessions go whole", function()

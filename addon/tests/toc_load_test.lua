@@ -1821,6 +1821,61 @@ test("on the whole addon, a loot master below Officer Alt reaches an officer: hi
   deep_eq(officer.audit(), {})
 end)
 
+test("on the whole addon, more receipts than one string holds: Next shows the next string until all were in one, Everything starts over", function()
+  local NOW = 1796867000
+  local awards = {}
+  for night = 1, 16 do
+    local at0 = NOW - (17 - night) * 20 * 3600
+    local session = "s-" .. string.format("%06d", night) .. "-ab" .. string.format("%02d", night)
+    for i = 1, 40 do
+      awards[session .. "-" .. i] = {
+        id = session .. "-" .. i, rev = at0 + i * 60, session = session, at = at0 + i * 60, date = "2026-12-09", phase = 1,
+        itemId = 18000 + i, item = "Test Item Number " .. i, to = "Tobin Ashvale", decision = "council",
+        encounter = "Molten Test Core - Boss " .. (i % 10), npcId = 12000 + i, zoneId = 409, label = "Wed, Dec 9",
+        master = "Mirelle Dunmore", delivery = { state = "received", at = at0 + i * 60 + 30, how = "trade" },
+      }
+    end
+  end
+  local game = loadWithMain({ prepare = function(g)
+    g.env.GetServerTime = function() return NOW end
+    g.env.IntrepidManagerDB = { collected = { schema = 1, awards = awards, gone = {}, peers = {} } }
+  end })
+  game.say("export")
+  local window = game.named.IntrepidManagerExport
+  local box = findBelow(game, window, function(mine) return mine.kind == "EditBox" end)
+  local seen, strings = {}, 0
+  local function take()
+    strings = strings + 1
+    for _, award in ipairs(game.ns.Envelope.read(game.state(box).text, "awards").model.awards) do
+      eq(seen[award.id], nil)
+      seen[award.id] = true
+    end
+  end
+  take()
+  is_true(table.concat(shownTexts(game, window), "|"):find("didn't fit: import this one, then press Next.", 1, true) ~= nil)
+  while buttonWith(game, "Next") do
+    game.fire(buttonWith(game, "Next"), "OnClick", "LeftButton")
+    take()
+    is_true(table.concat(shownTexts(game, window), "|"):find("AWARDS STRING " .. strings, 1, true) ~= nil)
+  end
+  eq(strings, 3)
+  local n = 0
+  for _ in pairs(seen) do n = n + 1 end
+  eq(n, 640)
+  -- the box Everything starts over at the first string
+  local everything = findBelow(game, window, function(mine) return mine.kind == "CheckButton" end)
+  everything:SetChecked(true)
+  game.fire(everything, "OnClick", "LeftButton")
+  is_true(buttonWith(game, "Next") ~= nil)
+  local heading = false
+  for _, text in ipairs(shownTexts(game, window)) do
+    heading = heading or text == "AWARDS STRING"
+    eq(string.match(text, "^AWARDS STRING %d"), nil)
+  end
+  is_true(heading)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
 test("after a /reload over 0.0.46 (0.0.48's new files not loaded) one line says to restart; the rest works, and /im sync says why", function()
   local game = loadWithMain({ skip = { ["core/Collected.lua"] = true, ["net/AwardSync.lua"] = true } })
   local restart = "restart the game to finish installing this build: a /reload does not load its new files (the receipts sync waits until then)."

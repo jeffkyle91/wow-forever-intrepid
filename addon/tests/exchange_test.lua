@@ -1060,6 +1060,50 @@ test("Delete this session leaves a tombstone for each award of the awards log it
   eq(next(db.awards.gone), nil)
 end)
 
+test("more receipts than one string holds: each Next string holds the next ones, until every one was in a string", function()
+  -- (four teams, 16 nights of 40 awards: 640 receipts of 14 days, far more than one string's 100,000 characters)
+  local others = {}
+  local exchange, _, clock = engine({ me = function() return "Jorren Ashvale" end, collected = function() return others end })
+  local masters = { "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Orrin Vale" }
+  for night = 1, 16 do
+    local at0 = clock.t - (17 - night) * 20 * 3600
+    local session = "s-" .. ns.Ids.base36(at0) .. "-ab" .. string.format("%02d", night)
+    for i = 1, 40 do
+      others[#others + 1] = {
+        id = session .. "-" .. i, rev = at0 + i * 60, session = session, at = at0 + i * 60, date = "2026-12-09", phase = 1,
+        itemId = 18000 + i, item = "Test Item Number " .. i, to = "Tobin Ashvale", decision = "council",
+        encounter = "Molten Test Core - Boss " .. (i % 10), npcId = 12000 + i, zoneId = 409, label = "Wed, Dec 9",
+        master = masters[(night - 1) % 4 + 1], delivery = { state = "received", at = at0 + i * 60 + 30, how = "trade" },
+      }
+    end
+  end
+  for _, everything in ipairs({ true, false }) do
+    local seen, shown, strings, vm = {}, nil, 0
+    repeat
+      vm = exchange.exportModel(everything, nil, shown)
+      strings = strings + 1
+      is_true(#vm.text <= Awards.LIMIT)
+      local read = Envelope.read(vm.text, "awards")
+      eq(#read.model.awards, vm.count)
+      for _, award in ipairs(read.model.awards) do
+        eq(seen[award.id], nil) -- (never in two strings)
+        seen[award.id] = true
+      end
+      shown = shown or {}
+      for id, rev in pairs(vm.shown) do shown[id] = rev end
+    until vm.left == 0
+    eq(strings, 3)
+    local n = 0
+    for _ in pairs(seen) do n = n + 1 end
+    eq(n, 640)
+    -- an award changed since its string is in the next one again
+    others[1].rev, others[1].status = others[1].rev + 7 * 86400, "removed"
+    vm = exchange.exportModel(everything, nil, shown)
+    eq(vm.count, 1)
+    others[1].rev, others[1].status = others[1].rev - 7 * 86400, nil
+  end
+end)
+
 test("the export holds the receipts with this account's awards, in time order, by the same rules, and counts them", function()
   local others = {}
   local exchange, _, clock = engine({ me = function() return "Bram Tollet" end, collected = function() return others end })

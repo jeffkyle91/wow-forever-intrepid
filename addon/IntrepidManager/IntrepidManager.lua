@@ -101,6 +101,9 @@ local council
 local exchange
 local exportEverything = false
 local exportPick -- nil: the usual export; else the night or raid picked in the loot history, { kind, key, label }
+-- The export window's Next: the awards the earlier strings of this export held (id -> rev), which string it shows, and the awards of
+-- the one it shows; nil for the first string.
+local exportShown, exportPart, exportCurrent
 local receipts -- (below: the receipts, for the guild rank Officer Alt and higher)
 local function getExchange()
   if not exchange then
@@ -209,11 +212,28 @@ local function historyModel(search)
 end
 
 -- The view-model of the export window: the usual export (what is new, or everything), or every award of the night or raid picked
--- in the loot history (found again by its key, so an award made since is in it).
+-- in the loot history (found again by its key, so an award made since is in it); after Next, the awards the earlier strings did not
+-- hold.
 local function exportModel()
-  if not exportPick then return getExchange().exportModel(exportEverything) end
-  local ids = ns.History.idsOf(historyModel().history, exportPick.kind, exportPick.key)
-  return getExchange().exportModel(false, { ids = ids, label = exportPick.label })
+  local vm
+  if not exportPick then
+    vm = getExchange().exportModel(exportEverything, nil, exportShown)
+  else
+    local ids = ns.History.idsOf(historyModel().history, exportPick.kind, exportPick.key)
+    vm = getExchange().exportModel(false, { ids = ids, label = exportPick.label }, exportShown)
+  end
+  exportCurrent, vm.part = vm.shown, exportPart
+  return vm
+end
+
+-- The first string of an export again (the window opens, or its box changes what it holds).
+local function firstString() exportShown, exportPart, exportCurrent = nil, nil, nil end
+
+-- Next: the awards of the string shown join the earlier ones, and the window shows the next string.
+local function nextString()
+  exportShown = exportShown or {}
+  for id, rev in pairs(exportCurrent or {}) do exportShown[id] = rev end
+  exportPart = (exportPart or 1) + 1
 end
 
 -- The optional addon DungeonJournal (game/DungeonJournal.lua): read only, and only when the player has it. It tells the loot master's
@@ -553,6 +573,7 @@ local function getCouncilWindows()
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function()
       exportPick = nil
+      firstString()
       windows.export.open(exportModel())
     end,
     history = function() windows.history.open(historyModel()) end,
@@ -579,6 +600,11 @@ local function getCouncilWindows()
   windows.export = ns.UI.ExportWindow.new(kit, {
     everything = function(on)
       exportEverything, exportPick = on, nil
+      firstString()
+      windows.export.update(exportModel())
+    end,
+    next = function()
+      nextString()
       windows.export.update(exportModel())
     end,
     done = function()
@@ -589,6 +615,7 @@ local function getCouncilWindows()
   windows.history = ns.UI.HistoryWindow.new(kit, {
     export = function(pick)
       exportPick = pick
+      firstString()
       windows.export.open(exportModel())
     end,
     names = historyNames,
@@ -895,6 +922,7 @@ end
 -- /im export (and Export awards in the Raid Desk tab): the export window with what is new, or everything when its box is ticked.
 function openExport()
   exportPick = nil
+  firstString()
   local vm = exportModel()
   local others = (vm.others or 0) > 0 and (" (" .. vm.others .. " from other loot masters)") or ""
   out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export" .. others .. "."))

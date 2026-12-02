@@ -4,7 +4,7 @@
 -- The loot master copies the string (the box takes the keyboard and selects everything when it is clicked, or Select all
 -- does it; the box cannot be edited) and pastes it into the Raid Desk. The window says how many awards the string holds and
 -- how many of them are new or changed since the night was copied, that sending the same awards again is harmless, and that
--- the game writes its file at the next /reload.
+-- the game writes its file at the next /reload. When they do not all fit in one string, Next (shown only then) gives the next string.
 --
 -- The view-model (read only; the engine builds it):
 --   vm = {
@@ -14,12 +14,14 @@
 --     hasNight    = true,                 -- a night is loaded (without one, an export holds the awards of the last 14 days)
 --     everything  = false,                -- "Everything, not only what is new" is ticked
 --     sessionOpen = false,                -- a loot session is open: awards given from now on are not in the string
---     left        = 0,                    -- awards that did not fit in this string (100,000 characters): the next export has them
+--     left        = 0,                    -- awards that did not fit in this string (100,000 characters): Next shows the next string
+--     part        = 1,                    -- optional: which string of this export it is (Next counts them), 1 when not given
 --     session     = "Molten Core - ...",   -- optional: the string holds this night or raid of the loot history, all its awards
 --   }
 --
 -- The callbacks (each in pcall):
 --   everything(on)   the box "Everything, not only what is new" was ticked or cleared: build the view-model again
+--   next()           Next was pressed (it shows only when awards did not fit): the next string, of the awards not in the earlier ones
 --   done()           Done was pressed (the window has closed itself); the engine may suggest a /reload
 --
 -- ExportWindow.summary(vm) is the sentence about the awards, for the tests and the pictures.
@@ -38,7 +40,7 @@ local SESSION_OPEN = "A loot session is open: awards given from now on are not i
 function ExportWindow.warning(vm)
   local left = vm.left or 0
   if left > 0 then
-    return string.format("%.0f more didn't fit: import this one, copy a new night, then export again.", left)
+    return string.format("%.0f more didn't fit: import this one, then press Next.", left)
   end
   return vm.sessionOpen and SESSION_OPEN or ""
 end
@@ -111,6 +113,8 @@ function ExportWindow.new(kit, callbacks)
   doneButton:SetPoint("TOPRIGHT", -pad, -buttonsTop)
   local selectButton = kit.button(body, "Select all", { width = 90 })
   selectButton:SetPoint("TOPRIGHT", doneButton, "TOPLEFT", -gap, 0)
+  local nextButton = kit.button(body, "Next", { width = 70 })
+  nextButton:SetPoint("TOPRIGHT", selectButton, "TOPLEFT", -gap, 0)
 
   local shown = "" -- the string in the box: the box is read only, whatever is typed is put back
 
@@ -133,6 +137,7 @@ function ExportWindow.new(kit, callbacks)
     call("done")
   end))
   everything:SetScript("OnClick", kit.safe(function(box) call("everything", box:GetChecked() == true) end))
+  nextButton:SetScript("OnClick", kit.safe(function() call("next") end))
 
   function self.update(vm)
     vm = vm or {}
@@ -146,6 +151,9 @@ function ExportWindow.new(kit, callbacks)
     count:SetText(shown ~= "" and kit.characters(#shown) or "")
     everything:SetChecked(vm.everything == true)
     everything:SetShown(not vm.session) -- a night or raid of the history is all of its awards
+    local part = type(vm.part) == "number" and vm.part > 1 and vm.part or nil
+    heading:SetText(part and string.format("AWARDS STRING %.0f", part) or "AWARDS STRING")
+    nextButton:SetShown((vm.left or 0) > 0)
     warning:SetText(ExportWindow.warning(vm))
     if any then selectButton:Enable() else selectButton:Disable() end
   end
@@ -163,7 +171,7 @@ function ExportWindow.new(kit, callbacks)
   self.window = window
   self.parts = {
     summary = summary, heading = heading, count = count, region = area.region, scroll = scroll, edit = edit,
-    warning = warning, everything = everything, selectButton = selectButton, doneButton = doneButton,
+    warning = warning, everything = everything, selectButton = selectButton, doneButton = doneButton, nextButton = nextButton,
   }
 
   self.update({})

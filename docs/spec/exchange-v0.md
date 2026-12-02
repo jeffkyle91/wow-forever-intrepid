@@ -1,6 +1,6 @@
 # Exchange strings, v0 (ADDON-001)
 
-Status: **draft 8, 2026-11-30** (ADDON-004, proposed). Draft 8 adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
+Status: **draft 9, 2026-12-01** (ADDON-004, proposed). Draft 9 adds an award's optional `master`, the full name of the loot master who made it, so an award that reaches the loot owner through other addons (the receipts sync, [section 6.4](#64-between-addons-the-receipts-sync)) says who recorded it ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read a string with it exactly as one without it ([section 9](#9-versioning)). Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
 Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side (the importer and "Copy for addon") is not built.
 
@@ -107,6 +107,7 @@ The same codes and messages are used on both sides:
 | Lines per priority | 60 | The app's limit |
 | `class`, `role` | 40 | Shown, never checked against a list |
 | `itemId`, `npcId`, `zoneId` | integers from 1 to 100,000,000 | The app's `validGameId` |
+| An award's `master` (draft 9) | 1 to 60, not blank | A full name, as the game showed it |
 | A line's `awardedAt` (draft 8) | a date that is a day on the calendar (not 2026-02-30; February 29 only in a leap year) | The app's rules check an award's `awardedAt` for its form only; "Copy for addon" sends only a real day. |
 
 **Names and matching.** Characters have a first name and a surname ("Jorren Ashvale"); the second word is not a realm. A game character matches a roster entry when their **full names** are equal after:
@@ -316,6 +317,7 @@ An **award**, in canonical order:
 | `encounter` | text | no | The boss name, from the corpse's NPC id. |
 | `npcId`, `zoneId` | integer | no | From the corpse. |
 | `label` | text, 60 | no | The name the loot master gave the award's session or raid in the addon: picked at the session's start ("Custom", which starts as the date) or given later ("Rename" in the loot history). The app shows it where the dungeon goes (section 6.3). Draft 5. |
+| `master` | text, 1 to 60 | no | The full name, as the game showed it, of the loot master who made the award (the one whose session it was: Change winner keeps it). The app shows it as Recorded by. A build before 0.0.48 leaves it out, and so does that build's export of an award made before. Draft 9. |
 | `note` | text | no | The loot master's note. |
 | `delivery` | object | yes | `state`: `assigned` or `received`. When received, `at` (time) and `how` (`master-loot`, `trade` or `manual`) are required; when assigned, they are ignored. |
 | `status` | `removed` | no | The loot master removed the award in the game. |
@@ -370,6 +372,8 @@ The importer is designed in [`docs/design/award-import.md`](../design/award-impo
 | **Unmatched** | No `toId`, not a pseudo award, and `to` matches no roster character (section 2) | Waits for a leader to pick the character. The pick is remembered for that `id`. |
 | **New** | Anything else | Creates a manual award, as below. |
 
+`master` (draft 9) is shown in the preview as Recorded by.
+
 A changed `delivery` is never a conflict yet: the app doesn't store delivery (section 8). Nor is a changed `label`: the importer names the place once, when it creates the award, so a rename in the addon after an import doesn't reach that award (award-import, Open questions).
 
 **How a new award is written:**
@@ -384,6 +388,16 @@ A changed `delivery` is never a conflict yet: the app doesn't store delivery (se
 | `decision` | `decision` |
 | `awardNote` | `note` |
 | import fields (award-import sections 4 and 9) | `sourceKind` `addon`, `sourceId` (= `id`), `sourceRev` (= `rev`), `sourcePriority` (= `priority`), `itemId` |
+
+### 6.4 Between addons: the receipts sync
+
+The receipts sync of ADDON-004 (`addon/IntrepidManager/net/AwardSync.lua`, build 0.0.48; the loot owner's decisions 1a to 3a of 2026-12-01) passes awards strings from addon to addon in the guild, so every loot master's awards reach the officers' addons (guild rank Officer Alt and higher), and the loot owner exports them all from his addon. These strings go by whisper in parts and are never pasted into the Raid Desk. They are awards strings as above, with what only addons use:
+
+- **One loot session each.** A string holds the awards of one `session` that the sending addon holds, each with `master`.
+- **The addon's own fields** on each award: `place` (text, 120: the dungeon or raid the loot master was in), `roll` (1 to 100), `sid` (text, 16) and `n` (whole number from 1), the session and item number in the addon. The loot history shows the award with them, and `sid` and `n` find the award a raider or officer also heard live.
+- **`gone`**, at the top level: the awards of that session its loot master deleted (Delete this session), each `{ id, session, at, gone, master }`, `at` the award's time and `gone` the time of the delete. An addon that holds a copy of such an award drops it, and takes no copy of it afterwards.
+
+A string is read whole (section 1.1 and the content checks of 6.1) before anything in it is taken; a row error refuses the whole string. The export of section 6.1 leaves out `place`, `roll`, `sid`, `n` and `gone`, as it always has. A reader that ignores unknown fields (section 9) reads such a string as a plain awards string.
 
 ## 7. Awarded marks
 
@@ -432,7 +446,7 @@ This format carries more than the first importer stores. `session`, `npcId` and 
 ## 9. Versioning
 
 - **Envelope version** (`IM1`): changes only if the envelope's syntax changes. Not expected.
-- **Schema** (`schema`, per kind): a reader accepts schemas up to the newest it knows, and refuses a newer one with E_SCHEMA. Draft 6's `scope` and `rev` are new optional fields of night schema 1: an older addon ignores them and replaces its night as before. So is draft 7's `zones`: builds 0.0.28, 0.0.40 and 0.0.43 read a string with it (in any position, empty, or of a shape they never saw) exactly as one without it, and a build before 0.0.44 that writes a copy again for the priority sync (without council notes) leaves it out. So is draft 8's `awardedAt` on a line: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 read a string with it (after `awarded` or first in the line, on every awarded line of the good fixtures and the synthetic night, and in shapes no producer writes: an impossible day, a number, an object, a list, on an open line or a note) exactly as one without it, with the same priorities, lines, roster, bosses, marks, import, summary and Priorities tab; a build before 0.0.46 that writes a copy again for the priority sync (without council notes) leaves it out.
+- **Schema** (`schema`, per kind): a reader accepts schemas up to the newest it knows, and refuses a newer one with E_SCHEMA. Draft 6's `scope` and `rev` are new optional fields of night schema 1: an older addon ignores them and replaces its night as before. So is draft 7's `zones`: builds 0.0.28, 0.0.40 and 0.0.43 read a string with it (in any position, empty, or of a shape they never saw) exactly as one without it, and a build before 0.0.44 that writes a copy again for the priority sync (without council notes) leaves it out. So is draft 8's `awardedAt` on a line: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 read a string with it (after `awarded` or first in the line, on every awarded line of the good fixtures and the synthetic night, and in shapes no producer writes: an impossible day, a number, an object, a list, on an open line or a note) exactly as one without it, with the same priorities, lines, roster, bosses, marks, import, summary and Priorities tab; a build before 0.0.46 that writes a copy again for the priority sync (without council notes) leaves it out. So is draft 9's `master` on an award: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read an awards string only in `/im selftest` (the sample built into each build) and never take one from another addon (they have not registered the receipts sync's prefix), and their reader reads a string with `master` (after `label`, first in the award, and in shapes no producer writes: a number, an object, a list, 200 characters, blank, empty) exactly as one without it, with the same awards, row errors, export selection and marks.
   - **No new schema** for a new optional field. Readers ignore what they do not know.
   - **A new schema** when a field changes meaning, a new field becomes required, or a field gets a new allowed value.
 - **Mixed versions.** The app reads every awards schema it ever accepted, so an old addon's export always imports. The addon reads the newest night schema and, while practical, the one before.
@@ -461,11 +475,11 @@ Measured with `python3 addon/tools/exchange_fixtures.py measure` on synthetic da
 | 400 | 125,048 |
 | 100, with 500 known awards instead of 20 | 59,020 |
 
-| Awards in the export | Characters |
+| Awards in the export, each with `master` (draft 9: 27 characters more per award) | Characters |
 | --- | --- |
-| 10 | 4,098 |
-| 40 | 16,099 |
-| 100 | 40,101 |
+| 10 | 4,368 |
+| 40 | 17,179 |
+| 100 | 42,801 |
 
 - **Paste limit.** 100,000 characters pasted intact into the game on both clients, and survived `/reload` (probe 0.5.3, 2026-10-19). Nothing larger was tested.
 - **Speed in the game** (`/im selftest`, Mac and Windows, 2026-10-19, build 70450, fastest of 3 runs, with `bit.bxor`). Reading a 100-item night string (33,890 characters, checksum and decoding) took 8.6 ms on the Mac and 9.7 ms on Windows; 400 items (108,531 characters) took 28 and 31 ms. Writing an export of 100 awards (40,105 characters) took 7.6 and 8.2 ms. The checksum alone is about five times faster with `bit.bxor` than with the plain xor. A typical night fits in one or two frames, so nothing needs to be spread over several frames.

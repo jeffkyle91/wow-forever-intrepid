@@ -29,7 +29,7 @@ local isText, isGameId, isObject, isInteger = Check.isText, Check.isGameId, Chec
 local DELIVERY = Json.object({ "state", "at", "how" })
 local AWARD = Json.object({
   "id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
-  "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status",
+  "priority", "encounter", "npcId", "zoneId", "label", "master", "note", "delivery", "status",
 }, { delivery = DELIVERY })
 
 Awards.SHAPE = Json.object({ "schema", "id", "at", "by", "awards" }, { awards = Json.listOf(AWARD) })
@@ -81,6 +81,7 @@ local function awardProblem(a)
   if a.npcId ~= nil and not isGameId(a.npcId) then return "npcId is not a valid id" end
   if a.zoneId ~= nil and not isGameId(a.zoneId) then return "zoneId is not a valid id" end
   if not isText(a.label, 60, false) then return "label is too long" end
+  if a.master ~= nil and not isText(a.master, 60, true) then return "master is blank or too long" end
   if not isText(a.note, 500, false) then return "note is too long" end
   local why = deliveryProblem(a.delivery)
   if why then return why end

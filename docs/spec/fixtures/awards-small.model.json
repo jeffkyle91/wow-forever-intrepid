@@ -21,6 +21,7 @@
       "encounter": "Grimtooth the Test Boss",
       "npcId": 990001,
       "zoneId": 991,
+      "master": "Bram Tollet",
       "delivery": { "state": "received", "at": 1796866530, "how": "master-loot" }
     },
     {
@@ -38,6 +39,7 @@
       "encounter": "Grimtooth the Test Boss",
       "npcId": 990001,
       "zoneId": 991,
+      "master": "Bram Tollet",
       "delivery": { "state": "received", "at": 1796866600, "how": "master-loot" }
     },
     {
@@ -57,6 +59,7 @@
       "encounter": "Matron Vexa'ri",
       "npcId": 990002,
       "zoneId": 991,
+      "master": "Ness Coyle",
       "note": "Holding it: she logged off; trade tomorrow \"after reset\" \\ see |list| 🎉",
       "delivery": { "state": "assigned" }
     },
@@ -75,6 +78,7 @@
       "encounter": "Matron Vexa'ri",
       "npcId": 990002,
       "zoneId": 991,
+      "master": "Ness Coyle",
       "note": "Won the roll\twith 97\u007f",
       "delivery": { "state": "received", "at": 1796869420, "how": "trade" }
     },

@@ -37,7 +37,7 @@ PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note
 LINE = ["k", "name", "text", "awarded", "awardedAt", "done"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
 AWARD = ["id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
-         "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status"]
+         "priority", "encounter", "npcId", "zoneId", "label", "master", "note", "delivery", "status"]
 DELIVERY = ["state", "at", "how"]
 # The drops string (section 14), in the order IntrepidManager/core/Drops.lua writes it.
 DROPS = ["schema", "id", "at", "by", "journal", "zones"]
@@ -439,6 +439,8 @@ def check_awards(m):
               and optional(a.get("priority"), is_id) and is_text(a.get("encounter"), 120, required=False)
               and optional(a.get("npcId"), is_game_id) and optional(a.get("zoneId"), is_game_id)
               and is_text(a.get("label"), 60, required=False)
+              # The loot master who made the award (draft 9): when present, 1 to 60 characters, never blank.
+              and optional(a.get("master"), lambda v: is_text(v, 60))
               and is_text(a.get("note"), 500, required=False) and delivery_ok and a.get("status") in (None, "removed"))
         if not ok:
             errors.append(aid)
@@ -1216,6 +1218,11 @@ def awards_content_cases():
         ("award-encounter-blank", [put(["awards", 1, "encounter"], "")], []),
         ("award-npcid-zero", [put(["awards", 1, "npcId"], 0)], [A1]),
         ("award-zoneid-zero", [put(["awards", 1, "zoneId"], 0)], [A1]),
+        ("award-master-60", [put(["awards", 1, "master"], long(60))], []),
+        ("award-master-61", [put(["awards", 1, "master"], long(61))], [A1]),
+        ("award-master-blank", [put(["awards", 1, "master"], "  ")], [A1]),
+        ("award-master-not-text", [put(["awards", 1, "master"], 7)], [A1]),
+        ("award-master-missing", [drop(["awards", 1, "master"])], []),
         ("award-note-501", [put(["awards", 1, "note"], long(501))], [A1]),
         ("award-note-500", [put(["awards", 1, "note"], long(500))], []),
         ("award-delivery-missing", [drop(["awards", 1, "delivery"])], [A1]),
@@ -1440,7 +1447,7 @@ def synthetic_awards(count, seed=2):
                        "itemId": 200000 + n, "item": f"Generated Item of the Night {n}",
                        "toId": "".join(rng.choice("abcdefghij0123456789") for _ in range(20)),
                        "to": "Jorren Ashvale", "priority": "".join(rng.choice("klmnop456789") for _ in range(20)),
-                       "encounter": "Boss Number 3", "npcId": 10003, "zoneId": 2000,
+                       "encounter": "Boss Number 3", "npcId": 10003, "zoneId": 2000, "master": "Mirelle Dunmore",
                        "delivery": {"state": "received", "at": 1796866260 + n * 60, "how": "master-loot"}})
     return {"schema": 1, "id": "a-tpt9k0-q4tz", "at": 1796876000, "by": "IntrepidManager/0.1.0", "awards": awards}
 

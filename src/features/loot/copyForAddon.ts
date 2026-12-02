@@ -31,18 +31,24 @@
 // 14. Received dates (draft 8, ADDON-004): a line marked awarded carries `awardedAt`, the date of the award it stands on (listingProgress's
 //     receipt for that line: the raid's date, as the award keeps it), only when that is a day on the calendar written YYYY-MM-DD. Otherwise the
 //     line is still awarded, with no date: the addon then shows RECEIVED without one.
+// 15. Awards outside the list (draft 9, ADDON-004, the loot owner's decision 4a of 2026-12-01): a priority carries `outside`, the awards listingProgress
+//     says no line stands on (its `outside`, oldest first, as the Raid Desk's "Also received outside the list" shows them), each with the name the
+//     Raid Desk shows (receivedBy: the roster's full name for a character by id, else the name the award was recorded with), the roster id when the
+//     copy's roster has the character, the decision when the award has one the spec knows, and the date when it is a day on the calendar. At most
+//     OUTSIDE_MAX of them, the newest: `outsideMore` counts the earlier ones left out. Both are left out when there are none.
 
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
 import { isCalendarDate, phaseNoOf } from '../../shared/game/phases.ts'
 import { RAID_ZONE_NAME_MAX } from '../../shared/game/zoneList.ts'
-import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightPlayer, type NightPriority, type NightRaid, type NightZone } from './nightString.ts'
+import { receivedBy } from './alsoReceived.ts'
+import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightOutside, type NightPlayer, type NightPriority, type NightRaid, type NightZone } from './nightString.ts'
 
 // Structural types, so Node runs the tests directly. PlayerRecord, PriorityRecord, AwardRecord, RaidRecord (guildApi.ts) and LootTableCapture
 // (shared/game/lootTables.ts) satisfy them.
 type Player = { id: string; name: string; surname?: string; className: string; role?: string; mainId?: string }
 type Priority = { id: string; item: string; encounter: string; rankedPlayers: string[]; rankedIds?: string[]; councilNote: string; itemId?: number; zoneId?: number; npcId?: number; phaseNo?: number; carriedFrom?: string; rev?: number; hidden?: true }
-type Award = { id?: string; priorityId?: string; item: string; recipient: string; recipientId?: string; awardedAt?: string; createdAt?: unknown; phaseNo?: number; status?: unknown; sourceKind?: string; sourceId?: string; sourceRev?: number }
+type Award = { id?: string; priorityId?: string; item: string; recipient: string; recipientId?: string; awardedAt?: string; createdAt?: unknown; phaseNo?: number; status?: unknown; decision?: unknown; sourceKind?: string; sourceId?: string; sourceRev?: number }
 type Raid = { id: string; date: string; name: string; size: 10 | 20 | 40 }
 type Table = { zoneId: number; name?: string; sources: readonly { npcId: number; name: string }[] }
 
@@ -75,6 +81,11 @@ export type NightResult = { model: NightModel; warnings: string[] }
 export const NIGHT_LIMITS = { rosterName: 60, fullName: 121, item: 120, encounter: 120, note: 500, lineText: 500, lines: 60, classRole: 40, raidName: 120, by: 60 } as const
 /** The longest string "Copy for addon" makes (section 11). */
 export const NIGHT_STRING_MAX = 100_000
+/**
+ * The most awards outside a list one priority carries (choice 15): the newest. Five say who else has the item lately, which is what the line is for, and keep
+ * the string small: about 100 characters each, so a night of 100 priorities with five on every one is about 90,000 characters, still under NIGHT_STRING_MAX.
+ */
+export const OUTSIDE_MAX = 5
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
@@ -92,6 +103,8 @@ const receivedOn = (award: Award | undefined): { awardedAt?: string } => {
   const at: unknown = award?.awardedAt
   return typeof at === 'string' && isCalendarDate(at) ? { awardedAt: at } : {}
 }
+/** How an award was decided, as the spec writes it (choice 15); none when the award says nothing the spec knows (one recorded from a list says nothing). */
+const decisionOf = (decision: unknown): NightOutside['decision'] => (decision === 'council' || decision === 'roll' || decision === 'other' ? decision : undefined)
 
 /** A new id for a night string: `n-` and twelve random letters and digits. */
 export function newNightId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
@@ -173,6 +186,14 @@ export function buildNight(input: NightInput): NightResult {
       return [{ name: line.name, awarded, ...dated }]
     })
     if (lines.length > NIGHT_LIMITS.lines) warnings.push(`${label} has more than ${NIGHT_LIMITS.lines} lines; the addon will skip it.`)
+    // Awards outside the list (choice 15): the newest OUTSIDE_MAX, oldest first.
+    const outside = progress.outside.slice(-OUTSIDE_MAX).map((award): NightOutside => {
+      const to = receivedBy(award, who)
+      required(to, NIGHT_LIMITS.fullName, `${label}'s award outside the list to "${to}"`)
+      const toId = award.recipientId !== undefined && isExchangeId(award.recipientId) && kOf.has(award.recipientId) ? award.recipientId : undefined
+      return { toId, to, decision: decisionOf(award.decision), ...receivedOn(award) }
+    })
+    const outsideMore = progress.outside.length - outside.length
     return {
       id: priority.id,
       rev: revision(priority.rev),
@@ -183,6 +204,8 @@ export function buildNight(input: NightInput): NightResult {
       zoneId: gameId(priority.zoneId),
       note: present(priority.councilNote),
       lines,
+      outside: outside.length > 0 ? outside : undefined,
+      outsideMore: outsideMore > 0 ? outsideMore : undefined,
     }
   })
 

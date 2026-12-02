@@ -73,10 +73,10 @@
 -- character who is loot master (GetUnitName), which the export and the receipts sync write as `master` (spec section 6.1, draft 9);
 -- Change winner keeps the award's. The names are kept beside the logs, in db.masters (id -> name), never on the awards: a build
 -- before 0.0.48 exports every field of an award but its own and stops at one it does not know, so a `master` on the award would
--- break its export after going back to it. An award made before has none: the first time it goes out (the export, the receipts sync or
--- Delete this session's tombstone) it is given the name of the character logged in then, and keeps it, so its copies, its later
--- revisions and its tombstone all carry one name whichever character of the account sends them (the saved variables are the
--- account's, so an award an alt made before 0.0.48 goes out under the name logged in that first time).
+-- break its export after going back to it. An award made before has none: the first time one is needed (the export or the Raid Desk
+-- tab's count of it, a receipts string, Delete this session's tombstone) it is given the name of the character logged in then, and
+-- keeps it, so its copies, its later revisions and its tombstone all carry one name whichever character of the account sends them
+-- (the saved variables are the account's, so an award an alt made before 0.0.48 goes out under the name logged in that first time).
 --
 -- The export holds the receipts too (context.collected: the awards other loot masters' addons passed on, core/Collected), in time
 -- order with this account's own, by the same rules (spec section 6.1): the loot owner exports them all from his addon.

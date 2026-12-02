@@ -393,11 +393,11 @@ A changed `delivery` is never a conflict yet: the app doesn't store delivery (se
 
 The receipts sync of ADDON-004 (`addon/IntrepidManager/net/AwardSync.lua`, build 0.0.48; the loot owner's decisions 1a to 3a of 2026-12-01) passes awards strings from addon to addon in the guild, so every loot master's awards reach the officers' addons (guild rank Officer Alt and higher), and the loot owner exports them all from his addon. These strings go by whisper in parts and are never pasted into the Raid Desk. They are awards strings as above, with what only addons use:
 
-- **One loot session each.** A string holds the awards of one `session` that the sending addon holds, each with `master`.
+- **One loot session each.** A string holds the awards of one `session` that the sending addon holds, each with `master`: only sessions whose newest award is of the last 30 days, never practice awards, never awards only heard in another loot master's session.
 - **The addon's own fields** on each award: `place` (text, 120: the dungeon or raid the loot master was in), `roll` (1 to 100), `sid` (text, 16) and `n` (whole number from 1), the session and item number in the addon. The loot history shows the award with them, and `sid` and `n` find the award a raider or officer also heard live.
 - **`gone`**, at the top level: the awards of that session its loot master deleted (Delete this session), each `{ id, session, at, gone, master }`, `at` the award's time and `gone` the time of the delete. An addon that holds a copy of such an award drops it, and takes no copy of it afterwards.
 
-A string is read whole (section 1.1 and the content checks of 6.1) before anything in it is taken; a row error refuses the whole string. The export of section 6.1 leaves out `place`, `roll`, `sid`, `n` and `gone`, as it always has. A reader that ignores unknown fields (section 9) reads such a string as a plain awards string.
+A string is read whole (section 1.1 and the content checks of 6.1) before anything in it is taken; a row error, an award without `master` or a broken entry of `gone` refuses the whole string. An addon of the guild rank Officer Alt or higher takes any loot master's awards from another such addon, and from a lower rank's addon only the awards (and deletions) whose `master` is the sender. The export of section 6.1 leaves out `place`, `roll`, `sid`, `n` and `gone`, as it always has. A reader that ignores unknown fields (section 9) reads such a string as a plain awards string.
 
 ## 7. Awarded marks
 

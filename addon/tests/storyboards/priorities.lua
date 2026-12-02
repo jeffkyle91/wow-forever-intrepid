@@ -15,8 +15,9 @@ return function(story)
     .. "closed); each item with its icon, the player's own in green; hovering an item shows the game's tooltip of it. Right: the "
     .. "item picked, its council note and its lines, each with its tag as the Raid Desk labels it: RECEIVED, DONE, and in gold "
     .. "TOP PICK or NEXT UP. The addon adds the date the copy gives after RECEIVED (the year only when it is not this one); the "
-    .. "Raid Desk's list shows RECEIVED without a date. The zone, the closed headings and both boxes are kept in the saved "
-    .. "variables.")
+    .. "Raid Desk's list shows RECEIVED without a date. Under the lines, as on the Raid Desk, the awards of the item that no line "
+    .. "stands on: \"Also received outside the list: Bram Marrow (Roll, Nov 25)\", the earlier ones the copy left out counted "
+    .. "first. The zone, the closed headings and both boxes are kept in the saved variables.")
 
   local NOW = 1796866200 -- 2026-12-10 01:30 UTC
 
@@ -78,11 +79,13 @@ return function(story)
   press(game, row(game, parts, "Blade of the Fixture").frame)
   story.snap("All zones: a heading for each zone and its bosses, with the count of items shown (Glass Spire, which the copy does "
     .. "not name, named by its boss's title, and its boss without the zone again); each item with its icon, the player's own in "
-    .. "green; the Blade picked, its note and its lines on the right: Jorren RECEIVED Nov 28, Mirelle (the player) NEXT UP in gold")
+    .. "green; the Blade picked, its note and its lines on the right: Jorren RECEIVED Nov 28, Mirelle (the player) NEXT UP in gold; "
+    .. "under them, two awards outside the list, one to a player not on the roster")
 
   press(game, row(game, parts, "Shawl of Finished Business").frame)
   story.snap("The Shawl picked: every line received, each RECEIVED with its date, this year's without the year and last year's "
-    .. "with it, beside a long name")
+    .. "with it, beside a long name; under them, five awards outside the list after 3 earlier ones, wrapped: last year's date with "
+    .. "its year, one recorded from a list without a decision")
   press(game, row(game, parts, "Ring of Placeholders").frame)
   story.snap("The Ring picked: its first line, still open, is TOP PICK in gold; the finished note is DONE")
   press(game, row(game, parts, "Girdle of the Other Wing").frame)
@@ -130,7 +133,8 @@ return function(story)
   story.snap("The same tab roomy, the Cloak picked: Garrick Vole RECEIVED without a date (the copy gives his award none), "
     .. "Orrin Vale NEXT UP")
   press(roomyGame, row(roomyGame, roomyParts, "Shawl of Finished Business").frame)
-  story.snap("Roomy, the Shawl picked: RECEIVED Dec 2 and RECEIVED Nov 28, 2025 beside a long name")
+  story.snap("Roomy, the Shawl picked: RECEIVED Dec 2 and RECEIVED Nov 28, 2025 beside a long name, and the awards outside the "
+    .. "list under them")
   pickZone(roomyGame, roomyParts, 4)
   press(roomyGame, row(roomyGame, roomyParts, "MORDREK THE LATE  3").frame)
   story.snap("Roomy, one zone (Sunken Fixture Halls) with Mordrek the Late closed")

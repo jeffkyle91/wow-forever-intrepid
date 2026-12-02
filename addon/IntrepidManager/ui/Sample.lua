@@ -336,8 +336,9 @@ function Sample.prioritiesNight()
     roster[k] = { k = k, id = "p" .. k, name = name, surname = surname, class = player.class }
   end
   local function at(zone, boss) return zone .. DOT .. boss end
-  local function priority(id, item, itemId, zoneId, encounter, lines, note)
-    return { id = id, item = item, itemId = itemId, zoneId = zoneId, encounter = encounter, lines = lines, note = note }
+  local function priority(id, item, itemId, zoneId, encounter, lines, note, outside, outsideMore)
+    return { id = id, item = item, itemId = itemId, zoneId = zoneId, encounter = encounter, lines = lines, note = note,
+      outside = outside, outsideMore = outsideMore }
   end
   local barrow, halls = "Hollow Test Barrow", "Sunken Fixture Halls"
   return {
@@ -353,14 +354,21 @@ function Sample.prioritiesNight()
       priority("pr-blade", "Blade of the Fixture", 900101, 991, at(barrow, "Grimtooth the Test Boss"),
         { { k = 1, awarded = true, awardedAt = "2026-11-28" }, { k = 2 }, { k = 3 }, { text = "any warlock who didn't get the cloak" },
           { k = 1 } },
-        "Tanks first; then DPS. Re-check the order after the second kill."),
+        "Tanks first; then DPS. Re-check the order after the second kill.",
+        { { toId = "p8", to = "Bram Marrow", decision = "roll", awardedAt = "2026-11-25" },
+          { to = "Hesper Quillon", decision = "council", awardedAt = "2026-12-02" } }),
       priority("pr-cloak", "Cloak of the Mock", 900102, 991, at(barrow, "Grimtooth the Test Boss"),
         { { name = "Garrick Vole", awarded = true }, { k = 5 }, { k = 7 }, { k = 9 } }),
       priority("pr-gauntlets", "Gauntlets of Waiting", 900103, 991, at(barrow, "Grimtooth the Test Boss"),
         { { k = 4 }, { k = 6 }, { k = 8 }, { k = 10 }, { k = 12 }, { k = 14 } }),
       priority("pr-shawl", "Shawl of Finished Business", 900104, 991, at(barrow, "Matron Vexa'ri"),
         { { k = 6, awarded = true, awardedAt = "2026-12-02" },
-          { name = "Aldebrand Featherstonehaugh-Quillingsworth", awarded = true, awardedAt = "2025-11-28" } }),
+          { name = "Aldebrand Featherstonehaugh-Quillingsworth", awarded = true, awardedAt = "2025-11-28" } }, nil,
+        { { toId = "p10", to = "Dessa Fenwick", decision = "roll", awardedAt = "2025-12-03" },
+          { toId = "p12", to = "Fenna Holloway", awardedAt = "2026-11-21" },
+          { to = "Aldebrand Featherstonehaugh-Quillingsworth", decision = "other", awardedAt = "2026-11-28" },
+          { toId = "p14", to = "Hild Jessop", decision = "roll", awardedAt = "2026-12-02" },
+          { toId = "p16", to = "Jessa Larkin", decision = "council", awardedAt = "2026-12-09" } }, 3),
       priority("pr-wand", "Wand of Nobody Yet", 900105, 991, at(barrow, "Matron Vexa'ri"), {}),
       priority("pr-boots", "Boots of the Hollow", 900106, 992, at(halls, "Mordrek the Late"), { { k = 11 }, { k = 13 } }),
       priority("pr-helm", "Helm of Specimens", 900107, 992, at(halls, "Mordrek the Late"),

@@ -778,6 +778,49 @@ test("Priorities: each line's tag at its right end, as the Raid Desk labels it; 
   deep_eq(scene.errors, {})
 end)
 
+test("Priorities: under the lines, the awards outside the list as the Raid Desk shows them, muted and wrapped; none without", function()
+  local scene, parts = prioritiesOpen({ sample = true })
+  local muted = rgb(scene.kit.colors.muted)
+  local layout = dofile("tests/support/layout.lua")
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
+  is_true(visible(scene, parts.outside))
+  eq(text(scene, parts.outside), "Also received outside the list: Bram Marrow (Roll, Nov 25), Hesper Quillon (Council, Dec 2)")
+  deep_eq(rgb(color(scene, parts.outside)), muted)
+  -- under the last line, inside the list's room, and the list as tall as the lines and the line together (it scrolls with them)
+  local here = layout.new(scene.game)
+  local line, last, content = here.rect(parts.outside), here.rect(parts.lineRows[5].frame), here.rect(parts.lines.content)
+  is_true(line.top <= last.bottom - 1)
+  is_true(line.left >= content.left and line.right <= content.right + 0.5)
+  eq(scene.game.state(parts.outside).wordWrap, nil)
+  is_true(parts.lines.height >= 5 * scene.kit.m.row + line.height)
+  -- the Shawl: the earlier ones first, last year's date with its year, an award from a list without a decision; wrapped
+  press(scene, rowWith(scene, "Shawl of Finished Business").frame)
+  eq(text(scene, parts.outside), "Also received outside the list: 3 earlier, Dessa Fenwick (Roll, Dec 3, 2025), Fenna Holloway "
+    .. "(Nov 21), Aldebrand Featherstonehaugh-Quillingsworth (Other, Nov 28), Hild Jessop (Roll, Dec 2), Jessa Larkin (Council, Dec 9)")
+  local wrapped = layout.new(scene.game).text(parts.outside)
+  is_true(#wrapped.lines >= 2)
+  is_true(parts.lines.height >= 2 * scene.kit.m.row + wrapped.height)
+  -- an item with none: no line, and the list as tall as its lines
+  press(scene, rowWith(scene, "Cloak of the Mock").frame)
+  eq(visible(scene, parts.outside), false)
+  eq(text(scene, parts.outside), "")
+  eq(parts.lines.height, 4 * scene.kit.m.row)
+  deep_eq(scene.errors, {})
+end)
+
+test("Priorities: a name outside the list too long for a line is cut to a line's room, the rest of the text whole", function()
+  local night = setup().ns.UI.Sample.prioritiesNight()
+  local long = "Bartholomew Featherstonehaugh-Quillingsworth of the Northern Marches and the Southern Reaches, Keeper of Long Names"
+  night.priorities[1].outside = { { to = long, decision = "roll", awardedAt = "2026-11-28" } }
+  local scene, parts = prioritiesOpen({ sample = { night = night } })
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
+  local shown = text(scene, parts.outside)
+  is_true(string.find(shown, "^Also received outside the list: Bartholomew Featherstonehaugh") ~= nil)
+  is_true(string.find(shown, "%.%.%. %(Roll, Nov 28%)$") ~= nil)
+  is_true(#shown < #"Also received outside the list: " + #long + #" (Roll, Nov 28)")
+  deep_eq(scene.errors, {})
+end)
+
 test("Priorities: a received date of another year than this one shows its year", function()
   local scene, parts = prioritiesOpen({ sample = { year = 2027 } })
   press(scene, rowWith(scene, "Blade of the Fixture").frame)
@@ -1196,13 +1239,14 @@ test("Priorities: with no item picked, the right side shows the first item on sc
   deep_eq(closed.errors, {})
 end)
 
-test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a boss, an item, the dropdown, a line and the tooltip", function()
+test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a boss, an item, the dropdown, a line, the line under the list and the tooltip", function()
   local night = {
     at = 1796866200 - 3600, zones = { { zoneId = 991, name = "Barrow |cffff0000Red" } }, roster = {},
     bosses = { { npcId = 990001, name = "Boss |notes|", zoneId = 991 } },
     priorities = {
       { id = "pr-pipe", item = "Blade |Hitem|h", encounter = "Boss |notes|", note = "see |notes|", lines = {
-        { text = "see |notes| in Discord" }, { name = "Garrick |cffff0000Vole", awarded = true } } },
+        { text = "see |notes| in Discord" }, { name = "Garrick |cffff0000Vole", awarded = true } },
+        outside = { { to = "Pell |Hplayer|h", decision = "roll", awardedAt = "2026-11-28" } } },
     },
   }
   local scene, parts = prioritiesOpen({ sample = { night = night } })
@@ -1211,6 +1255,7 @@ test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a bos
   eq(text(scene, parts.note), "see ||notes||")
   deep_eq(texts(scene, parts.lineRows, "name"), { "see ||notes|| in Discord", "Garrick ||cffff0000Vole" })
   deep_eq(texts(scene, parts.lineRows, "tag"), { "NEXT UP", "RECEIVED" })
+  eq(text(scene, parts.outside), "Also received outside the list: Pell ||Hplayer||h (Roll, Nov 28)")
   press(scene, parts.zone.button)
   deep_eq(texts(scene, parts.zone.lines, "text"), { "All zones", "Barrow ||cffff0000Red" })
   press(scene, parts.zone.lines[2].frame)

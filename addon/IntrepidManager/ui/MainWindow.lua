@@ -348,7 +348,8 @@ function MainWindow.new(kit, callbacks, options)
   -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground, each
   -- with its tag at the right end as the Raid Desk labels it (PriorityView.tag: RECEIVED, DONE in the muted color; TOP PICK or
   -- NEXT UP in gold, with the next line's number). The addon adds the date the copy gives after RECEIVED; the Raid Desk's list
-  -- shows none.
+  -- shows none. Under the lines, in the muted color, the awards outside the list as the Raid Desk shows them
+  -- (PriorityView.outsideText: "Also received outside the list: Jorren Ashvale (Roll, Nov 28)"), wrapped, and scrolled with them.
   -- The zone, the closed headings and both checkboxes are kept in settings.priorities (PriorityView.prefs); while Only mine is on
   -- every heading starts open, and what is closed then lasts until it is turned off (PriorityView's collapse scope).
   local function buildPriorities(page, pageWidth, pageHeight)
@@ -436,10 +437,13 @@ function MainWindow.new(kit, callbacks, options)
     local lines = kit.scrollList(page, rightWidth, pageHeight - linesTop - pad)
     lines.frame:SetPoint("TOPLEFT", rightX, -linesTop)
     kit.fill(lines.frame, colors.panelAlt)
+    local outsideWidth = lineWidth - gap * 2
+    local outside = kit.label(lines.content, "", { color = colors.muted, width = outsideWidth, wrap = true })
+    outside:SetJustifyV("TOP")
     local itemRows, lineRows = {}, {}
     parts.priorities = { headline = headline, zone = zoneDrop, collapse = collapseButton, expand = expandButton, hide = hideBox,
       mine = mineBox, items = items, itemsEmpty = itemsEmpty, titleIcon = titleIcon, title = title, titleHit = titleHit, note = note,
-      lines = lines, itemRows = itemRows, lineRows = lineRows }
+      lines = lines, outside = outside, itemRows = itemRows, lineRows = lineRows }
 
     -- An item's picture: the game's icon by its id, else the question mark. When the game has no picture for the id yet, it is
     -- asked for the item, and the list is painted again when GET_ITEM_INFO_RECEIVED says the item came.
@@ -704,7 +708,21 @@ function MainWindow.new(kit, callbacks, options)
         entry.ground:SetColorTexture(ground[1], ground[2], ground[3], 1)
       end
       for i = lineCount + 1, #lineRows do lineRows[i].frame:Hide() end
-      lines.setContentHeight(lineCount * m.row)
+      -- under the lines: the awards outside the list, each name cut to a line's room and its "|" doubled
+      local below = item and View.outsideText(item, function(text) return kit.fitAround("", text, "", nameWidth) end) or nil
+      local height = lineCount * m.row
+      outside:ClearAllPoints()
+      outside:SetPoint("TOPLEFT", gap, -(height + gap))
+      outside:SetText(below or "")
+      outside:SetShown(below ~= nil)
+      if below then
+        local ok, textHeight = pcall(function() return outside:GetStringHeight() end)
+        if not (ok and type(textHeight) == "number" and textHeight > 0) then
+          textHeight = m.row * math.ceil(#below * (roomy and 7.5 or 6.5) / outsideWidth)
+        end
+        height = height + gap + math.ceil(textHeight) + gap
+      end
+      lines.setContentHeight(height)
       followTip(nil, item)
     end
 

@@ -17,13 +17,16 @@
 --   { ok = false, code = "E_PAYLOAD", message = "..." }   a top-level field is wrong: keep the current night
 --   { ok = true, model = <the payload>, schema = n,
 --     rowErrors = { "raid", "roster:3", "pr-cloak", "pr-blade/line:1", ... },   the names of the spec (section 2), in the order found
---                                                            ("pr-blade/line:1": a wrong received date, left out of that line only)
+--                                                            ("pr-blade/line:1": a wrong received date, left out of that line only;
+--                                                            "pr-blade/outside:2": a wrong award outside the list, left out alone;
+--                                                            "pr-blade/outside" or "pr-blade/outsideMore": that field left out)
 --     problems = { { name = "pr-cloak", kind = "priority", reason = "line 3: unknown player" }, ... },
 --     raid = <the raid, or nil when there is none or it is wrong>,
 --     known = { { id = ..., rev = ... }, ... },
 --     roster = { <the valid entries, in order> }, byK = { [k] = <valid entry> },
 --     bosses = { <the valid bosses> }, zones = { <the valid zone names (draft 7): { zoneId, name }, in the copy's order> },
---     priorities = { <the priorities that are shown: the payload's own, or a copy without a wrong received date> },
+--     priorities = { <the priorities that are shown: the payload's own, or a copy without a wrong received date or a wrong
+--                    award outside the list> },
 --     skipped = { { name = ..., item = ..., reason = ... }, ... } }
 -- A bug in this code does not raise either: it comes back as E_PAYLOAD with `internal = true`.
 
@@ -36,7 +39,9 @@ local Json, Ids, Check, Envelope = ns.Json, ns.Ids, ns.Check, ns.Envelope
 local isText, isGameId, isTrue, isObject, isInteger = Check.isText, Check.isGameId, Check.isTrue, Check.isObject, Json.isInteger
 
 local MAX_LINES = 60
+local MAX_OUTSIDE = 60 -- awards outside a priority's list taken (draft 9: the Raid Desk writes at most 5)
 local ZONE_NAME = 80 -- code points of a zone's name (draft 7: the Raid Desk keeps at most 80)
+local DECISIONS = { council = true, roll = true, other = true }
 local OLD_AFTER = 18 * 3600 -- seconds (spec section 4)
 Night.OLD_AFTER = OLD_AFTER
 
@@ -114,22 +119,39 @@ local function dateProblem(line)
   return nil
 end
 
--- A priority with the received dates of these lines (position -> true) left out: a copy, so the payload is not changed.
-local function withoutDates(p, positions)
-  local copy, lines = {}, Json.list()
+-- Why an award outside a priority's list (draft 9: an entry of `outside`, an award of the item that no line stands on) is wrong,
+-- or nil. It only says who else received the item, so a wrong one is left out with a row error and the priority stays.
+local function outsideProblem(entry)
+  if not isObject(entry) then return "not an object" end
+  if not isText(entry.to, 121, true) then return "the name is missing, blank or too long" end
+  if entry.toId ~= nil and not Ids.isId(entry.toId) then return "toId is not a valid id" end
+  if entry.decision ~= nil and not DECISIONS[entry.decision] then return "the decision is not council, roll or other" end
+  if entry.awardedAt ~= nil and not Check.isCalendarDate(entry.awardedAt) then return "the date is not a day on the calendar" end
+  return nil
+end
+
+-- A priority with what the checks leave out of it: fix.dates (position -> true) the received dates of those lines, fix.outside the
+-- awards outside the list to keep (false: none), fix.more false for no count of earlier ones. A copy, so the payload is not changed.
+local function fixed(p, fix)
+  local copy = {}
   for key, value in pairs(p) do copy[key] = value end
-  for position, line in ipairs(p.lines) do
-    if positions[position] then
-      local kept = {}
-      for key, value in pairs(line) do
-        if key ~= "awardedAt" then kept[key] = value end
+  if fix.dates then
+    local lines = Json.list()
+    for position, line in ipairs(p.lines) do
+      if fix.dates[position] then
+        local kept = {}
+        for key, value in pairs(line) do
+          if key ~= "awardedAt" then kept[key] = value end
+        end
+        lines[position] = kept
+      else
+        lines[position] = line
       end
-      lines[position] = kept
-    else
-      lines[position] = line
     end
+    copy.lines = lines
   end
-  copy.lines = lines
+  if fix.outside ~= nil then copy.outside = fix.outside or nil end
+  if fix.more == false then copy.outsideMore = nil end
   return copy
 end
 
@@ -257,16 +279,46 @@ local function checkContent(m)
       skipped[#skipped + 1] = { name = name, item = (isObject(p) and type(p.item) == "string") and p.item or nil, reason = reason }
     else
       -- (a wrong received date: the row error "<id>/line:<n>", and the priority without that date)
-      local dropped
+      local fix
       for position, line in ipairs(p.lines) do
         local dateWhy = dateProblem(line)
         if dateWhy then
           bad(id .. "/line:" .. position, "date", "line " .. position .. ": " .. dateWhy)
-          dropped = dropped or {}
-          dropped[position] = true
+          fix = fix or {}
+          fix.dates = fix.dates or {}
+          fix.dates[position] = true
         end
       end
-      priorities[#priorities + 1] = dropped and withoutDates(p, dropped) or p
+      -- (the awards outside the list, draft 9: a wrong one is left out with the row error "<id>/outside:<n>"; a field that is not a
+      -- list of at most MAX_OUTSIDE, or a count of earlier ones that is not a whole number from 1, is left out whole)
+      if p.outside ~= nil then
+        if not Json.isList(p.outside) or #p.outside > MAX_OUTSIDE then
+          bad(id .. "/outside", "outsideList", "the awards outside the list are not a list of at most " .. MAX_OUTSIDE)
+          fix = fix or {}
+          fix.outside = false
+        else
+          local kept, dropped = Json.list(), false
+          for position, entry in ipairs(p.outside) do
+            local entryWhy = outsideProblem(entry)
+            if entryWhy then
+              bad(id .. "/outside:" .. position, "outside", "award " .. position .. " outside the list: " .. entryWhy)
+              dropped = true
+            else
+              kept[#kept + 1] = entry
+            end
+          end
+          if dropped then
+            fix = fix or {}
+            fix.outside = #kept > 0 and kept or false
+          end
+        end
+      end
+      if p.outsideMore ~= nil and not (isInteger(p.outsideMore) and p.outsideMore >= 1) then
+        bad(id .. "/outsideMore", "outsideList", "the count of earlier awards outside the list is not a whole number from 1")
+        fix = fix or {}
+        fix.more = false
+      end
+      priorities[#priorities + 1] = fix and fixed(p, fix) or p
     end
   end
 
@@ -329,7 +381,8 @@ end
 -- A priority's content as one string, with its character lines by roster id, so the same priority in two copies whose
 -- rosters are numbered differently compares equal. `rev` is left out: an award changes the marks and not the revision. A line's
 -- received date (draft 8) counts as its mark does (a receipt moved to another night's award changes the priority), unless
--- `undated` is true: then the dates are left out (Night.diff, for a priority one side dates no line of).
+-- `undated` is true: then the dates are left out (Night.diff, for a priority one side dates no line of). The awards outside the
+-- list (draft 9) always count, added or dropped too: the Priorities tab shows them under the list.
 function Night.signature(priority, byK, undated)
   local parts = {
     tostring(priority.item), tostring(priority.itemId), tostring(priority.encounter), tostring(priority.npcId),
@@ -348,6 +401,13 @@ function Night.signature(priority, byK, undated)
     local date = not undated and line.awardedAt ~= nil and ("@" .. tostring(line.awardedAt)) or ""
     parts[#parts + 1] = who .. (line.awarded and "+a" or "") .. date .. (line.done and "+d" or "")
   end
+  for _, entry in ipairs(type(priority.outside) == "table" and priority.outside or {}) do
+    if type(entry) == "table" then
+      parts[#parts + 1] = "o" .. tostring(entry.toId) .. "/" .. tostring(entry.to) .. "/" .. tostring(entry.decision) .. "@"
+        .. tostring(entry.awardedAt)
+    end
+  end
+  if priority.outsideMore ~= nil then parts[#parts + 1] = "m" .. tostring(priority.outsideMore) end
   return table.concat(parts, "\31")
 end
 
@@ -367,7 +427,8 @@ end
 -- priorities the copy holds but could not read (they are in result.skipped already, and are not kept). older: the copy was
 -- made before the night the addon has. The received dates (draft 8) are compared only when both the held priority and the
 -- copy's date a line: a date only added (the first dated copy over a night held from before draft 8) or only dropped (a copy a
--- build before 0.0.46 wrote again) is not a change.
+-- build before 0.0.46 wrote again) is not a change. Any change in the awards outside the list (draft 9) is, added or dropped too:
+-- the Priorities tab shows them, so a copy a build before 0.0.48 wrote again (without them) changes those priorities.
 function Night.diff(held, result)
   if type(held) ~= "table" or held.phase ~= result.model.phase then return nil end
   local scope = result.model.scope
@@ -406,7 +467,8 @@ function Night.diff(held, result)
 end
 
 -- A held priority with its character lines renumbered to the copy's roster (kOfId: roster id -> k), each keeping its mark and its
--- received date. A character who left the roster becomes a name-only line with their full name, as the Raid Desk writes one. nil when a line names a k the
+-- received date; its awards outside the list (draft 9) name no k, and stay as they are.
+-- A character who left the roster becomes a name-only line with their full name, as the Raid Desk writes one. nil when a line names a k the
 -- held roster does not have (the night was changed by hand): the priority is not kept rather than shown with a wrong line.
 local function renumber(p, heldByK, kOfId)
   local copy = {}
@@ -513,11 +575,13 @@ end
 --
 -- The priority sync passes on the copy as it was pasted. When a guildmate may not see the council notes (core/PriorityView.AUDIENCE
 -- "notes-officers"), it passes a copy written again without them: from the rows that passed the checks, in the canonical order
--- of the spec, so it reads exactly as the Raid Desk's would. Fields this build does not know are not written.
+-- of the spec, so it reads exactly as the Raid Desk's would. Fields this build does not know are not written. The awards outside a
+-- list (draft 9) are not council notes: they are written in both.
 
 local LINE_SHAPE = Json.object({ "k", "name", "text", "awarded", "awardedAt", "done" })
-local PRIORITY_SHAPE = Json.object({ "id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines" },
-  { lines = Json.listOf(LINE_SHAPE) })
+local OUTSIDE_SHAPE = Json.object({ "toId", "to", "decision", "awardedAt" })
+local PRIORITY_SHAPE = Json.object({ "id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines", "outside",
+  "outsideMore" }, { lines = Json.listOf(LINE_SHAPE), outside = Json.listOf(OUTSIDE_SHAPE) })
 Night.SHAPE = Json.object({ "schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "zones", "priorities" }, {
   scope = Json.object({ "zones" }, { zones = Json.listOf(nil) }),
   raid = Json.object({ "id", "date", "name", "size" }),
@@ -653,16 +717,24 @@ function Night.summary(result, now, today, held)
   end
 
   local ignored = {}
-  local byKind = { raid = 0, roster = 0, boss = 0, zones = 0, zone = 0, date = 0 }
+  local byKind = { raid = 0, roster = 0, boss = 0, zones = 0, zone = 0, date = 0, outside = 0 }
+  local outsideLists = {} -- (the priorities whose awards outside the list, or their count, were left out whole)
   for _, problem in ipairs(result.problems) do
     if byKind[problem.kind] then byKind[problem.kind] = byKind[problem.kind] + 1 end
+    if problem.kind == "outsideList" then outsideLists[string.match(problem.name, "^(.*)/") or problem.name] = true end
   end
+  local outsideListCount = 0
+  for _ in pairs(outsideLists) do outsideListCount = outsideListCount + 1 end
   if byKind.raid > 0 then ignored[#ignored + 1] = "the raid" end
   if byKind.roster > 0 then ignored[#ignored + 1] = count(byKind.roster, "roster entry", "roster entries") end
   if byKind.boss > 0 then ignored[#ignored + 1] = count(byKind.boss, "boss", "bosses") end
   if byKind.zones > 0 then ignored[#ignored + 1] = "the zone names" end
   if byKind.zone > 0 then ignored[#ignored + 1] = count(byKind.zone, "zone name", "zone names") end
   if byKind.date > 0 then ignored[#ignored + 1] = count(byKind.date, "received date", "received dates") end
+  if byKind.outside > 0 then ignored[#ignored + 1] = count(byKind.outside, "award outside a list", "awards outside a list") end
+  if outsideListCount > 0 then
+    ignored[#ignored + 1] = "the awards outside the list of " .. count(outsideListCount, "priority", "priorities")
+  end
   if #ignored > 0 then sentences[#sentences + 1] = "Ignored: " .. table.concat(ignored, ", ") .. "." end
 
   if today and result.raid and result.raid.date ~= today then

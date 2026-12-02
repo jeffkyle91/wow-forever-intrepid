@@ -405,6 +405,71 @@ test("Night.write carries each received date, with and without the council notes
   end
 end)
 
+-- Awards outside a list (draft 9) --------------------------------------------------------------------------------------------
+
+local TOBIN = { toId = "AbCdEfGhIjKlMnOpQr03", to = "Tobin Ashvale", decision = "roll", awardedAt = "2026-11-25" }
+local GARRICK = { to = "Garrick Vole", decision = "council", awardedAt = "2026-12-02" }
+
+-- night-small with the blade's awards outside its list set as given (none on the other priorities), and the copy's time.
+local function outsideOf(outside, more, at)
+  return smallWith(function(model)
+    for _, p in ipairs(model.priorities) do p.outside, p.outsideMore = nil, nil end
+    model.priorities[1].outside, model.priorities[1].outsideMore = outside, more
+    if at then model.at = at end
+  end)
+end
+
+test("a merge keeps the awards outside a list: the copy's own, and a kept priority's as they were (they name no k)", function()
+  local before = held(smallWith(function(model)
+    withZone992(model)
+    model.priorities[4].outside = Json.list({ TOBIN, { toId = "AbCdEfGhIjKlMnOpQr09", to = "Ves Tallow", awardedAt = "2026-11-28" } })
+    model.priorities[4].outsideMore = 2
+  end))
+  local copy = readFixture("night-scoped")
+  local night = Night.merge(before, copy, SCOPED_AT)
+  local belt = byId(night, "pr-belt")
+  deep_eq(belt.outside, { TOBIN, { toId = "AbCdEfGhIjKlMnOpQr09", to = "Ves Tallow", awardedAt = "2026-11-28" } })
+  eq(belt.outsideMore, 2)
+  -- the copy's own priorities have what the copy gives them
+  for _, p in ipairs(copy.priorities) do deep_eq(byId(night, p.id).outside, p.outside) end
+end)
+
+test("a copy that changes the awards outside a list changes the priority, added or dropped too; the same again does not", function()
+  local before = held(outsideOf(Json.list({ TOBIN }), nil))
+  local function changed(outside, more) return ids(Night.diff(before, outsideOf(outside, more, SCOPED_AT)).changed) end
+  deep_eq(changed(Json.list({ TOBIN }), nil), {})
+  deep_eq(changed(Json.list({ TOBIN, GARRICK }), nil), { "pr-blade" }) -- (the item went outside the list again)
+  deep_eq(changed(nil, nil), { "pr-blade" }) -- (the award was removed, or a build before 0.0.48 wrote the copy again)
+  deep_eq(changed(Json.list({ GARRICK }), nil), { "pr-blade" })
+  deep_eq(changed(Json.list({ TOBIN }), 1), { "pr-blade" })
+  local moved = { toId = TOBIN.toId, to = TOBIN.to, decision = "council", awardedAt = TOBIN.awardedAt }
+  deep_eq(changed(Json.list({ moved }), nil), { "pr-blade" })
+  -- and the first copy with them over a night held without any
+  deep_eq(ids(Night.diff(held(outsideOf(nil, nil)), outsideOf(Json.list({ TOBIN }), nil, SCOPED_AT)).changed), { "pr-blade" })
+  local info = Night.summary(outsideOf(Json.list({ TOBIN, GARRICK }), nil, SCOPED_AT), SCOPED_AT + 60, nil, before)
+  is_true(info.text:find("Changes: 1 changed (Blade of the Fixture).", 1, true) ~= nil)
+end)
+
+test("Night.write carries the awards outside a list and their count, with and without the council notes, and leaves out a wrong one", function()
+  local result = outsideOf(Json.list({ TOBIN, { to = "" }, GARRICK }), 4) -- (the second left out with the row error pr-blade/outside:2)
+  deep_eq(result.rowErrors, { "pr-blade/outside:2" })
+  for _, options in ipairs({ {}, { notes = false } }) do
+    local text = Night.write(result, options)
+    is_true(text:find('{"k":1}],"outside":[{"toId":"AbCdEfGhIjKlMnOpQr03","to":"Tobin Ashvale","decision":"roll",'
+      .. '"awardedAt":"2026-11-25"},{"to":"Garrick Vole","decision":"council","awardedAt":"2026-12-02"}],"outsideMore":4}', 1, true) ~= nil)
+    local again = Night.read(text)
+    eq(again.ok, true)
+    deep_eq(again.rowErrors, {})
+    deep_eq(again.priorities[1].outside, { TOBIN, GARRICK })
+    eq(again.priorities[1].outsideMore, 4)
+    if options.notes == false then
+      eq(again.priorities[1].note, nil)
+    else
+      eq(again.priorities[1].note, "Tanks first; then DPS, see |notes| in Discord")
+    end
+  end
+end)
+
 -- Writing a night (Night.encode, Night.write) ------------------------------------------------------------------------------
 
 test("Night.encode writes each good night fixture byte for byte from its model", function()

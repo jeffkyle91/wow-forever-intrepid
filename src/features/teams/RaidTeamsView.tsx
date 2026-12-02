@@ -7,11 +7,13 @@ import { GuildRosterPool } from '../../shared/teams/GuildRosterPool'
 import { StandingTeamCard } from '../../shared/teams/StandingTeamCard'
 import { RaidCoveragePanel } from '../../shared/raid-coverage/RaidCoveragePanel'
 import { RaidCoverageStrip } from '../../shared/raid-coverage/RaidCoverageStrip'
+import { HelpPopover } from '../../shared/ui/HelpPopover'
 
-export function RaidTeamsView({ teams, groupNames, players, readyIds, assignments, view, canEdit, onAssign, onRemove }: {
+export function RaidTeamsView({ teams, groupNames, players, eligibleIds, readyIds, assignments, view, canEdit, onAssign, onRemove }: {
   teams: TeamOption[]
   groupNames: Record<RaidGroup, string>
   players: Player[]
+  eligibleIds: ReadonlySet<string>
   readyIds: ReadonlySet<string>
   assignments: Record<string, StandingTeam>
   view: RaidView
@@ -26,8 +28,9 @@ export function RaidTeamsView({ teams, groupNames, players, readyIds, assignment
   // counts every assigned character.
   const hideAlts = useHideAlts()
   const alts = altIds(players)
-  const unassigned = players.filter((player) => !assignments[player.id] && readyIds.has(player.id))
+  const unassigned = players.filter((player) => !assignments[player.id] && eligibleIds.has(player.id))
   const available = hideAlts ? unassigned.filter((player) => !alts.has(player.id)) : unassigned
+  const readinessNote = (player: Player) => !readyIds.has(player.id) && <HelpPopover label={`Readiness warning for ${player.name}`} triggerClassName="readiness-warning-button" trigger={<span aria-hidden="true">!</span>}>This character has not completed all raid readiness checkpoints.</HelpPopover>
   function acceptDrop(event: ReactDragEvent<HTMLElement>, team: StandingTeam) {
     event.preventDefault()
     if (canEdit) setActiveDropTarget(team)
@@ -47,9 +50,9 @@ export function RaidTeamsView({ teams, groupNames, players, readyIds, assignment
 
   return <div className="raid-team-view">
     <div className="raid-team-workbench">
-      <GuildRosterPool players={available} hiddenAlts={unassigned.length - available.length} totalPlayers={players.length} canEdit={canEdit} dropActive={activeDropTarget === 'roster'} onDragStart={(event, playerId) => { event.dataTransfer.setData('text/plain', playerId); event.dataTransfer.effectAllowed = 'move' }} onDragOver={(event) => { if (canEdit) { event.preventDefault(); setActiveDropTarget('roster') } }} onDragLeave={() => setActiveDropTarget(null)} onDrop={unassignDrop} />
+      <GuildRosterPool players={available} hiddenAlts={unassigned.length - available.length} totalPlayers={players.length} canEdit={canEdit} memberNote={readinessNote} dropActive={activeDropTarget === 'roster'} onDragStart={(event, playerId) => { event.dataTransfer.setData('text/plain', playerId); event.dataTransfer.effectAllowed = 'move' }} onDragOver={(event) => { if (canEdit) { event.preventDefault(); setActiveDropTarget('roster') } }} onDragLeave={() => setActiveDropTarget(null)} onDrop={unassignDrop} />
       <div className="raid-team-views">
-        <div className={`team-grid ${view === 10 ? 'team-grid-four' : view === 20 ? 'team-grid-two' : 'team-grid-one'}`}>{currentTeams.map((team) => <StandingTeamCard key={team.key} team={team} teams={currentTeams} members={membersFor(team.key)} roster={players} assignments={assignments} available={available} canEdit={canEdit} coverage={<RaidCoverageStrip parts={[team.key]} players={players} assignments={assignments} />} dropActive={activeDropTarget === team.key} onDragStart={(event, playerId) => { event.dataTransfer.setData('text/plain', playerId); event.dataTransfer.effectAllowed = 'move' }} onDragOver={(event) => acceptDrop(event, team.key)} onDragLeave={() => setActiveDropTarget(null)} onDrop={(event) => assignDrop(event, team.key)} onAssign={onAssign} onMove={onAssign} onRemove={onRemove} />)}</div>
+        <div className={`team-grid ${view === 10 ? 'team-grid-four' : view === 20 ? 'team-grid-two' : 'team-grid-one'}`}>{currentTeams.map((team) => <StandingTeamCard key={team.key} team={team} teams={currentTeams} members={membersFor(team.key)} roster={players} assignments={assignments} available={available} canEdit={canEdit} memberNote={readinessNote} coverage={<RaidCoverageStrip parts={[team.key]} players={players} assignments={assignments} />} dropActive={activeDropTarget === team.key} onDragStart={(event, playerId) => { event.dataTransfer.setData('text/plain', playerId); event.dataTransfer.effectAllowed = 'move' }} onDragOver={(event) => acceptDrop(event, team.key)} onDragLeave={() => setActiveDropTarget(null)} onDrop={(event) => assignDrop(event, team.key)} onAssign={onAssign} onMove={onAssign} onRemove={onRemove} />)}</div>
       </div>
     </div>
     <RaidCoveragePanel view={view} teams={teams} groupNames={groupNames} players={players} assignments={assignments} />

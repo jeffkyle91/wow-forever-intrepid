@@ -2,12 +2,13 @@ import type { PlayerRecord } from '../game/players.ts'
 import { samePlayer } from '../game/teams.ts'
 import type { RaidSignup } from '../../raidSignups.ts'
 import type { StandingTeam } from '../../guildApi.ts'
+import { isTeamEligible, type CharacterReadiness } from '../members/readiness.ts'
 
 export type ScheduledTeam = { key: StandingTeam; name: string; characterIds: string[] }
 export type ScheduledLineup = { size: 10 | 20 | 40; teams: ScheduledTeam[]; bench: string[] }
 export type RaidInvitation = { uid: string; mainId: string }
 export type ScheduledRoster = { schemaVersion: 1; revision: number; invitations: RaidInvitation[]; lineups: ScheduledLineup[] }
-type Readiness = { id: string; ready: boolean }
+type Readiness = Pick<CharacterReadiness, 'id' | 'ready' | 'checklist'>
 type Absence = { userId: string; startDate: string; endDate: string }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -52,10 +53,10 @@ export function characterAccount(characterId: string, roster: PlayerRecord[]) {
 }
 
 export function scheduledCandidates(roster: PlayerRecord[], readiness: Readiness[], responses: RaidSignup[]) {
-  const ready = new Set(readiness.filter((entry) => entry.ready).map((entry) => entry.id))
+  const eligible = new Set(readiness.filter(isTeamEligible).map((entry) => entry.id))
   return roster.filter((character) => {
     const account = characterAccount(character.id, roster)
-    if (!account || !ready.has(character.id)) return false
+    if (!account || !eligible.has(character.id)) return false
     const signup = responses.find((entry) => entry.id === account.uid)
     return character.id === (signup?.characterId ?? account.main.id)
   }).sort((a, b) => a.name.localeCompare(b.name))
@@ -119,10 +120,10 @@ export function placementWarnings(characterId: string, roster: PlayerRecord[], r
   const warnings: string[] = []
   const character = roster.find((entry) => entry.id === characterId)
   if (!character) return ['Character no longer on roster']
-  if (!readiness.some((entry) => entry.id === characterId && entry.ready)) warnings.push('Character not raid ready')
+  if (!readiness.some((entry) => entry.id === characterId && entry.ready)) warnings.push('Character has not completed all raid readiness checkpoints')
   const account = characterAccount(characterId, roster)
   if (!account) return [...warnings, 'No consistent member link; leader review needed']
-  if (!readiness.some((entry) => entry.id === account.main.id && entry.ready)) warnings.push('Main not raid ready; invitation retained if already invited')
+  if (!readiness.some((entry) => entry.id === account.main.id && entry.ready)) warnings.push('Main not raid ready; review readiness')
   const response = responses.find((entry) => entry.id === account.uid)
   if (response && response.characterId !== characterId) {
     warnings.push(`Signed up as ${roster.find((entry) => entry.id === response.characterId)?.name ?? 'another character'}; leader must resolve`)

@@ -52,12 +52,13 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
   }
   const status = (character: PlayerRecord) => <span className="button button-secondary scheduled-workbench-response">{responseText(character.id)}</span>
   const notes = (character: PlayerRecord) => {
-    if (!showReview) return null
-    const details = placementWarnings(character.id, characters, readiness, responses, afkEntries, raid.date)
+    const incomplete = !readiness.some((entry) => entry.id === character.id && entry.ready)
+    const details = showReview ? placementWarnings(character.id, characters, readiness, responses, afkEntries, raid.date)
+      : incomplete ? ['Character has not completed all raid readiness checkpoints'] : []
     const account = characterAccount(character.id, characters)
-    if (placedIds.includes(character.id) && !roster.invitations.some((invitation) => invitation.uid === account?.uid || invitation.mainId === character.id)) details.push("Not on this raid's invitation list; copied position retained for review")
+    if (showReview && placedIds.includes(character.id) && !roster.invitations.some((invitation) => invitation.uid === account?.uid || invitation.mainId === character.id)) details.push("Not on this raid's invitation list; copied position retained for review")
     if (!details.length) return null
-    return <HelpPopover label={`Planning warnings for ${character.name}`} triggerClassName="scheduled-warning-button" trigger={<span aria-hidden="true">!</span>}>
+    return <HelpPopover label={`Planning warnings for ${character.name}`} triggerClassName={`scheduled-warning-button${incomplete ? ' readiness-warning-button' : ''}`} trigger={<span aria-hidden="true">!</span>}>
       <strong>{character.name} · Planning warnings</strong>
       <ul>{details.map((note) => <li key={note}>{note}</li>)}</ul>
     </HelpPopover>
@@ -121,7 +122,7 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
     {error && <p role="alert">{error}</p>}
     <div className="raid-team-workbench">
       <div className="scheduled-roster-pools">
-        <GuildRosterPool players={available} hiddenAlts={unassigned.length - available.length} totalPlayers={roster.invitations.length} canEdit={canEdit && !busy} title="Available roster" description={`${available.length} unassigned characters${unassigned.length !== available.length ? ` (${unassigned.length - available.length} alts hidden)` : ''} · ${roster.invitations.length} invited raiders`} hint="Drop here to remove a scheduled position. Only this raid changes. Unready invitees remain visible but cannot be newly placed." dragHint="to a scheduled team or bench" memberNote={notes} memberStatus={status} dropActive={dropTarget === 'unassigned'} onDragStart={dragStart} onDragOver={(event) => dragOver(event, 'unassigned')} onDragLeave={() => setDropTarget('')} onDrop={(event) => drop(event, 'unassigned')} />
+        <GuildRosterPool players={available} hiddenAlts={unassigned.length - available.length} totalPlayers={roster.invitations.length} canEdit={canEdit && !busy} title="Available roster" description={`${available.length} unassigned characters${unassigned.length !== available.length ? ` (${unassigned.length - available.length} alts hidden)` : ''} · ${roster.invitations.length} invited raiders`} hint="Drop here to remove a scheduled position. Only this raid changes. Placement requires a saved level-60 checkpoint." dragHint="to a scheduled team or bench" memberNote={notes} memberStatus={status} dropActive={dropTarget === 'unassigned'} onDragStart={dragStart} onDragOver={(event) => dragOver(event, 'unassigned')} onDragLeave={() => setDropTarget('')} onDrop={(event) => drop(event, 'unassigned')} />
         <GuildRosterPool players={bench} hiddenAlts={0} totalPlayers={bench.length} canEdit={canEdit && !busy} title="Assigned bench" description={`${lineup.bench.length} assigned for this ${size}-player lineup`} hint="Drop here to assign bench for this raid. A voluntary Bench response is separate; readiness confirmation and attendance credit come later." dragHint="to a scheduled team or the available roster" memberNote={(character) => <>{notes(character)}{canEdit && <select className="move-team-select" aria-label={`Move ${character.name} from bench`} value="bench" disabled={busy} onChange={(event) => move(character.id, event.target.value)}><option value="bench">Bench</option><option value="unassigned">Unassigned</option>{teams.map((team) => <option key={team.key} value={team.key}>{team.name}</option>)}</select>}</>} memberStatus={status} dropActive={dropTarget === 'bench'} onDragStart={dragStart} onDragOver={(event) => dragOver(event, 'bench')} onDragLeave={() => setDropTarget('')} onDrop={(event) => drop(event, 'bench')} />
         {canEdit && <form className="team-add-form" onSubmit={(event) => { event.preventDefault(); if (benchSelection) move(benchSelection, 'bench'); setBenchSelection('') }}>
           <select aria-label="Choose a raider to add to bench" value={benchSelection} disabled={busy || !addable.length} onChange={(event) => setBenchSelection(event.target.value)}><option value="">Add to bench</option>{addable.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select>

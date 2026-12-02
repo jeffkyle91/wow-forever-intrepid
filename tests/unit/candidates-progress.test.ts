@@ -54,6 +54,12 @@ describe('who has received a priority, with ids and notes', () => {
     assert.deepEqual(progress.received, [false, true, false, false])
     assert.equal(progress.next, 0)
   })
+  it('puts outside the list an award the lines do not take, by id: a second receipt and an old award under a name the roster no longer has', () => {
+    const awards = [{ ...award('Morrow', { recipientId: 'p-1' }), id: 'one' }, { ...award('Morrowind', { recipientId: 'p-1' }), id: 'two' }, { ...award('Morrow'), id: 'old' }, { ...award('Vex', { recipientId: 'p-3' }), id: 'vex' }]
+    const progress = listingProgress(list(), awards, undefined, who)
+    assert.deepEqual(progress.receipts.map((receipt) => receipt?.id), ['one', undefined, undefined])
+    assert.deepEqual(progress.outside.map((one) => one.id).sort(), ['old', 'two', 'vex'])
+  })
   it('a priority with names only still works exactly as before without a roster', () => {
     const plain = { id: 'pr2', item: 'x', rankedPlayers: ['Morrow', 'Vex'] }
     assert.deepEqual(listingProgress(plain, [award('vex', { priorityId: 'pr2', item: 'x' })]).received, [false, true])
@@ -91,6 +97,32 @@ describe('the priority list filters', () => {
     const awards = [award('Vex', { priorityId: 'pr3', recipientId: 'p-3' })]
     const shown = (items: unknown[]) => visiblePriorities(items as Parameters<typeof visiblePriorities>[0], awards, '', { ...noPriorityFilters, hideCompleted: true }, slotOf, undefined, who).map((priority) => priority.id)
     assert.deepEqual(shown([complete, priorities[0]]), ['pr1'])
+  })
+  it('hides an item nobody is listed for with the completed ones, but not one listed only with a note', () => {
+    const unassigned = list({ id: 'pr4', rankedPlayers: [], rankedIds: undefined })
+    const noteOnly = list({ id: 'pr5', rankedPlayers: ['Open roll'], rankedIds: [''] })
+    const items = [unassigned, noteOnly, priorities[0]] as Parameters<typeof visiblePriorities>[0]
+    const shown = (hideCompleted: boolean) => visiblePriorities(items, [], '', { ...noPriorityFilters, hideCompleted }, slotOf, undefined, who).map((priority) => priority.id)
+    assert.deepEqual(shown(true), ['pr5', 'pr1'])
+    assert.deepEqual(shown(false), ['pr4', 'pr5', 'pr1'])
+  })
+  it('combines the search and every filter, and shows everything again once they are cleared', () => {
+    const items = [
+      list(),
+      list({ id: 'pr6', encounter: 'Test Hall · Keeper' }),
+      list({ id: 'pr7', item: 'Ring of the Keeper', encounter: 'Test Hall · Keeper', rankedPlayers: ['Vex'], rankedIds: ['p-3'] }),
+      list({ id: 'pr8', encounter: 'Test Hall · Keeper', rankedPlayers: [], rankedIds: undefined }),
+      list({ id: 'pr9', encounter: 'Cave · Queen' }),
+    ] as Parameters<typeof visiblePriorities>[0]
+    const slots: Record<string, string> = { pr1: 'Finger', pr6: 'Finger', pr7: 'Finger', pr8: 'Finger', pr9: 'Back' }
+    const awards = [award('Vex', { priorityId: 'pr7', recipientId: 'p-3' })]
+    const shown = (query: string, filters: Partial<typeof noPriorityFilters>) => visiblePriorities(items, awards, query, { ...noPriorityFilters, ...filters }, (priority) => slots[priority.id], undefined, who).map((priority) => priority.id)
+    const narrow = { encounter: 'd:test hall', slot: 'Finger', player: 'id:p-2' }
+    assert.deepEqual(shown('', narrow), ['pr1', 'pr6'])
+    assert.deepEqual(shown('', { ...narrow, player: '', hideCompleted: true }), ['pr1', 'pr6'])
+    assert.deepEqual(shown('', { encounter: 'b:test hall|keeper', hideCompleted: true }), ['pr6'])
+    assert.deepEqual(shown('keeper', { slot: 'Finger' }), ['pr6', 'pr7', 'pr8'])
+    assert.deepEqual(shown('', noPriorityFilters), ['pr1', 'pr6', 'pr7', 'pr8', 'pr9'])
   })
   it('offers each person on a character line once, by current name, and never a note', () => {
     const options = filterOptions(priorities, noPriorityFilters, who).players

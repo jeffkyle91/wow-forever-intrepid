@@ -452,8 +452,8 @@ function Exchange.new(context)
     end
     local held = {}
     -- (the logs as they are: a practice award never makes the awards log)
-    local function scan(part)
-      for _, record in ipairs(type(part) == "table" and type(part.log) == "table" and part.log or {}) do
+    local function scan(saved)
+      for _, record in ipairs(type(saved) == "table" and type(saved.log) == "table" and saved.log or {}) do
         if type(record) == "table" and type(record.id) == "string" then
           held[record.id] = true
           if record.master ~= nil then

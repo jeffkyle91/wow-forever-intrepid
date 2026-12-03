@@ -91,7 +91,8 @@ describe('the awards content check (section 6.1, fixtures/content-cases.json)', 
 
   it("checks an award's master as draft 9 has it: optional, and when there 1 to 60 code points, not blank, no NUL", () => {
     const model = JSON.parse(fixture('awards-small.model.json')) as { awards: Record<string, unknown>[] }
-    const award = model.awards[0]!
+    // Without the master draft 9's fixtures give it, so the cases below hold before and after they land.
+    const { master: _fixtureMaster, ...award } = model.awards[0]!
     for (const good of ['G', 'x'.repeat(60), '🎉'.repeat(60), ' Garrick Vole ', 'Zoë Ærinwald']) assert.deepEqual(awardProblems({ ...award, master: good }), [], good)
     for (const bad of ['x'.repeat(61), '🎉'.repeat(61), '', '  ', 7, true, ['Garrick Vole'], 'Garrick\u0000Vole']) assert.deepEqual(awardProblems({ ...award, master: bad }), ['master'], JSON.stringify(bad))
     assert.deepEqual(awardProblems({ ...award, master: 'x'.repeat(61), item: ' ' }), ['item', 'master'], 'in table order')

@@ -134,6 +134,30 @@ describe('the addon string as rows (exchange-v0 section 6.3)', () => {
       assert.equal(preview([raw({ label: 'x'.repeat(60), encounter: 'y'.repeat(60) })])[0]?.award?.encounter, 'y'.repeat(60), 'too long together: the boss alone')
       assert.equal(rowsOf(stringOf(raw({ label: 'Alt run' })))[0]?.cells.dungeon, 'Alt run', 'shown where a sheet has its dungeon')
     })
+    // An award made from a priority has the priority's encounter (Exchange.lua), which the app writes as "dungeon · boss".
+    it('keeps the dungeon of an encounter written as "dungeon · boss", never adds the raid\'s zone to it, and a label takes its place (exchange-v0 section 6.3)', () => {
+      const fromPriority = { encounter: 'Example Keep · First Boss', priority: 'pr-helm' }
+      const encounterOf = (award: RawAward, overrides: Partial<ImportContext> = {}) => preview([raw({ ...fromPriority, ...award })], [], {}, overrides)[0]?.award?.encounter
+      assert.equal(encounterOf({ raid: 'raid-1209' }, { raids: [raid([{ name: 'Example Keep' }])] }), 'Example Keep · First Boss', 'the raid in the same zone')
+      assert.equal(encounterOf({ raid: 'raid-1209' }, { raids: [raid([{ name: 'Hollow Test Barrow' }])] }), 'Example Keep · First Boss', 'the raid in another zone')
+      assert.equal(encounterOf({}), 'Example Keep · First Boss', 'with no raid the app has')
+      assert.equal(encounterOf({ raid: 'raid-1209', label: ' Alt run ' }, { raids: [raid([{ name: 'Example Keep' }])] }), 'Alt run · First Boss', 'the label in the dungeon\'s stead')
+      assert.equal(encounterOf({ label: 'Alt run' }), 'Alt run · First Boss', 'the label with no raid the app has')
+      assert.equal(encounterOf({ label: '  ' }), 'Example Keep · First Boss', 'a blank label is none')
+      assert.equal(encounterOf({ label: 'Bad · Label' }), 'Example Keep · First Boss', 'a label with the separator')
+      assert.equal(encounterOf({ encounter: `Example Keep · ${'y'.repeat(100)}`, label: 'x'.repeat(30) }), `Example Keep · ${'y'.repeat(100)}`, 'too long together: the encounter as sent')
+      assert.equal(encounterOf({ encounter: 'Example Keep ·', label: 'Alt run' }), 'Alt run ·', 'a dungeon with no boss')
+      assert.equal(encounterOf({ encounter: 'Example Keep ·' }), 'Example Keep ·')
+      const [long] = preview([raw({ encounter: `Example Keep · ${'🎉'.repeat(53)}` })])
+      assert.deepEqual([long?.category, long?.problems], ['error', ['The dungeon and boss can be up to 120 characters together.']], '121 UTF-16 units as sent')
+    })
+    it('shows the same place in the cells of a row with no award yet (an Unmatched row)', () => {
+      const cells = (award: RawAward) => rowsOf(stringOf(raw({ encounter: 'Example Keep · First Boss', ...award })))[0]?.cells
+      assert.deepEqual([cells({})?.dungeon, cells({})?.boss], ['Example Keep', 'First Boss'])
+      assert.deepEqual([cells({ label: 'Alt run' })?.dungeon, cells({ label: 'Alt run' })?.boss], ['Alt run', 'First Boss'])
+      const [row] = preview([raw({ encounter: 'Example Keep · First Boss', label: 'Alt run', toId: undefined, to: 'Garrick Vole' })])
+      assert.deepEqual([row?.category, row?.cells.dungeon, row?.cells.boss], ['unmatched', 'Alt run', 'First Boss'])
+    })
     it('a label renamed in the addon after the import is no conflict: the place is named once (exchange-v0 section 6.3)', () => {
       const [row] = preview([raw({ rev: R2, label: 'Renamed run' })], [imported({ label: 'Alt run' })])
       assert.equal(row?.category, 'duplicate')

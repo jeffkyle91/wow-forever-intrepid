@@ -3,6 +3,7 @@ import type { AuditEntry } from '../../shared/game/lootAudit.ts'
 import { currentPhaseNo, hasPhaseStarts, phaseNoOf, phaseOfDate, phaseStartOf, type PhaseSettings } from '../../shared/game/phases.ts'
 import { DECISIONS, encounterOf, isRealDate, MANUAL_ENCOUNTER_MAX, MANUAL_ITEM_MAX, MANUAL_NOTE_MAX, possibleDuplicate, SEPARATOR } from './manualAward.ts'
 import { unreadableText, type AddonAward, type AddonRead } from './awardsString.ts'
+import { splitEncounter } from './groupPriorities.ts'
 import type { SheetCells, SheetField, SheetRow } from './sheetReader.ts'
 
 // Importing awards from the guild's spreadsheet and the addon's awards string (LOOT-005, docs/design/award-import.md). The rows sheetReader.ts reads,
@@ -140,15 +141,17 @@ const NO_CELLS: SheetCells = { raidDate: '', character: '', item: '', itemId: ''
 
 /**
  * The awards of an addon paste as rows: the document id is `addon-` and the award's id (design section 6), and the cells hold the award as text for
- * the preview (the date, the name the game showed, the item, its id, the label as the dungeon, the boss, how it was decided, the note, the loot master
- * as Recorded by). An award the content check rejected is an Error row with no id; its item and name are shown when the string had them.
+ * the preview (the date, the name the game showed, the item, its id, the place as the dungeon (addonEncounter, without the raid's zone), the boss, how
+ * it was decided, the note, the loot master as Recorded by). An award the content check rejected is an Error row with no id; its item and name are
+ * shown when the string had them.
  */
 export function identifyAddonRows(reads: readonly AddonRead[]): IdentifiedRow[] {
   return reads.map((read): IdentifiedRow => {
     const award = read.award
     if (!award) return { rowNo: read.rowNo, cells: { ...NO_CELLS, item: read.item ?? '', character: read.to ?? '' }, extraCells: false, sourceId: '', unreadable: unreadableText(read.problem ?? 'unknown') }
+    const { dungeon, boss } = splitEncounter(addonEncounter(award, ''))
     const cells: SheetCells = {
-      ...NO_CELLS, raidDate: award.date, character: award.to, item: award.item, itemId: String(award.itemId), dungeon: award.label ?? '', boss: award.encounter ?? '',
+      ...NO_CELLS, raidDate: award.date, character: award.to, item: award.item, itemId: String(award.itemId), dungeon, boss,
       decidedBy: award.decision ? decisionLabel(award.decision) : '', note: award.note ?? '', recordedBy: award.master?.trim() ?? '',
     }
     return { rowNo: read.rowNo, cells, extraCells: false, sourceId: `${ADDON_ID_PREFIX}${award.id}`, addon: award }
@@ -230,12 +233,28 @@ export function rowFields(cells: SheetCells, today: string): { fields: RowFields
 type AddonFields = Pick<NewImportedAward, 'item' | 'encounter' | 'awardedAt' | 'awardNote' | 'decision' | 'itemId' | 'sourceRev' | 'sourcePriority' | 'recordedBy'>
 
 /**
+ * An addon award's place and boss as one "dungeon · boss" text (exchange-v0 section 6.3). An award made from a priority has the priority's
+ * `encounter`, which the app writes as "dungeon · boss": that dungeon stays, and the award's `label` (draft 5) takes its place; the raid's zone is
+ * never added to it. A plain boss name is joined with the label, else with `zone` (the raid's one zone, or '' for none), as Record loot joins them.
+ * A place that holds the separator, or is too long together with the boss, is left out, and the encounter stays as sent (a plain one as the boss).
+ */
+export function addonEncounter(award: Pick<AddonAward, 'encounter' | 'label'>, zone: string): string {
+  const sent = (award.encounter ?? '').trim()
+  const { dungeon, boss } = splitEncounter(sent)
+  const label = (award.label ?? '').trim()
+  const place = label || (dungeon ? '' : zone.trim())
+  const asSent = dungeon ? sent : boss
+  if (!place || place.includes(SEPARATOR)) return asSent
+  const joined = encounterOf(place, boss)
+  return joined.length <= MANUAL_ENCOUNTER_MAX ? joined : asSent
+}
+
+/**
  * The award fields an addon row gives, and every problem with them. The raid date is the date of the raid `raid` names when the app has it (a raid
- * past midnight keeps its own date), else the loot master's `date`; it is never filled in with today. The place is the award's `label` (exchange-v0
- * draft 5) when it has one, else the raid's zone when the raid has exactly one, joined with the boss as Record loot does, else the boss alone; a place
- * that holds the separator, or is too long together with the boss, is left out. The priority is kept as reference text (`sourcePriority`), never a
- * line or a snapshot (design section 5). Recorded by is the award's `master` (exchange-v0 draft 9), trimmed as a spreadsheet's cells are; the
- * content check counted it in code points, and the app's own limit counts UTF-16 units, as it does for the item and the sheet's Recorded by.
+ * past midnight keeps its own date), else the loot master's `date`; it is never filled in with today. The place is addonEncounter's, with the raid's
+ * zone when the raid has exactly one. The priority is kept as reference text (`sourcePriority`), never a line or a snapshot (design section 5).
+ * Recorded by is the award's `master` (exchange-v0 draft 9), trimmed as a spreadsheet's cells are; the content check counted it in code points, and
+ * the app's own limit counts UTF-16 units, as it does for the item and the sheet's Recorded by.
  */
 export function addonFields(award: AddonAward, raids: ReadonlyMap<string, ImportRaid>, today: string): { fields: AddonFields; problems: string[] } {
   const problems: string[] = []
@@ -245,12 +264,10 @@ export function addonFields(award: AddonAward, raids: ReadonlyMap<string, Import
   else if (awardedAt > today) problems.push('The raid date is in the future.')
   const item = award.item.trim()
   if (item.length > MANUAL_ITEM_MAX) problems.push(`The item can be up to ${MANUAL_ITEM_MAX} characters.`)
-  const boss = (award.encounter ?? '').trim()
-  const label = (award.label ?? '').trim()
-  const place = label || (raid?.zones?.length === 1 ? raid.zones[0].name.trim() : '')
-  const joined = place && !place.includes(SEPARATOR) ? encounterOf(place, boss) : boss
-  const encounter = joined.length <= MANUAL_ENCOUNTER_MAX ? joined : boss
-  if (encounter.length > MANUAL_ENCOUNTER_MAX) problems.push(`The boss can be up to ${MANUAL_ENCOUNTER_MAX} characters.`)
+  const encounter = addonEncounter(award, raid?.zones?.length === 1 ? raid.zones[0].name : '')
+  if (encounter.length > MANUAL_ENCOUNTER_MAX) {
+    problems.push(encounter.includes(SEPARATOR) ? `The dungeon and boss can be up to ${MANUAL_ENCOUNTER_MAX} characters together.` : `The boss can be up to ${MANUAL_ENCOUNTER_MAX} characters.`)
+  }
   const awardNote = award.note ?? ''
   if (awardNote.length > MANUAL_NOTE_MAX) problems.push(`The note can be up to ${MANUAL_NOTE_MAX} characters.`)
   const recordedBy = (award.master ?? '').trim()

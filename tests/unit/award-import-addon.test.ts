@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import type { AwardChanges, AwardRecord, NewImportedAward } from '../../src/guildApi.ts'
 import {
   addonFields, addonPhase, AFTER_CURRENT_PHASE, answerAllConflicts, appChangeText, CHANGED_IN_ADDON, conflictChanges, copyControl, FINISHED_PHASE, identifyAddonRows, identifyRows,
-  IMPORT_REASONS, lastChangeIds, planImport, previewImport, recordedByShown, saveLabel, STALE_TEXT, SUGGEST_IMPORT,
+  IMPORT_REASONS, lastChangeIds, planImport, previewImport, recordedByShown, saveLabel, STALE_TEXT, SUGGEST_IMPORT, TEST_AWARD_TEXT,
   type IdentifiedRow, type ImportChoices, type ImportContext, type ImportEdit, type LastChange, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { OLDER_COPY_SAVED, SAVED_MEANWHILE, saveImport, type ImportWriters } from '../../src/features/loot/awardImportSave.ts'
@@ -217,6 +217,20 @@ describe('the categories of an addon row (exchange-v0 section 6.3, design sectio
     const dated = { phaseHistory: ['Launch'], phaseStarts: ['2026-11-01', '2026-12-10'] }
     assert.deepEqual(addonPhase(dated, {}, '2026-12-09'), { phaseNo: 0 })
     assert.deepEqual(preview([raw({ phase: undefined })], [], {}, { settings: dated }).map((row) => row.award?.phaseNo), [0])
+  })
+  it('Skipped: a test award from the sync test (draft 10), before any other category, and nothing of it is written', () => {
+    const test = { id: 't-tq0z00-abcd-1', session: 't-tq0z00-abcd', label: 'TEST', test: true }
+    const rows = preview([raw(test), raw({ ...test, id: 't-tq0z00-abcd-2', status: 'removed' }), raw({ ...test, id: 't-tq0z00-abcd-3', toId: undefined, to: 'Nobody Here' }), raw()])
+    assert.deepEqual(rows.map((row) => [row.category, row.reason, row.tickable]), [
+      ['skipped', TEST_AWARD_TEXT, false], ['skipped', TEST_AWARD_TEXT, false], ['skipped', TEST_AWARD_TEXT, false], ['new', '', true],
+    ])
+    assert.equal(rows[0]?.award, undefined, 'no award is made of it')
+    const sameId = preview([raw({ test: true })], [imported()])
+    assert.deepEqual(sameId.map((row) => row.category), ['skipped'], 'even when the app has an award with its id')
+    const planned = plan([raw(test), raw({ ...test, id: 't-tq0z00-abcd-2' })])
+    assert.deepEqual([planned.imports, planned.edits, planned.counts.writes], [[], [], 0])
+    assert.deepEqual(preview([raw({ test: 'true' })]).map((row) => [row.category, row.reason]), [['error', "This award can't be read (test). Tell the addon maintainers."]])
+    assert.deepEqual(preview([raw({ test: false })]).map((row) => row.category), ['new'], 'false is a real award (section 3)')
   })
   it('Skipped: a pseudo award, and an award removed in the addon that the app never had', () => {
     const rows = preview([raw({ toId: undefined, to: 'Guild bank', pseudo: 'guild-bank', decision: undefined }), raw({ id: 's-tpt2u0-q4tz-2', status: 'removed' })])

@@ -59,6 +59,8 @@ export const AFTER_CURRENT_PHASE = "This award is for a phase that hasn't starte
 export const FINISHED_PHASE = 'This award is for a finished phase. It can be imported when saving into a finished phase is allowed.'
 /** What a Stale row says (design, Conflicts). */
 export const STALE_TEXT = 'an older copy of an award already imported'
+/** A test award's reason (draft 10): the addon's sync test made it, so it is never saved. */
+export const TEST_AWARD_TEXT = 'a test award from the addon; never saved'
 /** A Conflict row where only the addon changed the award since it was imported: a hint, never a default (design, Conflicts). */
 export const SUGGEST_IMPORT = "Suggested: use the import's"
 /** What a Conflict row of the addon says when the addon's copy is newer than the one the app took. */
@@ -518,6 +520,7 @@ const startTicked = (choice: RowChoice, ticked: boolean) => {
 /**
  * An addon row as the preview shows it (design sections 6 to 8, exchange-v0 section 6.3). In this order:
  * - Error: the content check rejected the award (the string is damaged there).
+ * - Skipped: a test award (draft 10: the addon's sync test made it, never in a raid), whatever else it holds. Never saved.
  * - Skipped: a pseudo award (Disenchant, Guild bank), until the app has awards without a recipient.
  * - The same award twice in this import (two exports pasted together): the newest copy stands for it; an older one is Stale, an equal one a Duplicate.
  * - Stale: the app took a later revision of this award. Never saved.
@@ -537,6 +540,7 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
   const error = (problems: string[]): PreviewRow => ({ ...base, category: 'error', reason: problems[0], problems })
   const award = row.addon
   if (!award) return error([row.unreadable ?? unreadableText('unknown')])
+  if (award.test) return { ...base, category: 'skipped', reason: TEST_AWARD_TEXT }
   if (award.pseudo !== undefined) return { ...base, category: 'skipped', reason: 'not recorded in the app yet' }
 
   const sent = award.toId !== undefined ? roster.get(award.toId) : undefined

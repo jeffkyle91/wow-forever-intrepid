@@ -102,6 +102,19 @@ describe('the awards content check (section 6.1, fixtures/content-cases.json)', 
     assert.deepEqual(paste.awards.map((read) => read.award?.master), [' Garrick Vole ', undefined], 'kept as written; left out when absent')
     assert.equal(unreadableText('item, decision'), "This award can't be read (item, decision). Tell the addon maintainers.")
   })
+
+  it("checks an award's test as draft 10 has it: true or absent; any other value is a row error, and false is no test", () => {
+    const model = JSON.parse(fixture('awards-small.model.json')) as { awards: Record<string, unknown>[] }
+    const { master: _fixtureMaster, test: _fixtureTest, ...award } = model.awards[0]!
+    assert.deepEqual(awardProblems({ ...award, test: true }), [])
+    for (const bad of ['true', 1, 0, {}, [], 'yes']) assert.deepEqual(awardProblems({ ...award, test: bad }), ['test'], JSON.stringify(bad))
+    const paste = readAwardsPaste(seal({ schema: 1, id: 'a-test-0001', at: 1796875200, by: 'IntrepidManager/test', awards: [
+      { ...award, test: true }, { ...award, id: 's-two-aaaa-1', test: false }, { ...award, id: 's-two-aaaa-2' },
+    ] }))
+    assert.equal(paste.ok, true)
+    if (!paste.ok) return
+    assert.deepEqual(paste.awards.map((read) => read.award?.test), [true, undefined, undefined], 'false reads as no test (section 3)')
+  })
 })
 
 describe('readAwardsPaste', () => {

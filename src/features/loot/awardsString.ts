@@ -1,8 +1,8 @@
 // The addon's awards string (LOOT-005, docs/spec/exchange-v0.md section 6, docs/design/award-import.md section 8): the second input of Import awards.
 // The envelope is read by the reader the importers share (shared/lib/exchangeString.ts, sections 1 to 3); this file adds the awards content check
-// (step 9, section 6.1), the same as the reference tool's check_awards (addon/tools/exchange_fixtures.py) plus draft 9's `master` (ADDON-004, #221),
-// which the reference tool and this repository's spec get with that work: until then the reference tool reads a `master` as an unknown field and
-// passes an award this check refuses for it. It turns every award into a plain object the import model reads (awardImport.ts), and tells a pasted
+// (step 9, section 6.1), the same as the reference tool's check_awards (addon/tools/exchange_fixtures.py) plus draft 9's `master` and draft 10's
+// `test` (ADDON-004, #221), which the reference tool and this repository's spec get with that work: until then the reference tool reads them as
+// unknown fields and passes an award this check refuses for them. It turns every award into a plain object the import model reads (awardImport.ts), and tells a pasted
 // string from a pasted sheet. Nothing here knows the guild's data, and nothing is saved: a string is untrusted until its preview is confirmed. No
 // runtime imports beyond the envelope reader and the sheet's columns, so Node runs the tests directly.
 import { ExchangeReadError, exchangeMessage, isExchangeInt, readEnvelopes } from '../../shared/lib/exchangeString.ts'
@@ -13,7 +13,7 @@ export type AddonPseudo = 'disenchant' | 'guild-bank'
 
 /**
  * One award of an awards string, as section 6.1 has it, with only what the importer uses (session, npcId, zoneId and delivery are read, not kept).
- * `master` is draft 9's (ADDON-004, #221), which docs/spec/exchange-v0.md and its fixtures get with that work.
+ * `master` is draft 9's and `test` draft 10's (ADDON-004, #221), which docs/spec/exchange-v0.md and its fixtures get with that work.
  */
 export type AddonAward = {
   /** The addon's award id: unique forever. The app's document id is `addon-` + this. */
@@ -43,6 +43,8 @@ export type AddonAward = {
   label?: string
   /** The full name of the loot master who made the award, as the game showed it (draft 9, ADDON-004): the app's Recorded by. */
   master?: string
+  /** Made by the addon's sync test (draft 10, `/im sync test`), never in a raid: the importer never saves it. */
+  test?: true
   note?: string
   /** `status: removed`: the loot master removed it in the game. */
   removed: boolean
@@ -100,6 +102,8 @@ export function awardProblems(award: Loose): string[] {
   check('label', isText(award.label, 60, false))
   // The loot master who made the award (draft 9): when there, 1 to 60 code points, not blank, no NUL. A build before 0.0.48 leaves it out.
   check('master', optional(award.master, (value) => isText(value, 60)))
+  // A test award (draft 10): `true` or absent; `false` never gets here (the envelope reader drops it, section 3), so any other value is a row error.
+  check('test', optional(award.test, (value) => value === true))
   check('note', isText(award.note, 500, false))
   const delivery = award.delivery
   check('delivery', isObject(delivery) && (delivery.state === 'assigned' || (delivery.state === 'received' && isExchangeInt(delivery.at) && HOW.includes(delivery.how))))
@@ -151,6 +155,7 @@ function awardOf(entry: Loose): AddonAward {
   if (text(entry.encounter) !== undefined) award.encounter = entry.encounter as string
   if (text(entry.label) !== undefined) award.label = entry.label as string
   if (text(entry.master) !== undefined) award.master = entry.master as string
+  if (entry.test === true) award.test = true
   if (text(entry.note) !== undefined) award.note = entry.note as string
   return award
 }

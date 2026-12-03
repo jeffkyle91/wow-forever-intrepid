@@ -245,3 +245,99 @@ test("sized for four raid teams, two nights a week, 40 awards a night: the inven
   is_true(total < 700000) -- (about 640,000 characters: some 3,200 parts, 11 minutes at 5 a second, once)
   is_true(total > 400000)
 end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The sync test (build 0.0.49): a second store with its own key, 24 hours, 30 awards, and test = true on every award
+-------------------------------------------------------------------------------------------------------------
+
+local TEST = { window = DAY, goneKeep = 2 * DAY, max = 30, test = true }
+
+local function testAward(session, n, at, master) return award(session, n, at, master, { test = true, label = "TEST" }) end
+
+test("a test award never reads on the real path: a string with one is refused whole, and the real store refuses it", function()
+  local held = Collected.holdings({ testAward("t-tpt2u0-q4tz", 1, NOW - 60, "Bram Tollet") }, {}, NOW)
+  local text = Collected.write(held.sessions["t-tpt2u0-q4tz"], { id = "a-tpt9k0-8vbn", at = NOW, by = "x", master = "Bram Tollet",
+    test = true })
+  -- the test path reads it, test = true kept
+  local read = Collected.read(text, true)
+  eq(read.ok, true)
+  eq(read.awards[1].test, true)
+  eq(read.awards[1].label, "TEST")
+  -- the real path refuses the whole string
+  local real = Collected.read(text)
+  deep_eq({ real.ok, real.why }, { false, "a test award" })
+  -- and a real store refuses a test award handed to it all the same, counted
+  local db = {}
+  local store = Collected.new(db)
+  local result = store.take({ awards = { testAward("t-a", 1, NOW - 60, "Bram Tollet") }, gone = {} }, "Bram Tollet", true, never, NOW)
+  deep_eq({ result.taken, result.refused }, { 0, 1 })
+  eq(db.collected and next(db.collected.awards), nil)
+  -- the test path refuses a real award: a test string holds test awards only
+  local realHeld = Collected.holdings({ award("s-tpt2u0-q4tz", 1, NOW - 60, "Bram Tollet") }, {}, NOW)
+  local realText = Collected.write(realHeld.sessions["s-tpt2u0-q4tz"], header("Bram Tollet"))
+  deep_eq({ Collected.read(realText, true).ok, Collected.read(realText, true).why }, { false, "an award is not a test award" })
+  local testStore = Collected.new({}, TEST)
+  result = testStore.take({ awards = { award("s-a", 1, NOW - 60, "Bram Tollet") }, gone = {} }, "Bram Tollet", true, never, NOW)
+  deep_eq({ result.taken, result.refused }, { 0, 1 })
+end)
+
+test("a test string writes test = true on every award, whatever the award had", function()
+  local held = Collected.holdings({ award("t-tpt2u0-q4tz", 1, NOW - 60, "Bram Tollet") }, {}, NOW)
+  local text = Collected.write(held.sessions["t-tpt2u0-q4tz"], { id = "a-tpt9k0-8vbn", at = NOW, by = "x", master = "Bram Tollet",
+    test = true })
+  eq(Envelope.read(text, "awards").model.awards[1].test, true)
+  -- the real writer has no such field: a real string never carries it
+  local plain = Collected.write(held.sessions["t-tpt2u0-q4tz"], header("Bram Tollet"))
+  eq(Envelope.read(plain, "awards").model.awards[1].test, nil)
+end)
+
+test("the test store keeps its own key, 24 hours of awards, tombstones a day longer, and 30 awards, the oldest sessions first", function()
+  local db = {}
+  local store = Collected.new(db, TEST)
+  local function session(name, at, n)
+    local list = {}
+    for i = 1, n do list[i] = testAward(name, i, at, "Bram Tollet") end
+    return list
+  end
+  -- (a session of yesterday is too old to take)
+  eq(store.take({ awards = session("t-old", NOW - DAY - 60, 3), gone = {} }, "Bram Tollet", true, never, NOW).old, 3)
+  for k = 1, 11 do store.take({ awards = session("t-" .. k, NOW - 3600 + k, 3), gone = {} }, "Bram Tollet", true, never, NOW) end
+  eq(#store.list(), 30)
+  eq(db.collected.awards["t-1-1"], nil) -- (the oldest session went whole)
+  is_true(db.collected.awards["t-11-3"] ~= nil)
+  -- the holdings of the test sync count the last 24 hours only
+  local held = Collected.holdings(store.list(), store.tombs(), NOW + DAY - 4000, "Bram Tollet", DAY)
+  eq(held.awards, 30)
+  eq(Collected.holdings(store.list(), store.tombs(), NOW + DAY, "Bram Tollet", DAY).awards, 0)
+  -- a tombstone stays until a day after its award expired
+  store.take({ awards = {}, gone = { { id = "t-11-1", session = "t-11", at = NOW - 3600 + 11, gone = NOW, master = "Bram Tollet" } } },
+    "Bram Tollet", true, never, NOW)
+  eq(#store.list(), 29)
+  store.prune(NOW + DAY)
+  eq(#store.list(), 0)
+  eq(#store.tombs(), 1)
+  store.prune(NOW + 2 * DAY - 3600)
+  eq(#store.tombs(), 1)
+  store.prune(NOW + 2 * DAY)
+  eq(#store.tombs(), 0)
+  -- a real store beside it never saw any of it
+  eq(db.awards, nil)
+  local real = Collected.new(db)
+  eq(#real.list(), 0)
+end)
+
+test("the test store takes nothing made before its floor (a clear), and clear() drops all it holds", function()
+  local db, floor = {}, nil
+  local store = Collected.new(db, { window = DAY, goneKeep = 2 * DAY, max = 30, test = true, floor = function() return floor end })
+  store.take({ awards = { testAward("t-a", 1, NOW - 60, "Bram Tollet") }, gone = {} }, "Bram Tollet", true, never, NOW)
+  eq(#store.list(), 1)
+  local version = store.version()
+  store.clear()
+  eq(#store.list(), 0)
+  is_true(store.version() > version)
+  floor = NOW
+  local result = store.take({ awards = { testAward("t-a", 1, NOW - 60, "Bram Tollet") }, gone = {} }, "Bram Tollet", true, never, NOW)
+  deep_eq({ result.taken, result.old }, { 0, 1 })
+  result = store.take({ awards = { testAward("t-b", 1, NOW + 5, "Bram Tollet") }, gone = {} }, "Bram Tollet", true, never, NOW + 10)
+  eq(result.taken, 1)
+end)

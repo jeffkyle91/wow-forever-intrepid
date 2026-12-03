@@ -29,6 +29,13 @@
 --   store.peer(key), store.setPeer(key, digest, now)  -- the digest last reconciled with each addon
 --   Collected.holdings(awards, tombs, now, master)    -- what an addon offers, by session, with its inventory and digest
 --   Collected.readInventory(text), Collected.wanted(mine, theirs), Collected.write(session, header), Collected.read(text)
+--
+-- The sync test (build 0.0.49, net/SyncTest) keeps a second store of the same kind, for test awards only: Collected.new(holder,
+-- options) with options = { window (seconds an award is kept and passed on, default Collected.WINDOW), goneKeep (tombstones, default
+-- Collected.GONE_KEEP), max (default Collected.MAX), test = true, floor() (nil, or a time: nothing made before it is taken) }.
+-- Every award of a test store and of a test string has test = true, and only those: Collected.read(text) refuses a string with a
+-- test award whole, Collected.read(text, true) one with an award that is not, and each store refuses (and counts) an award of the
+-- other kind. Collected.write(session, { test = true, ... }) writes a test string. A test award never reaches db.collected.
 
 local _, ns = ...
 
@@ -46,6 +53,7 @@ Collected.PLACE_MAX = 120
 Collected.SID_MAX = 16
 Collected.MASTER_MAX = 60
 Collected.NO_SESSION = "*" -- the key of the awards that have no session (none an addon makes)
+Collected.TEST = "test" -- the field that marks a test award (spec section 6.1, draft 10): true, and only on the sync test's awards
 
 -- The shape of a receipts string: the awards string's (section 6.1) with the addon's own fields on each award, and the tombstones.
 local fields = {}
@@ -55,6 +63,14 @@ Collected.AWARD = Json.object(fields, Awards.AWARD.children)
 Collected.TOMB = Json.object({ "id", "session", "at", "gone", "master" })
 Collected.SHAPE = Json.object({ "schema", "id", "at", "by", "awards", "gone" }, {
   awards = Json.listOf(Collected.AWARD), gone = Json.listOf(Collected.TOMB),
+})
+-- The shape of a test string (the sync test): the same, with `test` last on each award.
+local testFields = {}
+for index, name in ipairs(fields) do testFields[index] = name end
+testFields[#testFields + 1] = Collected.TEST
+Collected.TEST_AWARD = Json.object(testFields, Awards.AWARD.children)
+Collected.TEST_SHAPE = Json.object({ "schema", "id", "at", "by", "awards", "gone" }, {
+  awards = Json.listOf(Collected.TEST_AWARD), gone = Json.listOf(Collected.TOMB),
 })
 
 -- The key of a name as the game gives a sender, without a realm after "-": "Bram Tollet-Some Realm" -> "bram tollet".
@@ -83,11 +99,12 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 -- The holdings of `awards` and `tombs` (lists; an award's `master` may be missing: `master` stands in for it when one is written),
--- by loot session: the sessions whose newest award or tombstone is of the last Collected.WINDOW at server time `now`.
+-- by loot session: the sessions whose newest award or tombstone is of the last `window` seconds (default Collected.WINDOW) at server
+-- time `now`.
 --   { sessions = { [key] = { key, awards, tombs, count, max (the newest rev or delete), newest (the newest at), digest } },
 --     keys = { sorted }, text = the inventory's entries, digest = its digest ("" when nothing is held), count (awards and
 --     tombstones), awards (the awards alone), master }
-function Collected.holdings(awards, tombs, now, master)
+function Collected.holdings(awards, tombs, now, master, window)
   local sessions = {}
   local function sessionFor(record)
     local key = sessionOf(record)
@@ -113,7 +130,7 @@ function Collected.holdings(awards, tombs, now, master)
       if tomb.gone > session.max then session.max = tomb.gone end
     end
   end
-  local cutoff = now - Collected.WINDOW
+  local cutoff = now - (window or Collected.WINDOW)
   local keys, count, alive = {}, 0, 0
   for key, session in pairs(sessions) do
     if session.newest < cutoff then
@@ -194,30 +211,33 @@ end
 ---------------------------------------------------------------------------------------------------------------
 
 -- An award as it travels: the fields of the receipts shape only (an award of the log keeps others, such as votes), with `master`
--- given when it has none.
-local function onWire(award, master)
+-- given when it has none. `test`: a test award (the sync test), test = true.
+local function onWire(award, master, test)
   local copy = {}
   for _, name in ipairs(fields) do copy[name] = award[name] end
   local delivery = award.delivery
   if type(delivery) == "table" then copy.delivery = { state = delivery.state, at = delivery.at, how = delivery.how } end
   if copy.master == nil then copy.master = master end
+  if test then copy.test = true end
   return copy
 end
 
 -- The receipts string of `session` (one of Collected.holdings' sessions, or nil for one no longer held: its string holds nothing).
 -- header = { id, at, by, master, masterOf }: the string's id and time, the producer, and the name an award without `master` goes
--- under: masterOf(award) (the awards log keeps its names beside the awards, game/Exchange), else `master`.
+-- under: masterOf(award) (the awards log keeps its names beside the awards, game/Exchange), else `master`. header.test: a test
+-- string (the sync test), every award with test = true.
 function Collected.write(session, header)
   local awards, gone = {}, {}
+  local test = header.test == true
   for index, award in ipairs(session and session.awards or {}) do
     local master = award.master == nil and header.masterOf and header.masterOf(award) or nil
-    awards[index] = onWire(award, master or header.master)
+    awards[index] = onWire(award, master or header.master, test)
   end
   for index, tomb in ipairs(session and session.tombs or {}) do
     gone[index] = { id = tomb.id, session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master or header.master }
   end
   local model = { schema = 1, id = header.id, at = header.at, by = header.by, awards = awards, gone = gone }
-  return Envelope.write("awards", Json.encode(model, Collected.SHAPE))
+  return Envelope.write("awards", Json.encode(model, test and Collected.TEST_SHAPE or Collected.SHAPE))
 end
 
 -- The addon's own fields of an award that came in, kept only when they are what the addon writes.
@@ -238,8 +258,9 @@ end
 
 -- A receipts string read back whole: the envelope and its checksum, the content checks of the awards string (a row error refuses
 -- it all), `master` on every award, and the tombstones. { ok = true, awards = { ... }, gone = { ... } }, or { ok = false, why }.
--- What is taken is a copy in the receipts shape (the fields the shape does not have are left out).
-function Collected.read(text)
+-- What is taken is a copy in the receipts shape (the fields the shape does not have are left out). An award with `test` refuses
+-- the whole string; with `test` true (the sync test), every award must have test = true, and keeps it.
+function Collected.read(text, test)
   if type(text) ~= "string" then return { ok = false, why = "nothing" } end
   local read = Envelope.read(text, "awards")
   if not read.ok then return { ok = false, why = read.code or "envelope" } end
@@ -249,7 +270,9 @@ function Collected.read(text)
   local awards = {}
   for index, award in ipairs(checked.awards) do
     if award.master == nil then return { ok = false, why = "an award has no loot master" } end
-    local copy = onWire(award, nil)
+    if test and award.test ~= true then return { ok = false, why = "an award is not a test award" } end
+    if not test and award.test ~= nil then return { ok = false, why = "a test award" } end
+    local copy = onWire(award, nil, test)
     ownFields(copy)
     awards[index] = copy
   end
@@ -270,10 +293,23 @@ end
 -- The store
 ---------------------------------------------------------------------------------------------------------------
 
-function Collected.new(db)
+-- db: the table that holds `collected` (the saved variables; the sync test's own table for a test store). options: see the top.
+function Collected.new(db, options)
+  options = options or {}
   local self = {}
   local version = 0
   local sorted, sortedVersion
+  local test = options.test == true
+  local function window() return options.window or Collected.WINDOW end
+  local function goneKeep() return options.goneKeep or Collected.GONE_KEEP end
+  local function limit() return options.max or Collected.MAX end
+  -- What is older than this is neither kept nor taken: the window, and the floor of a test store.
+  local function cutoffAt(now)
+    local cutoff = now - window()
+    local floor = options.floor and options.floor() or nil
+    if type(floor) == "number" and floor > cutoff then cutoff = floor end
+    return cutoff
+  end
 
   -- The saved receipts; made only when something is written (`make`), so an addon below Officer Alt never has them.
   local function store(make)
@@ -314,9 +350,9 @@ function Collected.new(db)
     return list
   end
 
-  -- The window and the limit: a session whose newest award is older than Collected.WINDOW goes whole, a tombstone after
-  -- Collected.GONE_KEEP; past Collected.MAX awards the sessions with the oldest newest award go first. Returns how many awards and
-  -- tombstones went.
+  -- The window and the limit: a session whose newest award is older than the window (Collected.WINDOW) goes whole, a tombstone
+  -- after Collected.GONE_KEEP; past Collected.MAX awards the sessions with the oldest newest award go first (a test store: its own
+  -- numbers, and its floor). Returns how many awards and tombstones went.
   function self.prune(now)
     local kept = store()
     local newest, members = {}, {}
@@ -337,27 +373,28 @@ function Collected.new(db)
       total = total - #members[key]
     end
     local order = {}
+    local cutoff, most = cutoffAt(now), limit()
     for key, at in pairs(newest) do
-      if at < now - Collected.WINDOW then drop(key) else order[#order + 1] = key end
+      if at < cutoff then drop(key) else order[#order + 1] = key end
     end
-    if total > Collected.MAX then
+    if total > most then
       table.sort(order, function(a, b)
         if newest[a] ~= newest[b] then return newest[a] < newest[b] end
         return a < b
       end)
       for _, key in ipairs(order) do
-        if total <= Collected.MAX then break end
+        if total <= most then break end
         drop(key)
       end
     end
     for id, tomb in pairs(kept.gone) do
-      if type(tomb) ~= "table" or not isWhole(tomb.at) or tomb.at < now - Collected.GONE_KEEP then
+      if type(tomb) ~= "table" or not isWhole(tomb.at) or tomb.at < now - goneKeep() then
         kept.gone[id] = nil
         dropped = dropped + 1
       end
     end
     for key, peer in pairs(kept.peers) do
-      if type(peer) ~= "table" or not isWhole(peer.at) or peer.at < now - Collected.WINDOW then kept.peers[key] = nil end
+      if type(peer) ~= "table" or not isWhole(peer.at) or peer.at < now - window() then kept.peers[key] = nil end
     end
     if dropped > 0 then version = version + 1 end
     return dropped
@@ -368,6 +405,7 @@ function Collected.new(db)
   -- from another addon). Returns { taken (new), newer, deleted (receipts a tombstone took away), refused (not theirs to pass on),
   -- conflict (an id held under another loot master: the first is kept), same (held already, or older), own, old (outside the window),
   -- gone (deleted before) }. A tombstone of an award not held is kept all the same, so its loot master's award is never taken later.
+  -- An award of the other kind (a test award in a real store, a real one in a test store) is refused.
   function self.take(read, from, rank, own, now)
     local kept = store(true)
     local result = { taken = 0, newer = 0, deleted = 0, refused = 0, conflict = 0, same = 0, own = 0, old = 0, gone = 0 }
@@ -389,7 +427,7 @@ function Collected.new(db)
       local key = sessionOf(award)
       if newest[key] and award.at > newest[key] then newest[key] = award.at end
     end
-    local cutoff = now - Collected.WINDOW
+    local cutoff = cutoffAt(now)
     local changed = false
     for _, tomb in ipairs(read.gone or {}) do
       local held = kept.awards[tomb.id]
@@ -417,7 +455,7 @@ function Collected.new(db)
     end
     for _, award in ipairs(read.awards or {}) do
       local held, tomb = kept.awards[award.id], kept.gone[award.id]
-      if not theirs(award.master) then
+      if (award.test == true) ~= test or not theirs(award.master) then
         result.refused = result.refused + 1
       elseif own(award.id) then
         result.own = result.own + 1
@@ -441,6 +479,12 @@ function Collected.new(db)
       kept.last = { at = now, from = from, count = result.taken + result.newer + result.deleted }
     end
     return result
+  end
+
+  -- Everything held goes (the sync test's clear): the awards, the tombstones and the digests reconciled.
+  function self.clear()
+    db.collected = nil
+    version = version + 1
   end
 
   -- What /im sync says of the receipts: how many, from how many loot masters, and the last that came in ({ at, from, count } or nil).

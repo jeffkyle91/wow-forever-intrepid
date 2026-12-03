@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import type { AwardChanges, AwardRecord, NewImportedAward } from '../../src/guildApi.ts'
 import {
   addonFields, addonPhase, AFTER_CURRENT_PHASE, answerAllConflicts, appChangeText, CHANGED_IN_ADDON, conflictChanges, copyControl, FINISHED_PHASE, identifyAddonRows, identifyRows,
-  IMPORT_REASONS, lastChangeIds, planImport, previewImport, saveLabel, STALE_TEXT, SUGGEST_IMPORT,
+  IMPORT_REASONS, lastChangeIds, planImport, previewImport, recordedByShown, saveLabel, STALE_TEXT, SUGGEST_IMPORT,
   type IdentifiedRow, type ImportChoices, type ImportContext, type ImportEdit, type LastChange, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { OLDER_COPY_SAVED, SAVED_MEANWHILE, saveImport, type ImportWriters } from '../../src/features/loot/awardImportSave.ts'
@@ -585,6 +585,18 @@ describe("the loot master who made the award (master): Recorded by", () => {
     const withMaster = imported({ master: MASTER })
     assert.equal(withMaster.recordedBy, MASTER)
     assert.equal(preview([raw({ rev: R2, master: 'Jorren Ashvale' })], [withMaster])[0]?.category, 'duplicate')
+  })
+
+  it("is shown from the award the app has on a row it already has (Duplicate, Conflict, Stale), since saving never writes the copy's", () => {
+    const without = imported({}, { sourceRev: R2 })
+    const rows = preview([raw({ rev: R2, master: MASTER }), raw({ id: 's-other-aaaa-1', master: MASTER })], [without, imported({ id: 's-other-aaaa-1' })])
+    assert.deepEqual(rows.map((row) => [row.category, row.cells.recordedBy, recordedByShown(row)]), [['duplicate', MASTER, ''], ['duplicate', MASTER, '']])
+    const conflict = preview([raw({ rev: R3, note: 'traded', master: 'Jorren Ashvale' })], [imported({ master: MASTER })])[0]
+    assert.deepEqual([conflict?.category, conflict && recordedByShown(conflict)], ['conflict', MASTER])
+    const stale = preview([raw({ master: 'Jorren Ashvale' })], [imported({ master: MASTER }, { sourceRev: R2 })])[0]
+    assert.deepEqual([stale?.category, stale && recordedByShown(stale)], ['stale', MASTER])
+    const fresh = preview([raw({ master: MASTER })])[0]
+    assert.deepEqual([fresh?.category, fresh && recordedByShown(fresh)], ['new', MASTER], "a new award's is the copy's")
   })
 })
 

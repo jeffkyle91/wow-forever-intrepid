@@ -710,6 +710,14 @@ function sortRows(rows: readonly IdentifiedRow[], context: ImportContext, choice
   })
 }
 
+/**
+ * The Recorded by a row shows. On a row the app already has (Duplicate, Conflict, Stale), the saved award's, or none: an import never adds or changes
+ * it, so the copy's would claim what isn't stored. Otherwise the row's own.
+ */
+export function recordedByShown(row: Pick<PreviewRow, 'saved' | 'cells'>): string {
+  return row.saved ? row.saved.recordedBy ?? '' : row.cells.recordedBy
+}
+
 /** The choices with every Conflict row answered the same way ("Keep the app's for all", "Use the import's for all"). Single rows can still change after. */
 export function answerAllConflicts(preview: readonly PreviewRow[], answer: ConflictAnswer, choices: ImportChoices = {}): ImportChoices {
   const next: Record<number, RowChoice> = { ...choices }

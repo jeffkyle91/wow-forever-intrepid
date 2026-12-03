@@ -5,7 +5,7 @@ import { encounterLabel } from '../../shared/game/encounter'
 import { easternDateOf, phaseName } from '../../shared/game/phases'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
-import { answerAllConflicts, appChangeText, CHANGED_IN_ADDON, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyAddonRows, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, saveLabel, SUGGEST_IMPORT, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type ImportUnit, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
+import { answerAllConflicts, appChangeText, CHANGED_IN_ADDON, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyAddonRows, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, recordedByShown, saveLabel, SUGGEST_IMPORT, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type ImportUnit, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
 import { RESULT_LABELS, resultCounts, saveImport, type RowResult } from './awardImportSave'
 import { pasteKind, readAwardsPaste } from './awardsString'
 import { DECISIONS, encounterOf } from './manualAward'
@@ -183,13 +183,14 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
   function facts(row: PreviewRow) {
     const award = row.award
     const place = encounterLabel(award ? award.encounter : encounterOf(row.cells.dungeon, row.cells.boss))
+    const recordedBy = recordedByShown(row)
     return [
       award?.awardedAt ?? row.cells.raidDate,
       award ? decisionLabel(award.decision) : row.cells.decidedBy,
       award ? phaseName(settings, award.phaseNo) : '',
       place,
       row.cells.note ? `Note: ${row.cells.note}` : '',
-      row.cells.recordedBy ? `Recorded by ${row.cells.recordedBy}` : '',
+      recordedBy ? `Recorded by ${recordedBy}` : '',
       row.addon?.priority ? `Priority in the addon: ${row.addon.priority}` : '',
       row.addon?.removed ? 'Removed in the addon' : '',
     ].filter(Boolean).join(' · ')

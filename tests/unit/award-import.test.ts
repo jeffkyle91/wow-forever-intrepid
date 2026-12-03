@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
   answerAllConflicts, appChangeText, BEFORE_CURRENT_PHASE, BEFORE_DATED_PHASES, conflictChanges, copyControl, copyNoOf, IMPORT_INTO_FINISHED_PHASE, IMPORT_REASONS, identifyRows, importKey, importPhase,
-  importSummary, lastChangeIds, lastChangesOf, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, rowFields, sheetHash, sheetKey,
+  importSummary, lastChangeIds, lastChangesOf, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, recordedByShown, rowFields, sheetHash, sheetKey,
   type IdentifiedRow, type ImportChoices, type ImportContext, type NewImportedAward, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { readSheet, SHEET_COLUMNS, type SheetCells } from '../../src/features/loot/sheetReader.ts'
@@ -266,6 +266,12 @@ describe('the worked examples (design section 6)', () => {
     assert.equal(row.reason, 'already imported')
     assert.equal(row.tickable, false)
     assert.equal(row.outcome, 'none')
+  })
+  it("2. The same row again with a Recorded by added: still a Duplicate, showing the saved award's Recorded by, which an import never changes", async () => {
+    const [row] = await preview([`${CASE_1}Mirelle Dunmore`], [saved(await importedCase1())])
+    assert.deepEqual([row.category, row.cells.recordedBy, recordedByShown(row)], ['duplicate', 'Mirelle Dunmore', ''])
+    const [fresh] = await preview([`${CASE_1}Mirelle Dunmore`])
+    assert.equal(recordedByShown(fresh), 'Mirelle Dunmore', "a new award's is the row's")
   })
   it('3. Two real copies: both New, -1 and -2', async () => {
     const rows = await preview(['2026-12-09,Mirelle Dunmore,Example Band,900002,Example Keep,Second Boss,Council,,', '2026-12-09,Mirelle Dunmore,Example Band,900002,Example Keep,Second Boss,Roll,,'])

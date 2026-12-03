@@ -1190,12 +1190,14 @@ test("test awards show only in their TEST night, after the real ones: never unde
   rightClickLeft(scene, 4)
   eq(shown(scene, scene.parts.menu), false)
   eq(#scene.edits + #scene.groups + #scene.calls, 0)
-  -- the Raider and Dates dropdowns are the real history's: no test winner counted, and no TEST night while one picks
-  press(scene, scene.parts.clearButton)
+  -- the Raider and Dates dropdowns are the real history's: no test winner counted, and no TEST night while one picks (the one
+  -- picked is let go)
   press(scene, scene.parts.raiderButton)
   deep_eq(choiceLines(scene, scene.parts.raiderList), { "All raiders 5 *", "Bram Tollet 1", "Jorren Ashvale 2", "Mirabel Quint 2" })
   pressChoice(scene, scene.parts.raiderList, "Bram Tollet")
   deep_eq(raidLines(scene), { "All raids / 1 award / ", "Wed, Dec 16, 2026 / Onyx Test Lair, 8:05 PM / 1" })
+  eq(select(3, scene.window.shown()), nil)
+  eq(text(scene, scene.parts.count), "1 of 5 awards")
   press(scene, scene.parts.clearButton)
   -- the search finds them too, in their night
   typeSearch(scene, "19019")

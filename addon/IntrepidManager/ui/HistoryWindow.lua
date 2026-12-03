@@ -929,9 +929,14 @@ function HistoryWindow.new(kit, callbacks, options)
     local tests = history.tests or { rows = {}, raids = {}, nights = {} }
     local filter = { text = searchBox:GetText() or "", to = raider, period = period, today = current.today }
     local all = History.filter(history, filter)
-    -- (the TEST nights: the search applies, the Raider and Dates dropdowns are the real history's, so none is listed with them)
+    -- (the TEST nights: the search applies, the Raider and Dates dropdowns are the real history's, so none is listed, or stays
+    -- picked, with them)
     local testAll = {}
-    if raider == nil and period == nil then testAll = History.filter(tests, { text = filter.text }) end
+    if raider == nil and period == nil then
+      testAll = History.filter(tests, { text = filter.text })
+    elseif selected and selected.test then
+      selected = nil
+    end
     local testPicked = selected ~= nil and selected.test == true
     if selected then
       filter.raid = selected.kind == "raid" and selected or nil

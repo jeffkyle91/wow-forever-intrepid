@@ -6,7 +6,13 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+## 2026-12-03 - 1f7ece7
+
+Refresh all open tabs before creating a team.
+
 - Guild Leaders can add named, colored 10-, 20-, and 40-player raid teams in Settings, up to 10 teams per size. The creation form shows the selected color; created teams appear by size under Raid team names and use the shared Save settings and Reset buttons. New teams are added to upcoming scheduled rosters without changing existing placements. Teams cannot be deleted. (RAID-022)
+
+Verified production deployment of #239 with maintainer approval. Functions were deployed and all 26 were ACTIVE before Hosting; both Hosting domains matched the built HTML/JS/CSS. Required Firestore indexes were READY. Rules, indexes and Storage rules were unchanged and not redeployed. The new create/edit callables denied anonymous requests, and the production sign-in page loaded. Build and lint passed, as did 1,737 unit and 2,768 isolated emulator rules/server tests. Local emulator UI checks covered creation for all sizes, standing/scheduled placement, scheduled name preservation, Member/VIEW AS read-only behavior, color selection and common Settings save/reset/failure retry. Authenticated production creation, assignment and start capture with an added team were not exercised; no test teams were created in production. Refresh old clients before adding teams; old code cannot read expanded lineups and is not a safe rollback after creation. Discord publication was not performed.
 
 ## 2026-12-01 - b3c51e6
 

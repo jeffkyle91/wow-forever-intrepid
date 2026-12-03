@@ -32,6 +32,7 @@ net\Outbox.lua
 net\MsgTest.lua
 net\PrioSync.lua
 net\AwardSync.lua
+net\SyncTest.lua
 game\Bags.lua
 game\Trade.lua
 game\Exchange.lua

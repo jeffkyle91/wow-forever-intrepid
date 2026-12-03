@@ -45,6 +45,8 @@
 -- from the night), accept(id, at) (false: a copy this addon does not take, such as one older than its last clear), updated(from,
 -- result) (the chat line when a copy came in, instead of "Priorities updated"), and yield(): true while the real syncs send or take
 -- in, so the test one sends nothing until they are done. The real one has none of these. import is given the sender's name too.
+-- The real one refuses a test copy (Night.isTest) when it reads it, as a copy that does not read: counted as refused, never held
+-- to wait for the loot session (the import would refuse it every time, and the newer real copies would be passed by meanwhile).
 
 local _, ns = ...
 
@@ -100,7 +102,13 @@ function PrioSync.new(context)
   local after = context.after or function(seconds, fn) C_Timer.After(seconds, fn) end
   local random = context.random or math.random
   local out = context.out or print
-  local read = context.read or function(text) return ns.Night.read(text) end
+  local read = context.read or function(text)
+    local result = ns.Night.read(text)
+    if type(result) == "table" and result.ok and ns.Night.isTest and ns.Night.isTest(result.model) then
+      return { ok = false, code = "E_TEST" }
+    end
+    return result
+  end
   local PREFIX = context.prefix or PrioSync.PREFIX
   local self = {}
 

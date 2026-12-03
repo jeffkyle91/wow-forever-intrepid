@@ -329,6 +329,29 @@ test("a test copy never replaces a real copy, and a real copy that comes in drop
   eq(tobin.db.night.id, "n-8hr3le02yz")
 end)
 
+test("a test copy that comes by the real priority sync is refused when read, and the real copies keep coming", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local bram = scene.add("Bram Tollet")
+  local tobin = scene.add("Tobin Ashvale")
+  scene.world.advance(70)
+  -- Bram's night is a test copy (what an older build's import of a test copy's text leaves), made to look 6 hours newer
+  local Night, sample = bram.ns.Night, bram.ns.UI.Sample.prioritiesNight()
+  local future = scene.server() + 6 * 3600
+  local text = Night.encode({ schema = 1, id = "n-tpu9zz-k3p9", at = future, by = "IntrepidManager/0.0.49 test", phase = 1,
+    roster = sample.roster, bosses = sample.bosses, zones = sample.zones, priorities = sample.priorities })
+  bram.db.night = { id = "n-tpu9zz-k3p9", at = future, text = text }
+  bram.prio.imported()
+  scene.world.advance(60)
+  eq(tobin.db.night, nil)
+  is_true(tobin.prio.stats().refused >= 1)
+  -- a real copy, older than that one's time: it still comes in, and nothing waits for a loot session
+  scene.paste(jorren, SMALL)
+  scene.world.advance(600)
+  eq(tobin.db.night and tobin.db.night.id, "n-7fq2kd91xw")
+  for _, line in ipairs(tobin.prio.status(scene.server())) do is_true(string.find(line, "waits", 1, true) == nil) end
+end)
+
 test("/im sync test clear takes the maker's test awards and test copy away everywhere; anyone can drop what they hold", function()
   local scene = guild()
   local jorren = scene.add("Jorren Ashvale")

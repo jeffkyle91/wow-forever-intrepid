@@ -557,3 +557,33 @@ test("/im sync adds one line about the test data held, and none when there is no
   local copy = jorren.test.copy()
   eq(jorren.ns.Net.SyncTest.headline(copy, scene.server() + 3600, #copy.night.priorities), "TEST copy, 23 h left: 14 priorities.")
 end)
+
+test("the test copy waits for the real copy going out, pauses in a boss fight, and no part is longer than the game takes", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local tobin = scene.add("Tobin Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  scene.world.advance(70)
+  -- a real copy pasted and a test copy made at the same moment: every part of the real one goes first
+  scene.paste(jorren, SMALL)
+  jorren.test.prio()
+  scene.world.advance(60)
+  eq(tobin.db.night.id, "n-7fq2kd91xw")
+  is_true(copyId(tobin) ~= nil)
+  is_true(copyId(mirelle) ~= nil)
+  local real, test = sent(scene, "Jorren Ashvale", "IMPrio1", "D"), sent(scene, "Jorren Ashvale", "IMPrioT1", "D")
+  is_true(#real > 0 and #test > 0)
+  is_true(real[#real].t < test[1].t)
+  for i = 6, #test do is_true(test[i].t - test[i - 5].t >= 0.99) end
+  for _, each in ipairs(scene.sends) do is_true(#each.text <= 255) end
+  -- a newer test copy during a boss fight: nothing goes until it ends
+  scene.world.advance(40)
+  jorren.client.encounter = true
+  jorren.test.prio()
+  local before = #sent(scene, "Jorren Ashvale", "IMPrioT1")
+  scene.world.advance(60)
+  eq(#sent(scene, "Jorren Ashvale", "IMPrioT1"), before)
+  jorren.client.encounter = false
+  scene.world.advance(60)
+  eq(copyId(tobin), copyId(jorren))
+end)

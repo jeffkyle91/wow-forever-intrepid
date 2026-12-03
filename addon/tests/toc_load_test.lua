@@ -2000,7 +2000,8 @@ test("on the whole addon: /im sync test prio shows a TEST copy in the Priorities
   officer.advance(1)
   officer.fire(buttonWith(officer, "Import"), "OnClick", "LeftButton")
   eq(officer.env.IntrepidManagerDB.night.id, "n-7fq2kd91xw")
-  eq(officer.env.IntrepidManagerDB.synctest.copy, nil)
+  is_true(officer.env.IntrepidManagerDB.synctest.copy.cleared) -- (the officer's own test copy: cleared, so it goes everywhere)
+  eq(officer.env.IntrepidManagerDB.synctest.copy.night, nil)
   officer.say("sync")
   eq(string.find(officer.output(), "your test copy", 1, true), nil)
   -- the raider clears what she holds

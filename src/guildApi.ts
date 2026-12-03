@@ -79,7 +79,7 @@ export type AwardRecord = {
   // Addon awards only: the revision of the addon's copy the award last took or kept, and the priority the addon named (reference text, never a line).
   sourceRev?: number
   sourcePriority?: string
-  // Spreadsheet awards only: the leader who wrote the row.
+  // Who recorded it: the leader who wrote a spreadsheet row, or the loot master who made an addon award (its `master`). Never changes.
   recordedBy?: string
   // The item's Wowhead id, when the source gave one.
   itemId?: number
@@ -635,8 +635,8 @@ export type PriorityChanges = Partial<Pick<PriorityRecord, 'item' | 'encounter' 
 // character by id, and `recipient` is that character's name as the roster has it now. `awardedAt` is the raid date; `phaseNo` is the current phase (the rules require it).
 export type NewManualAward = { item: string; encounter: string; recipient: string; recipientId: string; awardedAt: string; awardNote: string; decision: 'roll' | 'council' | 'other'; phaseNo: number }
 // An imported award (LOOT-005): a manual award that says where it came from. `sourceId` is the row's source id ('sheet-…' or 'addon-…', award-import.md
-// section 6) and becomes the award's id. `sourceRev` (required) and `sourcePriority` go with an addon row, `recordedBy` with a spreadsheet row, `itemId`
-// with either; the rules refuse them on the other kind. A field left undefined is not written.
+// section 6) and becomes the award's id. `sourceRev` (required) and `sourcePriority` go with an addon row, and the rules refuse them on a spreadsheet
+// row. `recordedBy` (the sheet's Recorded by column, or the addon award's `master`) and `itemId` go with either. A field left undefined is not written.
 export type NewImportedAward = NewManualAward & { sourceKind: AwardSourceKind; sourceId: string; sourceRev?: number; sourcePriority?: string; recordedBy?: string; itemId?: number }
 export type NewAward = { priorityId: string; item: string; encounter: string; recipient: string; recipientId?: string; awardedAt: string; prioritySnapshot: string[]; prioritySnapshotIds?: string[]; councilNoteSnapshot: string; awardNote: string; phaseNo: number }
 

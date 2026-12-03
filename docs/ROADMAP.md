@@ -45,6 +45,8 @@ Core web-app functionality is what "most functionality" means for the November 4
 
 This is intended behavior, not a release announcement. It supersedes earlier assumptions that invitations come only from assigned teams/reserves or that standing assignments remain the editable roster for a scheduled raid. The earlier dynamic-team expansion, alternate naming themes and Primary/Secondary team-set discussion was scrapped; none of that is approved scope.
 
+**December 2 update:** RAID-022 (#236) approves a new team-expansion scope: Guild Leaders can add named, colored teams at each raid size, up to 10 per size, including in upcoming scheduled raids. Existing assignments and started snapshots must be preserved; deleting or retiring teams is out of scope. Implementation is in progress locally, not merged or deployed, and does not restore the other scrapped proposals.
+
 ### Eligibility and terminology
 
 - **Invitations are per member:** invite anyone whose main character is marked ready to raid, whether assigned to a standing team or not. A ready alt alone does not qualify a member with an unready main for an invitation.

@@ -6,6 +6,8 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- Guild Leaders can add named, colored 10-, 20-, and 40-player raid teams in Settings, up to 10 teams per size. The creation form shows the selected color; created teams appear by size under Raid team names and use the shared Save settings and Reset buttons. New teams are added to upcoming scheduled rosters without changing existing placements. Teams cannot be deleted. (RAID-022)
+
 ## 2026-12-01 - b3c51e6
 
 Refresh open tabs to load the update.

@@ -44,6 +44,14 @@ describe('scheduled roster parsing', () => {
     missing.lineups[0].teams.pop()
     assert.equal(readScheduledRoster(missing), null)
   })
+  test('accepts additional uniquely keyed teams and preserves their saved colors', () => {
+    const plan = state()
+    const team = { key: `custom-10-${'a'.repeat(32)}`, name: 'Fifth team', color: '#123456', characterIds: [] }
+    plan.lineups[0].teams.push(team)
+    assert.deepEqual(readScheduledRoster(plan)?.lineups[0].teams.at(-1), team)
+    plan.lineups[0].teams.push(team)
+    assert.equal(readScheduledRoster(plan), null)
+  })
 })
 
 describe('character choices and warnings', () => {

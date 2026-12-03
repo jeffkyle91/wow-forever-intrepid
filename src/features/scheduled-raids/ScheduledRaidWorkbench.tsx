@@ -29,7 +29,8 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
   const canEdit = showReview && !closed
   const busy = ctx.feedback.busy
   if (!lineup) return <p role="alert">No readable lineup exists for this raid size.</p>
-  const teams = lineup.teams.map(({ key, name }) => ({ key, name }))
+  const teams = lineup.teams.map(({ key, name, color }) => ({ key, name, color }))
+  const pendingTeams = ctx.data.extraTeams.filter((team) => team.size === size && !lineup.teams.some((saved) => saved.key === team.key))
   const assignments: Record<string, StandingTeam> = {}
   for (const team of lineup.teams) for (const characterId of team.characterIds) assignments[characterId] = team.key
   const placedIds = [...Object.keys(assignments), ...lineup.bench]
@@ -118,6 +119,7 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
   }
   return <div className="scheduled-workbench raid-team-view">
     {closed && <p role="status">Planning is closed. This raid is read-only.</p>}
+    {!closed && pendingTeams.length > 0 && <p role="status">Waiting for the updated scheduled roster: {pendingTeams.map((team) => team.name).join(', ')}. Contact a Guild Leader if the teams do not appear.</p>}
     {showReview && warnings.length > 0 && <div role="alert">{warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}
     {error && <p role="alert">{error}</p>}
     <div className="raid-team-workbench">
@@ -133,7 +135,7 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
     </div>
     {unresolved.length > 0 && <section><h4>Characters no longer on the roster</h4>{unresolved.map((characterId) => <p key={characterId}>Missing character · {assignments[characterId] ? teams.find((team) => team.key === assignments[characterId])?.name : 'Assigned bench'} {canEdit && <button className="button button-secondary" disabled={busy} onClick={() => move(characterId, 'unassigned')}>Remove missing position</button>}</p>)}</section>}
     {showReview && missingInvitees.length > 0 && <p>{missingInvitees.length} invited raiders no longer have a roster character. Review their member links before assigning positions.</p>}
-    <RaidCoveragePanel key={size} view={size} teams={namedTeams(teamNames)} groupNames={groupNames} players={characters} assignments={assignments} />
+    <RaidCoveragePanel key={size} view={size} teams={namedTeams(teamNames)} groupNames={groupNames} targets={teams.map((team) => ({ ...team, parts: [team.key] }))} players={characters} assignments={assignments} />
     <p>Positions and responses are separate. Standing teams are unchanged. Automatic immutable start capture is not implemented yet.</p>
   </div>
 }

@@ -5,6 +5,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { changePlacement, createScheduledRaid, eligibleInvitations, initializePlanning, planningRef, startInstant, synchronizeOpenPlanning, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
 import { addAbsence, removeAbsence, updateAbsence, saveResponse, synchronizeRaid } from './raids.js'
 import { changeStandingTeam } from './standingTeams.js'
+import { createExtraTeam, editExtraTeam } from './teamDefinitions.js'
 import { acquireDeletionFreeze, releaseDeletionFreeze } from './rosterDeletionFreeze.js'
 import { readinessChecks } from '../src/shared/members/readiness.ts'
 
@@ -55,6 +56,152 @@ beforeEach(async () => {
   await batch.commit()
 })
 after(() => deleteApp(app))
+
+describe('extra standing teams', () => {
+  const create = (size = 10, uid = 'leader') => createExtraTeam(db, request({ size, name: 'New Team', color: '#123abc' }, uid))
+
+  test('only a Guild Leader can create a valid team, and the per-size limit is serialized', async () => {
+    await denied(create(10, 'member'), 'permission-denied')
+    await denied(create(10, 'raid-leader'), 'permission-denied')
+    await denied(create(30), 'invalid-argument')
+    const results = await Promise.allSettled(Array.from({ length: 7 }, () => create()))
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 6)
+    assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.code === 'failed-precondition').length, 1)
+    assert.equal((await guild.collection('settings').doc('extraTeams').get()).data().teams.length, 6)
+  })
+
+  test('new teams propagate to an upcoming lineup and accept standing and scheduled placements', async () => {
+    await initialize()
+    const old = await plan()
+    const { team } = await create()
+    await changeStandingTeam(db, request({ size: 10, characterId: 'other', team: team.key }))
+    const updated = await plan()
+    assert.equal(updated.revision, old.revision + 1)
+    assert.deepEqual(ids(updated, 10, team.key), [])
+    assert.deepEqual(ids(updated, 10, 'blue'), ids(old, 10, 'blue'))
+    await move('other', team.key)
+    assert.deepEqual(ids(await plan(), 10, team.key), ['other'])
+  })
+
+  test('creation updates all upcoming working rosters atomically but not started or cancelled raids', async () => {
+    await initialize()
+    const original = await plan()
+    const second = guild.collection('raids').doc('second')
+    const started = guild.collection('raids').doc('started')
+    const cancelled = guild.collection('raids').doc('cancelled')
+    for (const [ref, fields] of [
+      [second, { startsAt: Timestamp.fromMillis(Date.now() + 100_000) }],
+      [started, { startsAt: Timestamp.fromMillis(Date.now() - 100_000) }],
+      [cancelled, { startsAt: Timestamp.fromMillis(Date.now() + 100_000), status: 'cancelled' }],
+    ]) {
+      await ref.set(fields)
+      await planningRef(ref).set(original)
+    }
+    const { team } = await create(20)
+    for (const ref of [raid, second]) {
+      const saved = (await planningRef(ref).get()).data()
+      assert.equal(saved.revision, original.revision + 1)
+      assert.deepEqual(ids(saved, 20, team.key), [])
+      assert.deepEqual(ids(saved, 20, 'green'), ids(original, 20, 'green'))
+      assert.deepEqual(saved.invitations, original.invitations)
+    }
+    assert.deepEqual((await planningRef(started).get()).data(), original)
+    assert.deepEqual((await planningRef(cancelled).get()).data(), original)
+  })
+
+  test('a malformed upcoming roster prevents both creation and all roster updates', async () => {
+    await initialize()
+    const original = await plan()
+    const other = guild.collection('raids').doc('unreadable')
+    await other.set({ startsAt: Timestamp.fromMillis(Date.now() + 100_000) })
+    await planningRef(other).set({ schemaVersion: 1, revision: 1, invitations: [], lineups: [] })
+    await denied(create(), 'failed-precondition')
+    assert.equal((await guild.collection('settings').doc('extraTeams').get()).exists, false)
+    assert.deepEqual(await plan(), original)
+  })
+
+  test('concurrent initialization and creation retain the new team', async () => {
+    const [, { team }] = await Promise.all([initialize(), create()])
+    assert.deepEqual(ids(await plan(), 10, team.key), [])
+  })
+
+  test('concurrent placement and creation do not lose a successful placement', async () => {
+    await initialize()
+    const revision = (await plan()).revision
+    const [created, placed] = await Promise.allSettled([
+      create(),
+      changePlacement(db, request({ raidId: raid.id, size: 10, characterId: 'other', destination: 'blue', revision, acknowledgeAbsence: false })),
+    ])
+    assert.equal(created.status, 'fulfilled')
+    if (placed.status === 'fulfilled') assert.deepEqual(ids(await plan(), 10, 'blue').sort(), ['main', 'other'])
+    else {
+      assert.equal(placed.reason.code, 'aborted')
+      await move('other', 'blue')
+      assert.deepEqual(ids(await plan(), 10, 'blue').sort(), ['main', 'other'])
+    }
+    assert.deepEqual(ids(await plan(), 10, created.value.team.key), [])
+  })
+
+  test('too many future-dated raids fail without creating the team', async () => {
+    const batch = db.batch()
+    for (let index = 0; index < 400; index++) {
+      batch.set(guild.collection('raids').doc(`future-${index}`), { startsAt: Timestamp.fromMillis(Date.now() + 100_000), status: 'cancelled' })
+    }
+    await batch.commit()
+    await denied(create(), 'failed-precondition')
+    assert.equal((await guild.collection('settings').doc('extraTeams').get()).exists, false)
+  })
+
+  test('newly scheduled raids copy new standing teams and never rewrite already-started plans', async () => {
+    await initialize()
+    const { team } = await create(20)
+    await changeStandingTeam(db, request({ size: 20, characterId: 'other', team: team.key }))
+    const future = guild.collection('raids').doc('future')
+    await createScheduledRaid(db, request({
+      raidId: future.id, date: '2090-06-12', time: '21:00', name: 'Invented Raid',
+      zones: [{ id: 'z20', name: 'Invented Zone', size: 20 }],
+    }))
+    assert.deepEqual(ids((await planningRef(future).get()).data(), 20, team.key), ['other'])
+    await raid.update({ startsAt: Timestamp.fromMillis(Date.now() - 60_000) })
+    const before = await plan()
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.deepEqual(await plan(), before)
+  })
+
+  test('extra teams enforce size, same-player restrictions and leader-only editing', async () => {
+    const { team } = await create(40)
+    await denied(changeStandingTeam(db, request({ size: 20, characterId: 'main', team: team.key })), 'invalid-argument')
+    await changeStandingTeam(db, request({ size: 40, characterId: 'main', team: team.key }))
+    await denied(changeStandingTeam(db, request({ size: 40, characterId: 'alt', team: team.key })), 'failed-precondition')
+    const edit = (uid, name) => editExtraTeam(db, request({ key: team.key, name, color: '#abcdef' }, uid))
+    await denied(edit('member', 'Changed'), 'permission-denied')
+    await denied(edit('raid-leader', 'Changed'), 'permission-denied')
+    await denied(edit('leader', ''), 'invalid-argument')
+    await edit('leader', 'Changed')
+    const saved = (await guild.collection('settings').doc('extraTeams').get()).data().teams[0]
+    assert.deepEqual(saved, { ...team, name: 'Changed', color: '#abcdef' })
+  })
+
+  test('renaming and recoloring a team does not rewrite an existing scheduled lineup', async () => {
+    const { team } = await create()
+    await synchronizePlanning(db, guild.id, raid.id)
+    await initialize()
+    const before = await plan()
+    const scheduled = before.lineups[0].teams.find((entry) => entry.key === team.key)
+    assert.equal(scheduled.name, team.name)
+    assert.equal(scheduled.color, team.color)
+    await editExtraTeam(db, request({ key: team.key, name: 'Renamed Team', color: '#fedcba' }))
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.deepEqual(await plan(), before)
+  })
+
+  test('rejects invalid saved definitions instead of overwriting them', async () => {
+    await guild.collection('settings').doc('extraTeams').set({ teams: 'invalid' })
+    await denied(create(), 'failed-precondition')
+    await denied(changeStandingTeam(db, request({ size: 10, characterId: 'main', team: 'blue' })), 'failed-precondition')
+    await assert.rejects(initialize(), /Extra raid teams must be an array/)
+  })
+})
 
 describe('raid references during roster deletion', () => {
   const create = () => createScheduledRaid(db, request({

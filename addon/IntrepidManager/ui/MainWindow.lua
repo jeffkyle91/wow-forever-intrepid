@@ -32,6 +32,7 @@
 --                     drops = { zones, recent } (zones in the drop log, and of them those seen in the last 7 days) }
 --   importNight(), exportAwards(), drops()   the three buttons of the Raid Desk tab
 --   prioritiesModel(state) the Priorities tab: { headline = "Copied 2 hours ago: 87 priorities." (core/PriorityView.headline),
+--                     test = true (the sync test's test copy shows: the headline, which says TEST, is orange),
 --                     view = core/PriorityView.rows's answer for `state` }, state being the window's choices as PriorityView.rows
 --                     takes them ({ zone, mine, hide, collapsed, during, openAll }); the window keeps them in settings.priorities
 --                     (core/PriorityView.prefs)
@@ -737,6 +738,8 @@ function MainWindow.new(kit, callbacks, options)
         during = cs.during, openAll = scope ~= "" }) or {}
       view = type(model.view) == "table" and model.view or View.rows(nil)
       headline:SetText(kit.fit(tostring(model.headline or ""), headlineWidth))
+      local tone = model.test and colors.warn or colors.muted
+      headline:SetTextColor(tone[1], tone[2], tone[3])
       hideBox:SetChecked(prefs.hide == true)
       mineBox:SetChecked(prefs.mine == true)
       local choices = {}

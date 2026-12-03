@@ -555,5 +555,5 @@ test("/im sync adds one line about the test data held, and none when there is no
   eq(bram.test.status(scene.server() + 23.5 * 3600)[1],
     "Test: 3 test awards from Mirelle Dunmore, your test copy (the first expires in 28 min).")
   local copy = jorren.test.copy()
-  eq(jorren.ns.Net.SyncTest.headline(copy, scene.server() + 3600, #copy.night.priorities), "TEST copy from Bram Tollet, 23 h left: 14 priorities.")
+  eq(jorren.ns.Net.SyncTest.headline(copy, scene.server() + 3600, #copy.night.priorities), "TEST copy, 23 h left: 14 priorities.")
 end)

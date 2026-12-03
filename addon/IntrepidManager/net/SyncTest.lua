@@ -73,10 +73,10 @@ local function left(seconds)
 end
 SyncTest.left = left
 
--- The Priorities tab's headline over a test copy (copy: test.copy()'s answer; count: its priorities).
+-- The Priorities tab's headline over a test copy, as short as the usual one ("Copied 2 hours ago: 87 priorities."): "TEST copy, 23 h
+-- left: 14 priorities." (copy: test.copy()'s answer; count: its priorities). /im sync says whose it is.
 function SyncTest.headline(copy, now, count)
-  local from = copy.mine and "" or (" from " .. tostring(copy.from))
-  return "TEST copy" .. from .. ", " .. left(math.max(0, copy.at + SyncTest.LIFE - now)) .. " left: "
+  return "TEST copy, " .. left(math.max(0, copy.at + SyncTest.LIFE - now)) .. " left: "
     .. string.format("%.0f", count or 0) .. ((count or 0) == 1 and " priority." or " priorities.")
 end
 

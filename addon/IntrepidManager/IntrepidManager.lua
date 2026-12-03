@@ -145,6 +145,9 @@ local function newFilesLoaded() return ns.PriorityView ~= nil and ns.Net ~= nil 
 -- The same for the files 0.0.48 added (core/Collected.lua, net/AwardSync.lua): the receipts sync waits for a restart.
 local RESTART_RECEIPTS = "restart the game to finish installing this build: a /reload does not load its new files (the receipts sync waits until then)."
 local function receiptFilesLoaded() return ns.Collected ~= nil and ns.Net ~= nil and ns.Net.AwardSync ~= nil end
+-- The same for the file 0.0.49 added (net/SyncTest.lua): the sync test waits for a restart.
+local RESTART_TEST = "restart the game to finish installing this build: a /reload does not load its new files (the sync test waits until then)."
+local function syncTestLoaded() return ns.Net ~= nil and ns.Net.SyncTest ~= nil end
 
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
@@ -158,21 +161,33 @@ local function audience()
 end
 
 -- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player, for the window's
--- choices (`state`: the zone, the checkboxes and the closed headings, as PriorityView.rows takes them).
+-- choices (`state`: the zone, the checkboxes and the closed headings, as PriorityView.rows takes them). With no night, the sync
+-- test's test copy when one is held (build 0.0.49), under a headline that says TEST (`test`: the window paints it orange).
+local getSyncTest -- (below)
 local function prioritiesModel(state)
   local View = ns.PriorityView
   if not View then return { headline = "" } end
   local access = View.access(audience().byRank == true)
   if not access.see then return { headline = "", view = View.rows(nil) } end
   local night = getExchange().night()
+  local testCopy
+  if not night then
+    local okCopy, held = pcall(function()
+      local test = getSyncTest()
+      return test and test.copy() or nil
+    end)
+    if okCopy and held then night, testCopy = held.night, held end
+  end
   -- a night a build before 0.0.44 imported kept no zone names: read them once from the copy's text it keeps
   pcall(ns.Night.zonesFromText, night)
   local okName, me = pcall(GetUnitName, "player", true)
   -- (today's year in local time, as the loot history has it: a received date of another year shows its year)
   local okToday, today = pcall(date, "*t")
   local year = okToday and type(today) == "table" and today.year or nil
+  local headline = View.headline(night, GetServerTime())
+  if testCopy then headline = ns.Net.SyncTest.headline(testCopy, GetServerTime(), #(night.priorities or {})) end
   return {
-    headline = View.headline(night, GetServerTime()),
+    headline = headline, test = testCopy ~= nil or nil,
     view = View.rows(night, { notes = access.notes, me = okName and me or nil, year = year }, state),
   }
 end
@@ -195,17 +210,24 @@ function receipts()
 end
 
 -- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen, every practice award and
--- the receipts, in local time. Export and the awards' menu are the loot master's.
+-- the receipts, in local time; and apart from them (history.tests) the sync test's awards, in TEST nights of their own. Export and
+-- the awards' menu are the loot master's.
 local function historyModel(search)
   local now = date("*t")
   local seenLog = {}
   local ok, list = pcall(function() return getSeen().log() end)
   if ok and type(list) == "table" then seenLog = list end
   local okReceipts, collected = pcall(receipts)
+  local function clock(at) return date("*t", at) end
+  local history = ns.History.build(
+    ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog(), okReceipts and collected or nil), clock)
+  local okTests, tests = pcall(function()
+    local test = getSyncTest()
+    return test and ns.History.tests(test.list(), clock) or nil
+  end)
+  if okTests then history.tests = tests end
   return {
-    history = ns.History.build(
-      ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog(), okReceipts and collected or nil),
-      function(at) return date("*t", at) end),
+    history = history,
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
     exporter = audience().lootMaster,
   }
@@ -336,6 +358,8 @@ function getSync()
         local answer = getExchange().importNight(result)
         if answer.ok then
           keepText(text)
+          local test = getSyncTest()
+          if test then pcall(test.realImported) end -- (a real copy drops the sync test's test copy)
           if councilWindows then pcall(councilWindows.main.repaint) end
         end
         return answer
@@ -367,6 +391,52 @@ local function getAwardSync()
     })
   end
   return awardSync
+end
+
+-- The sync test (net/SyncTest.lua, build 0.0.49): /im sync test, /im sync test prio and /im sync test clear make test awards and a
+-- test copy of the priorities, which go by the real syncs' code with prefixes and a store of their own (IntrepidManagerDB.synctest),
+-- after the real syncs' messages. Nil until the game is restarted after installing 0.0.49 (syncTestLoaded), and without the syncs.
+local syncTest
+function getSyncTest()
+  if not (syncTestLoaded() and newFilesLoaded() and receiptFilesLoaded()) then return nil end
+  if not syncTest then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    syncTest = ns.Net.SyncTest.new({
+      db = IntrepidManagerDB, version = addonVersion(), out = out,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      sessionOpen = function() return council ~= nil and council.sessionOpen() end,
+      yield = function()
+        local real, prio = getAwardSync(), getSync()
+        return (real ~= nil and real.active()) or (prio ~= nil and prio.active())
+      end,
+      changed = function()
+        if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
+        if councilWindows then councilWindows.main.repaint() end -- (the Priorities tab, when it shows the test copy)
+      end,
+    })
+  end
+  return syncTest
+end
+
+-- /im sync test [prio or clear]: the sync test's commands (typed only; one line in /im help).
+local SYNC_TEST_HELP = "/im sync test [prio or clear]: test awards or a test copy of the priorities for the syncs, gone in 24 hours."
+local function runSyncTest(word)
+  local test = getSyncTest()
+  if not test then
+    out(receiptFilesLoaded() and RESTART_TEST or RESTART_RECEIPTS)
+    return
+  end
+  local lines
+  if word == "" then
+    lines = test.awards()
+  elseif word == "prio" then
+    lines = test.prio()
+  elseif word == "clear" then
+    lines = test.clear()
+  else
+    lines = { SYNC_TEST_HELP }
+  end
+  for _, line in ipairs(lines) do out(line) end
 end
 
 -- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
@@ -591,6 +661,8 @@ local function getCouncilWindows()
         keepText(text)
         local sync = getSync()
         if sync then pcall(sync.imported) end -- (the guild hears of the new copy)
+        local test = getSyncTest()
+        if test then pcall(test.realImported) end -- (a real copy drops the sync test's test copy)
       end
       windows.import.update(importModel())
       windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
@@ -1063,6 +1135,7 @@ local function handle(input)
     getCouncilWindows().main.open()
   elseif command == "help" then
     out(helpText())
+    if syncTestLoaded() then out(SYNC_TEST_HELP) end
   elseif command == "version" then
     out("version " .. addonVersion())
   elseif command == "selftest" then
@@ -1080,8 +1153,11 @@ local function handle(input)
   elseif command == "sync" then
     local sync = getSync()
     local receiptSync = getAwardSync()
+    local word, rest = string.match(string.lower(argument or ""), "^(%S*)%s*(.-)$")
     if not sync then
       out(RESTART)
+    elseif word == "test" then
+      runSyncTest(rest)
     elseif argument == "send" then
       sync.imported()
       if receiptSync then receiptSync.hello("j") end
@@ -1090,6 +1166,10 @@ local function handle(input)
       for _, line in ipairs(sync.status(GetServerTime())) do out(line) end
       if receiptSync then
         for _, line in ipairs(receiptSync.status(GetServerTime())) do out(line) end
+        local test = getSyncTest()
+        if test then
+          for _, line in ipairs(test.status(GetServerTime(), getExchange().night() ~= nil)) do out(line) end
+        end
       else
         out(RESTART_RECEIPTS)
       end
@@ -1184,6 +1264,11 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
       else
         local receiptsOk, receiptsErr = pcall(function() getAwardSync().listen() end)
         if not receiptsOk then out("the receipts sync could not start listening: " .. tostring(receiptsErr)) end
+        -- (the sync test after the real syncs; its file is new in 0.0.49: /im sync test says to restart until it loads)
+        if syncTestLoaded() then
+          local testOk, testErr = pcall(function() getSyncTest().listen() end)
+          if not testOk then out("the sync test could not start listening: " .. tostring(testErr)) end
+        end
       end
     end
   end

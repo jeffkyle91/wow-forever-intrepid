@@ -1895,3 +1895,158 @@ test("after a /reload over 0.0.46 (0.0.48's new files not loaded) one line says 
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The sync test on the whole addon (build 0.0.49)
+-------------------------------------------------------------------------------------------------------------
+
+-- The stand-ins a game of the sync test needs: items by id, the tooltip, the class.
+local function syncTestPrepare(g)
+  g.env.C_Item = {
+    GetItemIconByID = function(id) return 133000 + id end,
+    GetItemInfoInstant = function(id) return id end,
+    GetItemInfo = function(item)
+      local id = tonumber(item) or tonumber(string.match(tostring(item), "item:(%d+)"))
+      return "Stand-in Item " .. id, "|cffffffff|Hitem:" .. id .. "::::::::70:::::|h[Stand-in Item " .. id .. "]|h|r", 1
+    end,
+  }
+  g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+    AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+  g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+  g.env.debugprofilestop = function() return g.clock * 1000 end
+end
+
+-- The real part of the saved variables: everything but the sync test's key, and the keys every load writes.
+local function realKeys(db)
+  local copy = {}
+  for key, value in pairs(db) do
+    if key ~= "synctest" and key ~= "positions" and key ~= "settings" then copy[key] = value end
+  end
+  return Saved.roundTrip(copy)
+end
+
+test("on the whole addon: /im sync test on a loot master below Officer Alt reaches the officer; History shows a TEST night, no export holds it", function()
+  local world = FakeChat.new()
+  local officer = load({ chat = world, prepare = syncTestPrepare })
+  local master = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = syncTestPrepare })
+  world.advance(100) -- (the login hellos)
+  local officerBefore, masterBefore = realKeys(officer.env.IntrepidManagerDB), realKeys(master.env.IntrepidManagerDB)
+  master.say("sync test")
+  is_true(string.find(master.output(), "Test: 3 test awards to you in a TEST session; the officers' addons hear of them in about 20 seconds.", 1, true) ~= nil)
+  world.advance(90)
+  is_true(string.find(officer.output(), "Test: 3 awards from Mirelle Dunmore's addon.", 1, true) ~= nil)
+  local held = {}
+  for _, award in pairs(officer.env.IntrepidManagerDB.synctest.collected.awards) do held[#held + 1] = award.item end
+  table.sort(held)
+  deep_eq(held, { "Stand-in Item 19019", "Stand-in Item 25", "Stand-in Item 6948" })
+  -- nothing real changed on either: no receipts, no awards log, no loot masters, no awards seen, no night
+  deep_eq(realKeys(officer.env.IntrepidManagerDB), officerBefore)
+  deep_eq(realKeys(master.env.IntrepidManagerDB), masterBefore)
+  eq(officer.env.IntrepidManagerDB.collected, nil)
+  -- /im sync says what test data is held
+  officer.say("sync")
+  is_true(string.find(officer.output(), "Test: 3 test awards from Mirelle Dunmore (expires in 24 h).", 1, true) ~= nil)
+  -- no export holds it, and the Raid Desk tab counts none
+  officer.say("export")
+  is_true(string.find(officer.output(), "No awards to export yet.", 1, true) ~= nil)
+  -- History: under All raids nothing; the TEST night lists the three, with no menu
+  officer.say("history")
+  is_true(officer.visible(officer.named.IntrepidManagerHistory))
+  is_true(onScreen(officer, "No awards yet.") ~= nil)
+  local _, testNight = onScreenMatch(officer, "^TEST, %d+:%d%d [AP]M$") -- (the night's second line: its place and time)
+  is_true(testNight ~= nil)
+  officer.fire(testNight, "OnClick", "LeftButton")
+  is_true(onScreen(officer, "3 test awards") ~= nil)
+  is_true(onScreen(officer, "Stand-in Item 6948") ~= nil)
+  local line = historyLine(officer, "Stand-in Item 6948")
+  officer.fire(line, "OnClick", "RightButton")
+  eq(onScreen(officer, "Change winner"), nil)
+  -- the loot master's own History lists hers in a TEST night too
+  master.say("history")
+  is_true(onScreen(master, "No awards yet.") ~= nil)
+  eq(string.find(officer.output(), "error", 1, true), nil)
+  eq(string.find(master.output(), "error", 1, true), nil)
+  deep_eq(officer.audit(), {})
+  deep_eq(master.audit(), {})
+end)
+
+test("on the whole addon: /im sync test prio shows a TEST copy in the Priorities tab; a real import drops it; clear takes it away", function()
+  local world = FakeChat.new()
+  local officer = load({ chat = world, prepare = syncTestPrepare })
+  local raider = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = syncTestPrepare })
+  world.advance(100)
+  officer.say("sync test prio")
+  is_true(string.find(officer.output(), "Test: a test copy of the priorities (14 priorities); the guild's addons take it in a few seconds.", 1, true) ~= nil)
+  world.advance(30)
+  is_true(string.find(raider.output(), "Test: a test copy of the priorities from Jorren Ashvale's addon.", 1, true) ~= nil)
+  eq(raider.env.IntrepidManagerDB.night, nil)
+  raider.say("")
+  raider.fire(tabButton(raider, "Priorities"), "OnClick", "LeftButton")
+  local headline = onScreen(raider, "TEST copy, 24 h left: 14 priorities.")
+  is_true(headline ~= nil)
+  local warn = raider.ns.UI.Kit.new({}).colors.warn
+  eq(raider.state(headline).textColor[1], warn[1])
+  is_true(onScreen(raider, "Blade of the Fixture") ~= nil)
+  raider.say("sync")
+  is_true(string.find(raider.output(), "Test: a test copy from Jorren Ashvale (expires in 24 h).", 1, true) ~= nil)
+  -- the officer's own tab shows it too
+  officer.say("")
+  officer.fire(tabButton(officer, "Priorities"), "OnClick", "LeftButton")
+  is_true(onScreen(officer, "TEST copy, 24 h left: 14 priorities.") ~= nil)
+  -- a real copy pasted in the import window: the tab shows it, the test copy is gone
+  officer.say("import")
+  local box = findBelow(officer, officer.named.IntrepidManagerImport, function(mine) return mine.kind == "EditBox" end)
+  officer.paste(box, read_file(SPEC .. "fixtures/night-small.j.txt"))
+  officer.advance(1)
+  officer.fire(buttonWith(officer, "Import"), "OnClick", "LeftButton")
+  eq(officer.env.IntrepidManagerDB.night.id, "n-7fq2kd91xw")
+  eq(officer.env.IntrepidManagerDB.synctest.copy, nil)
+  officer.say("sync")
+  eq(string.find(officer.output(), "your test copy", 1, true), nil)
+  -- the raider clears what she holds
+  raider.say("sync test clear")
+  is_true(string.find(raider.output(), "Test: cleared the test copy from Jorren Ashvale.", 1, true) ~= nil)
+  raider.say("sync test clear")
+  is_true(string.find(raider.output(), "Test: nothing to clear.", 1, true) ~= nil)
+  raider.fire(tabButton(raider, "Priorities"), "OnClick", "LeftButton")
+  eq(onScreen(raider, "TEST copy, 24 h left: 14 priorities."), nil)
+  is_true(onScreen(raider, "No priorities in the addon yet.") ~= nil)
+  eq(string.find(officer.output(), "error", 1, true), nil)
+  eq(string.find(raider.output(), "error", 1, true), nil)
+  deep_eq(officer.audit(), {})
+  deep_eq(raider.audit(), {})
+end)
+
+test("/im help has one line for /im sync test; /im sync test with another word says what it takes", function()
+  local game = loadWithMain()
+  game.say("help")
+  local lines = 0
+  for _, line in ipairs(game.printed) do
+    if string.find(line, "/im sync test", 1, true) then lines = lines + 1 end
+  end
+  eq(lines, 1)
+  is_true(string.find(game.output(), "/im sync test [prio or clear]: test awards or a test copy of the priorities for the syncs, gone in 24 hours.", 1, true) ~= nil)
+  game.say("sync test what")
+  eq(game.printed[#game.printed], "|cff66ccffIntrepid Manager:|r /im sync test [prio or clear]: test awards or a test copy of the priorities for the syncs, gone in 24 hours.")
+  local raider = loadWithMain({ raider = true })
+  raider.say("help")
+  is_true(string.find(raider.output(), "/im sync test [prio or clear]", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("after a /reload over 0.0.48 (0.0.49's new file not loaded) /im sync test says to restart; /im sync and help are as before", function()
+  local game = loadWithMain({ skip = { ["net/SyncTest.lua"] = true } })
+  eq(string.find(game.output(), "could not start", 1, true), nil)
+  game.say("sync test")
+  eq(game.printed[#game.printed], "|cff66ccffIntrepid Manager:|r restart the game to finish installing this build: a /reload does not load its new files (the sync test waits until then).")
+  local before = #game.printed
+  game.say("sync")
+  is_true(#game.printed >= before + 3)
+  eq(string.find(game.output(), "Test: ", 1, true), nil)
+  game.say("help")
+  eq(string.find(game.output(), "/im sync test [prio", 1, true), nil)
+  game.say("history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)

@@ -139,7 +139,8 @@ local DEFAULT_DAYS = 14
 --   * `only` set (award id -> true): those awards, whatever else (a night or a raid exported from the loot history).
 -- Returns { awards = {...} in log order, count, new = awards the night does not know, changed = awards the night knows
 -- in an older revision, kinds = "new", "changed" or false for each award, in the same order }. "Changed" is what the window shows
--- as "4 changed since the night was copied".
+-- as "4 changed since the night was copied". An award with `test` (the sync test's, spec draft 10) is never selected, whatever is
+-- asked.
 function Awards.select(log, night, now, all, only)
   local result = { awards = {}, count = 0, new = 0, changed = 0, kinds = {} }
   local known, phase = {}, nil
@@ -150,7 +151,9 @@ function Awards.select(log, night, now, all, only)
   for _, award in ipairs(log) do
     local knownRev = known[award.id]
     local keep
-    if only then
+    if award.test ~= nil then
+      keep = false
+    elseif only then
       keep = only[award.id] == true
     elseif all then
       keep = true

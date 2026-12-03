@@ -12,6 +12,8 @@
 -- Night.signature(priority, byK, undated)  a priority's content as one string, its lines by roster id (undated: no received dates)
 -- Night.write(result, options)       the night string again, from the rows that passed the checks (options.notes = false: without the
 --                                    council notes), for the priority sync to pass a copy on
+-- Night.isTest(model)                whether a night is a test copy of the sync test (build 0.0.49): the addon made it, and its `by`
+--                                    ends in Night.TEST_BY; never imported as the night (game/Exchange refuses it)
 --
 -- A check never raises for bad input and never changes the payload. It returns
 --   { ok = false, code = "E_PAYLOAD", message = "..." }   a top-level field is wrong: keep the current night
@@ -44,6 +46,13 @@ local ZONE_NAME = 80 -- code points of a zone's name (draft 7: the Raid Desk kee
 local DECISIONS = { council = true, roll = true, other = true }
 local OLD_AFTER = 18 * 3600 -- seconds (spec section 4)
 Night.OLD_AFTER = OLD_AFTER
+Night.TEST_BY = " test" -- the end of a test copy's `by` ("IntrepidManager/0.0.49 test"): the sync test made it (net/SyncTest)
+
+-- Whether `model` (a night's payload) is a test copy of the sync test: made by the addon, its `by` ending in Night.TEST_BY.
+function Night.isTest(model)
+  if type(model) ~= "table" or type(model.by) ~= "string" then return false end
+  return string.find(model.by, "^IntrepidManager/") ~= nil and string.sub(model.by, -#Night.TEST_BY) == Night.TEST_BY
+end
 
 -- Top-level fields: a wrong one means nothing in the string can be trusted. Returns what is wrong, or nil.
 local function headerProblem(m)

@@ -81,6 +81,10 @@
 -- The export holds the receipts too (context.collected: the awards other loot masters' addons passed on, core/Collected), in time
 -- order with this account's own, by the same rules (spec section 6.1): the loot owner exports them all from his addon.
 --
+-- The sync test (build 0.0.49, net/SyncTest) keeps its test awards and its test copy apart, in db.synctest. Should one ever reach
+-- this code, it is refused: an award with test = true is never in an export (Awards.select), and a test copy of the priorities
+-- (Night.isTest) is never imported as the night.
+--
 -- A label (the same decision) is the name the loot master gave a session or a raid: Custom at Start (it starts as the date), or
 -- Rename in the loot history. Every award keeps it as `label` (spec section 6.1, draft 5: the Raid Desk shows it where the dungeon
 -- goes, and the loot history shows it in place of the dungeon or raid). A rename is a new revision of each award.
@@ -346,6 +350,7 @@ function Exchange.new(context)
     if type(result) ~= "table" or not result.ok or type(result.model) ~= "table" then
       return { ok = false, message = "That string does not read as a night." }
     end
+    if Night.isTest(result.model) then return { ok = false, message = "That is a test copy (/im sync test prio): it is not imported." } end
     local at = now()
     local held = db.night
     local info = Night.summary(result, at, nil, held)
@@ -981,8 +986,8 @@ function Exchange.new(context)
     local list, i, j = {}, 1, 1
     while i <= #own or j <= #others do
       local mine, other = own[i], others[j]
-      if other and ids[other.id] then
-        j = j + 1
+      if other and (ids[other.id] or other.test ~= nil) then
+        j = j + 1 -- (a test award never reaches the receipts; one that did is left out all the same)
       elseif mine and (not other or (mine.at or 0) <= (other.at or 0)) then
         list[#list + 1] = mine
         i = i + 1

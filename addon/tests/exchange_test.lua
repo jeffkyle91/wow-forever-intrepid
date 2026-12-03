@@ -1144,3 +1144,21 @@ test("the export holds the receipts with this account's awards, in time order, b
   eq(exchange.exportModel(false).count, 0)
   eq(exchange.exportModel(true).others, 2)
 end)
+
+test("the export leaves out a test award that reached the receipts, and the import refuses a test copy of the priorities", function()
+  local test = { id = "t-tpt2u0-iiii-1", rev = 1796866900, session = "t-tpt2u0-iiii", at = 1796866900, date = "2026-12-09",
+    itemId = 25, item = "Test Item 25", to = "Bram Tollet", decision = "other", label = "TEST", master = "Bram Tollet",
+    delivery = { state = "assigned" }, test = true }
+  local exchange = engine({ collected = function() return { test } end })
+  eq(exchange.exportModel(true).count, 0)
+  eq(exchange.exportModel(false).count, 0)
+  eq(exchange.exportModel(false, { ids = { [test.id] = true }, label = "TEST" }).count, 0)
+  local text = Night.encode({ schema = 1, id = "n-tpt2u0-iiii", at = 1796866900, by = "IntrepidManager/0.0.49 test", phase = 1,
+    roster = {}, priorities = {} })
+  local answer = exchange.importNight(Night.read(text))
+  eq(answer.ok, false)
+  eq(exchange.night(), nil)
+  is_true(Night.isTest(Night.read(text).model))
+  eq(Night.isTest(Night.read(NIGHT_TEXT).model), false)
+  eq(Night.isTest({ by = "RaidDesk/2026.12.09 test" }), false)
+end)

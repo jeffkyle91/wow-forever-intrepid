@@ -122,6 +122,19 @@ describe('the addon string as rows (exchange-v0 section 6.3)', () => {
       assert.equal(preview([raw({ raid: 'raid-1209' })], [], {}, { raids: [raid([{ name: 'Bad · Name' }])] })[0]?.award?.encounter, 'First Boss')
       assert.equal(preview([raw({ raid: 'raid-1209' })], [], {}, { raids: [raid([{ name: 'x'.repeat(115) }])] })[0]?.award?.encounter, 'First Boss', 'too long together: the boss alone')
     })
+    it("names the place by the award's label (draft 5) when it has one, in the raid's zone's stead", () => {
+      const raids = [raid([{ name: 'Hollow Test Barrow' }])]
+      assert.equal(preview([raw({ raid: 'raid-1209', label: ' Alt run ' })], [], {}, { raids })[0]?.award?.encounter, 'Alt run · First Boss')
+      assert.equal(preview([raw({ label: 'Alt run' })])[0]?.award?.encounter, 'Alt run · First Boss', 'with no raid the app has')
+      assert.equal(preview([raw({ raid: 'raid-1209', label: '  ' })], [], {}, { raids })[0]?.award?.encounter, 'Hollow Test Barrow · First Boss', 'a blank label is none')
+      assert.equal(preview([raw({ label: 'Bad · Label' })])[0]?.award?.encounter, 'First Boss')
+      assert.equal(preview([raw({ label: 'x'.repeat(60), encounter: 'y'.repeat(60) })])[0]?.award?.encounter, 'y'.repeat(60), 'too long together: the boss alone')
+      assert.equal(rowsOf(stringOf(raw({ label: 'Alt run' })))[0]?.cells.dungeon, 'Alt run', 'shown where a sheet has its dungeon')
+    })
+    it('a label renamed in the addon after the import is no conflict: the place is named once (exchange-v0 section 6.3)', () => {
+      const [row] = preview([raw({ rev: R2, label: 'Renamed run' })], [imported({ label: 'Alt run' })])
+      assert.equal(row?.category, 'duplicate')
+    })
   })
 
   describe('the recipient', () => {

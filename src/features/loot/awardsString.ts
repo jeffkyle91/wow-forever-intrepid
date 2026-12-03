@@ -35,6 +35,8 @@ export type AddonAward = {
   priority?: string
   /** The boss name. */
   encounter?: string
+  /** The name the loot master gave the award's session or raid in the addon (draft 5): the award's place, in the dungeon's stead. */
+  label?: string
   note?: string
   /** `status: removed`: the loot master removed it in the game. */
   removed: boolean
@@ -89,6 +91,7 @@ export function awardProblems(award: Loose): string[] {
   check('encounter', isText(award.encounter, 120, false))
   check('npcId', optional(award.npcId, isGameId))
   check('zoneId', optional(award.zoneId, isGameId))
+  check('label', isText(award.label, 60, false))
   check('note', isText(award.note, 500, false))
   const delivery = award.delivery
   check('delivery', isObject(delivery) && (delivery.state === 'assigned' || (delivery.state === 'received' && isExchangeInt(delivery.at) && HOW.includes(delivery.how))))
@@ -138,6 +141,7 @@ function awardOf(entry: Loose): AddonAward {
   if (entry.decision !== undefined) award.decision = entry.decision as AddonDecision
   if (text(entry.priority) !== undefined) award.priority = entry.priority as string
   if (text(entry.encounter) !== undefined) award.encounter = entry.encounter as string
+  if (text(entry.label) !== undefined) award.label = entry.label as string
   if (text(entry.note) !== undefined) award.note = entry.note as string
   return award
 }

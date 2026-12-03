@@ -140,15 +140,15 @@ const NO_CELLS: SheetCells = { raidDate: '', character: '', item: '', itemId: ''
 
 /**
  * The awards of an addon paste as rows: the document id is `addon-` and the award's id (design section 6), and the cells hold the award as text for
- * the preview (the date, the name the game showed, the item, its id, the boss, how it was decided, the note). An award the content check rejected is
- * an Error row with no id; its item and name are shown when the string had them.
+ * the preview (the date, the name the game showed, the item, its id, the label as the dungeon, the boss, how it was decided, the note). An award the
+ * content check rejected is an Error row with no id; its item and name are shown when the string had them.
  */
 export function identifyAddonRows(reads: readonly AddonRead[]): IdentifiedRow[] {
   return reads.map((read): IdentifiedRow => {
     const award = read.award
     if (!award) return { rowNo: read.rowNo, cells: { ...NO_CELLS, item: read.item ?? '', character: read.to ?? '' }, extraCells: false, sourceId: '', unreadable: unreadableText(read.problem ?? 'unknown') }
     const cells: SheetCells = {
-      ...NO_CELLS, raidDate: award.date, character: award.to, item: award.item, itemId: String(award.itemId), boss: award.encounter ?? '',
+      ...NO_CELLS, raidDate: award.date, character: award.to, item: award.item, itemId: String(award.itemId), dungeon: award.label ?? '', boss: award.encounter ?? '',
       decidedBy: award.decision ? decisionLabel(award.decision) : '', note: award.note ?? '',
     }
     return { rowNo: read.rowNo, cells, extraCells: false, sourceId: `${ADDON_ID_PREFIX}${award.id}`, addon: award }
@@ -231,8 +231,9 @@ type AddonFields = Pick<NewImportedAward, 'item' | 'encounter' | 'awardedAt' | '
 
 /**
  * The award fields an addon row gives, and every problem with them. The raid date is the date of the raid `raid` names when the app has it (a raid
- * past midnight keeps its own date), else the loot master's `date`; it is never filled in with today. The place is the raid's zone when the raid has
- * exactly one, joined with the boss as Record loot does, else the boss alone. The priority is kept as reference text (`sourcePriority`), never a
+ * past midnight keeps its own date), else the loot master's `date`; it is never filled in with today. The place is the award's `label` (exchange-v0
+ * draft 5) when it has one, else the raid's zone when the raid has exactly one, joined with the boss as Record loot does, else the boss alone; a place
+ * that holds the separator, or is too long together with the boss, is left out. The priority is kept as reference text (`sourcePriority`), never a
  * line or a snapshot (design section 5).
  */
 export function addonFields(award: AddonAward, raids: ReadonlyMap<string, ImportRaid>, today: string): { fields: AddonFields; problems: string[] } {
@@ -244,7 +245,8 @@ export function addonFields(award: AddonAward, raids: ReadonlyMap<string, Import
   const item = award.item.trim()
   if (item.length > MANUAL_ITEM_MAX) problems.push(`The item can be up to ${MANUAL_ITEM_MAX} characters.`)
   const boss = (award.encounter ?? '').trim()
-  const place = raid?.zones?.length === 1 ? raid.zones[0].name.trim() : ''
+  const label = (award.label ?? '').trim()
+  const place = label || (raid?.zones?.length === 1 ? raid.zones[0].name.trim() : '')
   const joined = place && !place.includes(SEPARATOR) ? encounterOf(place, boss) : boss
   const encounter = joined.length <= MANUAL_ENCOUNTER_MAX ? joined : boss
   if (encounter.length > MANUAL_ENCOUNTER_MAX) problems.push(`The boss can be up to ${MANUAL_ENCOUNTER_MAX} characters.`)

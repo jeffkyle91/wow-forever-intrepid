@@ -83,6 +83,10 @@ describe('the awards content check (section 6.1, fixtures/content-cases.json)', 
     const award = { ...model.awards[0], item: ' ', decision: 'coin-flip' }
     assert.deepEqual(awardProblems(award), ['item', 'decision'])
     assert.deepEqual(awardProblems(model.awards[0]!), [])
+    assert.deepEqual(awardProblems({ ...model.awards[0], label: 'x'.repeat(61) }), ['label'], 'a label is text of up to 60 (draft 5)')
+    assert.deepEqual(awardProblems({ ...model.awards[0], label: 7 }), ['label'])
+    assert.deepEqual(awardProblems({ ...model.awards[0], label: '🎉'.repeat(60) }), [], 'counted in code points')
+    assert.deepEqual(awardProblems({ ...model.awards[0], label: '' }), [], 'blank is fine: it is not required')
     assert.equal(unreadableText('item, decision'), "This award can't be read (item, decision). Tell the addon maintainers.")
   })
 })
@@ -102,6 +106,8 @@ describe('readAwardsPaste', () => {
     assert.equal(paste.awards[1]?.award?.decision, undefined)
     assert.equal(paste.awards[2]?.award?.to, 'Zoë Ærinwald')
     assert.equal(paste.awards[4]?.award?.removed, true)
+    assert.equal(paste.awards[4]?.award?.label, 'Alt run', 'the name the loot master gave it (draft 5)')
+    assert.equal(paste.awards[0]?.award && 'label' in paste.awards[0].award, false, 'left out when absent')
   })
 
   it('keeps a rejected award in its place, with the fields that failed and the item and name it had', () => {
@@ -109,10 +115,11 @@ describe('readAwardsPaste', () => {
     assert.equal(paste.ok, true)
     if (!paste.ok) return
     const rejected = paste.awards.filter((read) => !read.award)
-    assert.equal(rejected.length, 4)
+    assert.equal(rejected.length, 5)
     assert.ok(rejected.every((read) => typeof read.problem === 'string' && read.problem !== ''))
     assert.ok(rejected.some((read) => read.problem === 'an id used before in this string'))
     assert.ok(rejected.some((read) => read.item === "Matron's Ring of Visitors"))
+    assert.ok(rejected.some((read) => read.problem === 'label'), 'a label over 60 characters (draft 5)')
   })
 
   it('numbers the awards of two strings pasted together on from the first', () => {

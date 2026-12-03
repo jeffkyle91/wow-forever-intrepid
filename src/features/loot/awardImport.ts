@@ -140,8 +140,8 @@ const NO_CELLS: SheetCells = { raidDate: '', character: '', item: '', itemId: ''
 
 /**
  * The awards of an addon paste as rows: the document id is `addon-` and the award's id (design section 6), and the cells hold the award as text for
- * the preview (the date, the name the game showed, the item, its id, the label as the dungeon, the boss, how it was decided, the note). An award the
- * content check rejected is an Error row with no id; its item and name are shown when the string had them.
+ * the preview (the date, the name the game showed, the item, its id, the label as the dungeon, the boss, how it was decided, the note, the loot master
+ * as Recorded by). An award the content check rejected is an Error row with no id; its item and name are shown when the string had them.
  */
 export function identifyAddonRows(reads: readonly AddonRead[]): IdentifiedRow[] {
   return reads.map((read): IdentifiedRow => {
@@ -149,7 +149,7 @@ export function identifyAddonRows(reads: readonly AddonRead[]): IdentifiedRow[] 
     if (!award) return { rowNo: read.rowNo, cells: { ...NO_CELLS, item: read.item ?? '', character: read.to ?? '' }, extraCells: false, sourceId: '', unreadable: unreadableText(read.problem ?? 'unknown') }
     const cells: SheetCells = {
       ...NO_CELLS, raidDate: award.date, character: award.to, item: award.item, itemId: String(award.itemId), dungeon: award.label ?? '', boss: award.encounter ?? '',
-      decidedBy: award.decision ? decisionLabel(award.decision) : '', note: award.note ?? '',
+      decidedBy: award.decision ? decisionLabel(award.decision) : '', note: award.note ?? '', recordedBy: award.master?.trim() ?? '',
     }
     return { rowNo: read.rowNo, cells, extraCells: false, sourceId: `${ADDON_ID_PREFIX}${award.id}`, addon: award }
   })
@@ -227,14 +227,15 @@ export function rowFields(cells: SheetCells, today: string): { fields: RowFields
 // Addon rows (design section 8, exchange-v0 section 6.3). The content check (awardsString.ts) has already refused what the spec refuses; these are
 // the app's own checks, worded like the spreadsheet's.
 
-type AddonFields = Pick<NewImportedAward, 'item' | 'encounter' | 'awardedAt' | 'awardNote' | 'decision' | 'itemId' | 'sourceRev' | 'sourcePriority'>
+type AddonFields = Pick<NewImportedAward, 'item' | 'encounter' | 'awardedAt' | 'awardNote' | 'decision' | 'itemId' | 'sourceRev' | 'sourcePriority' | 'recordedBy'>
 
 /**
  * The award fields an addon row gives, and every problem with them. The raid date is the date of the raid `raid` names when the app has it (a raid
  * past midnight keeps its own date), else the loot master's `date`; it is never filled in with today. The place is the award's `label` (exchange-v0
  * draft 5) when it has one, else the raid's zone when the raid has exactly one, joined with the boss as Record loot does, else the boss alone; a place
  * that holds the separator, or is too long together with the boss, is left out. The priority is kept as reference text (`sourcePriority`), never a
- * line or a snapshot (design section 5).
+ * line or a snapshot (design section 5). Recorded by is the award's `master` (exchange-v0 draft 9), trimmed as a spreadsheet's cells are; the
+ * content check counted it in code points, and the app's own limit counts UTF-16 units, as it does for the item and the sheet's Recorded by.
  */
 export function addonFields(award: AddonAward, raids: ReadonlyMap<string, ImportRaid>, today: string): { fields: AddonFields; problems: string[] } {
   const problems: string[] = []
@@ -252,8 +253,14 @@ export function addonFields(award: AddonAward, raids: ReadonlyMap<string, Import
   if (encounter.length > MANUAL_ENCOUNTER_MAX) problems.push(`The boss can be up to ${MANUAL_ENCOUNTER_MAX} characters.`)
   const awardNote = award.note ?? ''
   if (awardNote.length > MANUAL_NOTE_MAX) problems.push(`The note can be up to ${MANUAL_NOTE_MAX} characters.`)
+  const recordedBy = (award.master ?? '').trim()
+  if (recordedBy.length > RECORDED_BY_MAX) problems.push(`Recorded by can be up to ${RECORDED_BY_MAX} characters.`)
   return {
-    fields: { item, encounter, awardedAt, awardNote, decision: award.decision ?? 'other', itemId: award.itemId, sourceRev: award.rev, ...(award.priority !== undefined ? { sourcePriority: award.priority } : {}) },
+    fields: {
+      item, encounter, awardedAt, awardNote, decision: award.decision ?? 'other', itemId: award.itemId, sourceRev: award.rev,
+      ...(award.priority !== undefined ? { sourcePriority: award.priority } : {}),
+      ...(recordedBy ? { recordedBy } : {}),
+    },
     problems,
   }
 }
@@ -545,6 +552,7 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
     item: fields.item, encounter: fields.encounter, recipient: character.name, recipientId: character.id, awardedAt: fields.awardedAt, awardNote: fields.awardNote,
     decision: fields.decision, phaseNo, sourceKind: 'addon', sourceId: row.sourceId, sourceRev: award.rev, itemId: fields.itemId,
     ...(fields.sourcePriority !== undefined ? { sourcePriority: fields.sourcePriority } : {}),
+    ...(fields.recordedBy !== undefined ? { recordedBy: fields.recordedBy } : {}),
   })
 
   if (saved) {

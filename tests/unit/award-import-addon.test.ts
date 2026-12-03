@@ -8,7 +8,10 @@ import {
   type IdentifiedRow, type ImportChoices, type ImportContext, type ImportEdit, type LastChange, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { OLDER_COPY_SAVED, SAVED_MEANWHILE, saveImport, type ImportWriters } from '../../src/features/loot/awardImportSave.ts'
-import { readAwardsPaste } from '../../src/features/loot/awardsString.ts'
+import { readAwardsPaste, unreadableText } from '../../src/features/loot/awardsString.ts'
+import { describeEntry } from '../../src/features/loot/auditText.ts'
+import { provenanceLine } from '../../src/features/loot/provenance.ts'
+import { describeCreate, importedAwardCreateFields } from '../../src/shared/game/lootAudit.ts'
 import { envelope } from '../../src/features/loot/nightString.ts'
 import { readSheet, SHEET_COLUMNS } from '../../src/features/loot/sheetReader.ts'
 
@@ -472,6 +475,84 @@ describe('addonFields', () => {
     const { fields, problems } = addonFields({ id: 'a', rev: 1, date: '2026-12-09', itemId: 1, item: '  Example Helm ', to: 'x', decision: 'other', note: ' a note ', removed: false }, new Map(), TODAY)
     assert.deepEqual(problems, [])
     assert.deepEqual(fields, { item: 'Example Helm', encounter: '', awardedAt: '2026-12-09', awardNote: ' a note ', decision: 'other', itemId: 1, sourceRev: 1 })
+  })
+})
+
+// An award's `master` (exchange-v0 draft 9, ADDON-004, #221; the loot owner's decision 3a): the full name of the loot master who made it, saved as
+// Recorded by. Optional, at any position in the award; when there, 1 to 60 code points, not blank, no NUL, else that award is an Error row. It is never
+// compared, so a later copy that adds it or names another loot master changes nothing.
+describe("the loot master who made the award (master): Recorded by", () => {
+  const MASTER = 'Garrick Vole'
+  it('is saved as Recorded by at 1 and at 60 code points, trimmed as a sheet cell is, and shown in the row', () => {
+    assert.equal(preview([raw({ master: 'G' })])[0]?.award?.recordedBy, 'G')
+    assert.equal(preview([raw({ master: 'x'.repeat(60) })])[0]?.award?.recordedBy, 'x'.repeat(60))
+    const [row] = preview([raw({ master: ` ${MASTER} ` })])
+    assert.deepEqual([row?.category, row?.award?.recordedBy, row?.cells.recordedBy], ['new', MASTER, MASTER])
+  })
+
+  it('is read at any position in the award', () => {
+    const { master: _, ...rest } = raw({ master: MASTER })
+    const [id, ...after] = Object.entries(rest)
+    const middle = Object.fromEntries([id!, ...after.slice(0, 6), ['master', MASTER], ...after.slice(6)])
+    for (const award of [{ master: MASTER, ...rest }, middle, { ...rest, master: MASTER }]) {
+      assert.equal(preview([award])[0]?.award?.recordedBy, MASTER, Object.keys(award).indexOf('master').toString())
+    }
+  })
+
+  it('makes only that award an Error row when it is over 60, blank, empty, not text, or holds a NUL', () => {
+    for (const bad of ['x'.repeat(61), '   ', '', 7, ['Garrick Vole'], { name: MASTER }, 'Garrick\u0000Vole']) {
+      const rows = preview([raw({ master: bad }), raw({ id: 's-tpt2u0-q4tz-2', item: 'Example Band', master: MASTER })])
+      assert.deepEqual(rows.map((row) => [row.category, row.reason]), [['error', unreadableText('master')], ['new', '']], JSON.stringify(bad))
+    }
+    assert.equal(unreadableText('master'), "This award can't be read (master). Tell the addon maintainers.")
+  })
+
+  it('may be left out, and null or false is left out too (exchange-v0 section 3): no Recorded by', () => {
+    for (const award of [raw(), raw({ master: null }), raw({ master: false })]) {
+      const [row] = preview([award])
+      assert.deepEqual([row?.category, row?.award && 'recordedBy' in row.award, row?.cells.recordedBy], ['new', false, ''])
+    }
+  })
+
+  it("counts the spec's 60 in code points and the app's 60 in UTF-16 units, as for the item: 60 emoji read, but can't be saved", () => {
+    const [astral] = preview([raw({ master: '🎉'.repeat(60) })])
+    assert.deepEqual([astral?.category, astral?.problems], ['error', ['Recorded by can be up to 60 characters.']])
+    assert.equal(preview([raw({ master: '🎉'.repeat(30) })])[0]?.award?.recordedBy, '🎉'.repeat(30), '60 UTF-16 units')
+    assert.equal(preview([raw({ master: 'Zoë Ærinwald'.padEnd(60, 'ë') })])[0]?.award?.recordedBy?.length, 60, 'letters that are not ASCII count once')
+    assert.equal(preview([raw({ master: '🎉'.repeat(61) })])[0]?.reason, unreadableText('master'), 'over 60 code points: the content check')
+  })
+
+  it("reaches the saved award, its Log entry, and the line Recently recorded and Fix receipt show", async () => {
+    const rows = rowsOf(stringOf(raw({ master: MASTER })))
+    const confirmed = planImport(rows, context())
+    const award = confirmed.imports[0]?.award
+    assert.equal(award?.recordedBy, MASTER)
+    const saved: NewImportedAward[] = []
+    await saveImport(confirmed, previewImport(rows, context()), {
+      importAward: async (write) => { saved.push(write) },
+      correctAward: async () => assert.fail('no edit'),
+      removeAward: async () => assert.fail('no removal'),
+    })
+    assert.equal(saved[0]?.recordedBy, MASTER)
+    const logged = describeCreate(saved[0]!, importedAwardCreateFields)
+    assert.ok(logged.changed.includes('recordedBy'))
+    assert.equal(logged.after.recordedBy, MASTER)
+    const { details } = describeEntry({ id: 'x', at: null, by: 'uid-leader-a', byName: 'Jorren Ashvale', targetType: 'award', targetId: saved[0]!.sourceId, rev: 1, action: 'create', item: 'Example Helm', reason: '', before: {}, ...logged }, () => 'Launch')
+    assert.equal(details[0], `Imported from the addon by Jorren Ashvale · decided 2026-12-09 · recorded by ${MASTER}`)
+    assert.equal(provenanceLine(savedAs(saved[0]!)), `Imported from the addon · decided 2026-12-09 · recorded by ${MASTER}`)
+  })
+
+  it('is never compared: a copy that adds it, or names another loot master, is still a Duplicate and writes nothing', () => {
+    const without = imported()
+    for (const copy of [raw({ master: MASTER }), raw({ rev: R2, master: MASTER })]) {
+      const [row] = preview([copy], [without])
+      assert.deepEqual([row?.category, row?.reason], ['duplicate', 'already imported'])
+      const planned = plan([copy], [without])
+      assert.deepEqual([planned.imports, planned.edits, planned.counts.writes], [[], [], 0])
+    }
+    const withMaster = imported({ master: MASTER })
+    assert.equal(withMaster.recordedBy, MASTER)
+    assert.equal(preview([raw({ rev: R2, master: 'Jorren Ashvale' })], [withMaster])[0]?.category, 'duplicate')
   })
 })
 

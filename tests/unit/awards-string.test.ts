@@ -87,6 +87,18 @@ describe('the awards content check (section 6.1, fixtures/content-cases.json)', 
     assert.deepEqual(awardProblems({ ...model.awards[0], label: 7 }), ['label'])
     assert.deepEqual(awardProblems({ ...model.awards[0], label: '🎉'.repeat(60) }), [], 'counted in code points')
     assert.deepEqual(awardProblems({ ...model.awards[0], label: '' }), [], 'blank is fine: it is not required')
+  })
+
+  it("checks an award's master as draft 9 has it: optional, and when there 1 to 60 code points, not blank, no NUL", () => {
+    const model = JSON.parse(fixture('awards-small.model.json')) as { awards: Record<string, unknown>[] }
+    const award = model.awards[0]!
+    for (const good of ['G', 'x'.repeat(60), '🎉'.repeat(60), ' Garrick Vole ', 'Zoë Ærinwald']) assert.deepEqual(awardProblems({ ...award, master: good }), [], good)
+    for (const bad of ['x'.repeat(61), '🎉'.repeat(61), '', '  ', 7, true, ['Garrick Vole'], 'Garrick\u0000Vole']) assert.deepEqual(awardProblems({ ...award, master: bad }), ['master'], JSON.stringify(bad))
+    assert.deepEqual(awardProblems({ ...award, master: 'x'.repeat(61), item: ' ' }), ['item', 'master'], 'in table order')
+    const paste = readAwardsPaste(seal({ schema: 1, id: 'a-test-0001', at: 1796875200, by: 'IntrepidManager/test', awards: [{ master: ' Garrick Vole ', ...award }, { ...award, id: 's-two-aaaa-1' }] }))
+    assert.equal(paste.ok, true)
+    if (!paste.ok) return
+    assert.deepEqual(paste.awards.map((read) => read.award?.master), [' Garrick Vole ', undefined], 'kept as written; left out when absent')
     assert.equal(unreadableText('item, decision'), "This award can't be read (item, decision). Tell the addon maintainers.")
   })
 })

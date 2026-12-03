@@ -10,7 +10,10 @@ import { SHEET_COLUMNS } from './sheetReader.ts'
 export type AddonDecision = 'council' | 'roll' | 'other'
 export type AddonPseudo = 'disenchant' | 'guild-bank'
 
-/** One award of an awards string, as section 6.1 has it, with only what the importer uses (session, npcId, zoneId and delivery are read, not kept). */
+/**
+ * One award of an awards string, as section 6.1 has it, with only what the importer uses (session, npcId, zoneId and delivery are read, not kept).
+ * `master` is draft 9's (ADDON-004, #221), which docs/spec/exchange-v0.md and its fixtures get with that work.
+ */
 export type AddonAward = {
   /** The addon's award id: unique forever. The app's document id is `addon-` + this. */
   id: string
@@ -37,6 +40,8 @@ export type AddonAward = {
   encounter?: string
   /** The name the loot master gave the award's session or raid in the addon (draft 5): the award's place, in the dungeon's stead. */
   label?: string
+  /** The full name of the loot master who made the award, as the game showed it (draft 9, ADDON-004): the app's Recorded by. */
+  master?: string
   note?: string
   /** `status: removed`: the loot master removed it in the game. */
   removed: boolean
@@ -92,6 +97,8 @@ export function awardProblems(award: Loose): string[] {
   check('npcId', optional(award.npcId, isGameId))
   check('zoneId', optional(award.zoneId, isGameId))
   check('label', isText(award.label, 60, false))
+  // The loot master who made the award (draft 9): when there, 1 to 60 code points, not blank, no NUL. A build before 0.0.48 leaves it out.
+  check('master', optional(award.master, (value) => isText(value, 60)))
   check('note', isText(award.note, 500, false))
   const delivery = award.delivery
   check('delivery', isObject(delivery) && (delivery.state === 'assigned' || (delivery.state === 'received' && isExchangeInt(delivery.at) && HOW.includes(delivery.how))))
@@ -142,6 +149,7 @@ function awardOf(entry: Loose): AddonAward {
   if (text(entry.priority) !== undefined) award.priority = entry.priority as string
   if (text(entry.encounter) !== undefined) award.encounter = entry.encounter as string
   if (text(entry.label) !== undefined) award.label = entry.label as string
+  if (text(entry.master) !== undefined) award.master = entry.master as string
   if (text(entry.note) !== undefined) award.note = entry.note as string
   return award
 }

@@ -563,6 +563,28 @@ test("a boss fight and the loot master's own loot session pause the test sending
   eq(testAwards(jorren), 3)
 end)
 
+test("a test copy that comes in during this player's own loot session waits for it to end, as a real copy does", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  scene.world.advance(70)
+  mirelle.open = true
+  jorren.test.prio()
+  scene.world.advance(60)
+  eq(copyId(mirelle), nil)
+  local waits = false
+  for _, line in ipairs(mirelle.test.prioSync.status()) do
+    if line == "A newer copy waits for the loot session to end." then waits = true end
+  end
+  is_true(waits)
+  eq(#sent(scene, "Mirelle Dunmore", "IMPrioT1", "W"), 1) -- (it came whole: it is tried again, never asked for again)
+  mirelle.open = false
+  scene.world.advance(40)
+  eq(copyId(mirelle), copyId(jorren))
+  is_true(said(mirelle, "Test: a test copy of the priorities from Jorren Ashvale's addon."))
+  eq(#sent(scene, "Mirelle Dunmore", "IMPrioT1", "W"), 1)
+end)
+
 test("an officer who went quiet is asked again later, the wait doubling, as the real sync does", function()
   local lost = true
   local scene = guild({ world = { drop = function(delivery)

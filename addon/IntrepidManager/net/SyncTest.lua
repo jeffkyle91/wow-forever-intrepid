@@ -244,7 +244,12 @@ function SyncTest.new(context)
     return true
   end
 
+  -- While this player's own loot session is open the copy waits, as a real copy's import does (game/Exchange), and the priority
+  -- sync tries it again every PrioSync.RETRY seconds.
   local function takeCopy(text, result, from)
+    if context.sessionOpen and context.sessionOpen() == true then
+      return { ok = false, message = "Finish or cancel the open session first." }
+    end
     local model = result.model
     local cleared = #model.priorities == 0
     data(true).copy = {

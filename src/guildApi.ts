@@ -37,8 +37,10 @@ import { isReadinessChecklist, normalizeReadiness, readinessProgress, type Readi
 import { normalizeCharacterRequest, type CharacterProposal, type CharacterRequest } from './shared/characters/requests'
 export type { PlayerRecord } from './shared/game/players'
 
-export type TenManTeam = 'blue' | 'yellow' | 'red' | 'white'
-export type RaidGroup = 'green' | 'pink' | 'brown'
+export type FixedTenManTeam = 'blue' | 'yellow' | 'red' | 'white'
+export type FixedRaidGroup = 'green' | 'pink' | 'brown'
+export type TenManTeam = FixedTenManTeam | `custom-10-${string}`
+export type RaidGroup = FixedRaidGroup | `custom-${20 | 40}-${string}`
 export type StandingTeam = TenManTeam | RaidGroup
 // itemId, zoneId and npcId are set when a priority was added from the drop lists (Browse drops): the Wowhead item id, the dungeon
 // in data/loot and the creature that drops it. A priority typed by hand has none of them.
@@ -125,8 +127,8 @@ export type GuildSettings = {
   nextStatusLabel: string
   nextStatusTone: StatusTone
   councilStatus: CouncilStatus
-  teamNames: Record<TenManTeam, string>
-  groupNames: Record<RaidGroup, string>
+  teamNames: Record<FixedTenManTeam, string>
+  groupNames: Record<FixedRaidGroup, string>
   // The names of the finished phases, oldest first. Its length is the number of the current phase. Absent until a phase has been closed.
   phaseHistory?: string[]
   // The day each phase started (RAID-019): one Eastern date "YYYY-MM-DD" per phase, finished ones first, then the current one, '' for a phase with
@@ -232,6 +234,16 @@ export async function saveGuildRecord(collectionName: 'roster', id: string, data
 export async function setTeamAssignment(playerId: string, team: StandingTeam | null, size: RaidSize = 10) {
   if (!functions || !auth?.currentUser) throw new Error('Sign in to update standing teams.')
   await httpsCallable(functions, 'changeStandingTeamAssignment')({ guildId, size, characterId: playerId, team })
+}
+
+export async function addRaidTeam(size: RaidSize, name: string, color: string) {
+  if (!functions || !auth?.currentUser) throw new Error('Sign in to add raid teams.')
+  await httpsCallable(functions, 'addRaidTeam')({ guildId, size, name, color })
+}
+
+export async function editRaidTeam(key: StandingTeam, name: string, color: string) {
+  if (!functions || !auth?.currentUser) throw new Error('Sign in to edit raid teams.')
+  await httpsCallable(functions, 'editRaidTeam')({ guildId, key, name, color })
 }
 
 export async function saveRaidZone(zone: Omit<RaidZoneRecord, 'id'>, id: string = crypto.randomUUID()) {

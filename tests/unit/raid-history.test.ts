@@ -77,6 +77,15 @@ function lineup(size: 10 | 20 | 40, teamCharacters: Record<string, string[]> = {
 const teams = (entries: SnapshotEntry[]) => entries.filter((entry): entry is SnapshotReport => entry.kind === 'team')
 
 describe('published raid history helpers', () => {
+  it('reads and reports additional captured teams without changing legacy teams', () => {
+    const key = `custom-10-${'a'.repeat(32)}`
+    const extra = { key, name: 'Fifth team', characterIds: ['extra'] }
+    const value = { size: 10, teams: [...groupKeys[10].map((id) => ({ key: id, name: id, characterIds: [] })), extra], bench: [] }
+    const parsed = readSnapshotLineup(10, value)
+    assert.equal(parsed.teams.length, 5)
+    assert.deepEqual(parsed.teams[4], extra)
+    assert.throws(() => readSnapshotLineup(10, { ...value, teams: [...value.teams, extra] }), SnapshotDataError)
+  })
   it('expands a single snapshot into separate reports for every captured team and size', () => {
     const sizes = [10, 20, 40] as const
     const reports = buildSnapshotEntries(

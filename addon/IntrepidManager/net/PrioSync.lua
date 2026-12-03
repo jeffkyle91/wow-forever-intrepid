@@ -38,6 +38,13 @@
 --   sync.listen()                -- once, at load
 --   sync.imported()              -- the loot master imported a copy: tell the guild
 --   sync.status()                -- lines for /im sync
+--   sync.active()                -- a copy is being sent, or coming in, now
+--
+-- The sync test (build 0.0.49, net/SyncTest) makes a second one of these with a test configuration, so the test copy goes by this
+-- code: context.prefix (its own prefix, which no older build has registered), held, read and import (the test copy, kept apart
+-- from the night), accept(id, at) (false: a copy this addon does not take, such as one older than its last clear), updated(from,
+-- result) (the chat line when a copy came in, instead of "Priorities updated"), and yield(): true while the real syncs send or take
+-- in, so the test one sends nothing until they are done. The real one has none of these. import is given the sender's name too.
 
 local _, ns = ...
 
@@ -94,6 +101,7 @@ function PrioSync.new(context)
   local random = context.random or math.random
   local out = context.out or print
   local read = context.read or function(text) return ns.Night.read(text) end
+  local PREFIX = context.prefix or PrioSync.PREFIX
   local self = {}
 
   local frame
@@ -119,6 +127,14 @@ function PrioSync.new(context)
 
   local function isMe(name) return keyOf(name) ~= nil and keyOf(name) == keyOf(me()) end
 
+  -- Whether copy `id` made at `at` is worth fetching for an addon that holds `mine` (wanted), and one this addon takes at all.
+  local function wants(id, at, mine)
+    return wanted(at, mine) and (context.accept == nil or context.accept(id, at) == true)
+  end
+
+  -- The sync test's: the real syncs send or take in now, and go first.
+  local function yielding() return context.yield ~= nil and context.yield() == true end
+
   -- The copy this addon holds (its text may be missing: see sendable).
   local function held()
     local copy = context.held and context.held() or nil
@@ -129,7 +145,7 @@ function PrioSync.new(context)
   local function send(text, chat, target)
     if not registered then return false end
     local sender = context.send or function(...) return C_ChatInfo.SendAddonMessage(...) end
-    local ok, result = pcall(sender, PrioSync.PREFIX, text, chat, target)
+    local ok, result = pcall(sender, PREFIX, text, chat, target)
     if ok and (result == nil or result == true or result == SUCCESS) then return true end
     stats.sendErrors = stats.sendErrors + 1
     return false, ok and result or "error"
@@ -196,8 +212,8 @@ function PrioSync.new(context)
   function self.hello()
     if not inGuild() then return false end
     if lastHello and now() - lastHello < PrioSync.HELLO_GAP then return false end
-    if encounter() then
-      -- (the game refuses every send during a boss fight: say it afterwards)
+    if encounter() or yielding() then
+      -- (the game refuses every send during a boss fight: say it afterwards; the sync test's waits for the real syncs)
       if not helloLater then
         helloLater = true
         after(5, function()
@@ -246,12 +262,16 @@ function PrioSync.new(context)
   local retrying = false -- one retry at a time, whatever came in meanwhile
   local function tryImport()
     if not waiting then return end
-    local result = context.import and context.import(waiting.text, waiting.result) or { ok = false }
+    local result = context.import and context.import(waiting.text, waiting.result, waiting.from) or { ok = false }
     if result and result.ok then
       local from = waiting.from
       waiting = nil
       stats.received = stats.received + 1
-      out("Priorities updated from " .. tostring(from) .. "'s addon. " .. tostring(result.message or ""))
+      if context.updated then
+        context.updated(from, result)
+      else
+        out("Priorities updated from " .. tostring(from) .. "'s addon. " .. tostring(result.message or ""))
+      end
       self.imported()
     elseif not retrying then
       retrying = true
@@ -271,7 +291,7 @@ function PrioSync.new(context)
       stats.refused = stats.refused + 1
       return
     end
-    if not wanted(result.model.at, held()) then return end -- (another came in first)
+    if not wants(copy.id, result.model.at, held()) then return end -- (another came in first)
     waiting = { text = text, result = result, from = copy.from }
     tryImport()
   end
@@ -292,6 +312,7 @@ function PrioSync.new(context)
   -- Ask `name` for copy `id` (made at `at`), unless a copy is already coming in or that copy may not be asked for yet.
   local function ask(name, id, at)
     if incoming and now() - incoming.last < PrioSync.STALL then return end
+    if yielding() then return end -- (the sync test's: asked again when the real syncs are done)
     local before = asked[id]
     if before and before.next and now() < before.next then return end
     if send("W~" .. PrioSync.VERSION .. "~" .. id, "WHISPER", name) then
@@ -306,7 +327,7 @@ function PrioSync.new(context)
   local function resume(id, seq, sender)
     if incoming or seq ~= 1 then return end
     local before = asked[id]
-    if not (before and keyOf(before.from) == keyOf(sender) and wanted(before.at, held())) then return end
+    if not (before and keyOf(before.from) == keyOf(sender) and wants(id, before.at, held())) then return end
     if waiting and waiting.result.model.at >= before.at then return end
     incoming = { id = id, at = before.at, from = sender, parts = {}, got = 0, last = now() }
   end
@@ -321,7 +342,7 @@ function PrioSync.new(context)
       sending = false
       return
     end
-    if encounter() then
+    if encounter() or yielding() then
       after(3, pump)
       return
     end
@@ -400,7 +421,7 @@ function PrioSync.new(context)
       end
     end
     if waiting and at and waiting.result.model.at >= at then return end -- (it is here already, waiting for the session to end)
-    if id and wanted(at, mine) then
+    if id and wants(id, at, mine) then
       -- newer than ours: ask for it, from an officer only, and only when this addon may have it
       if entry.officer and canSee() then ask(sender, id, at) end
       return
@@ -418,7 +439,7 @@ function PrioSync.new(context)
   end
 
   function self.onMessage(prefix, text, chat, sender)
-    if prefix ~= PrioSync.PREFIX or type(text) ~= "string" or type(sender) ~= "string" then return end
+    if prefix ~= PREFIX or type(text) ~= "string" or type(sender) ~= "string" then return end
     if issecretvalue and issecretvalue(text) then return end
     if isMe(sender) then return end
     local fields = split(text)
@@ -454,7 +475,7 @@ function PrioSync.new(context)
     local mine = held()
     local want
     for _, entry in pairs(heard) do
-      if entry.officer and entry.id and wanted(entry.at, mine) and (not want or entry.at > want.at) then want = entry end
+      if entry.officer and entry.id and wants(entry.id, entry.at, mine) and (not want or entry.at > want.at) then want = entry end
     end
     if not want then return end
     local before = asked[want.id]
@@ -490,7 +511,7 @@ function PrioSync.new(context)
 
   function self.listen()
     if frame then return end
-    local ok, code = pcall(C_ChatInfo.RegisterAddonMessagePrefix, PrioSync.PREFIX)
+    local ok, code = pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
     registered = ok and (code == 0 or code == 1 or code == true or code == nil)
     if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end -- (the ranks, to know the officers)
     frame = CreateFrame("Frame")
@@ -539,5 +560,7 @@ function PrioSync.new(context)
 
   function self.stats() return stats end
   function self.isRegistered() return registered end
+  -- Whether a copy is being sent, or coming in, now (the sync test's waits while the real one is).
+  function self.active() return #outgoing > 0 or incoming ~= nil end
   return self
 end

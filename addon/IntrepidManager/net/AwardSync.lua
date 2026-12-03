@@ -49,6 +49,13 @@
 --   sync.changed()               -- the awards log changed: tell the guild a moment later
 --   sync.hello("j")              -- /im sync send
 --   sync.status(nowServer)       -- lines for /im sync
+--   sync.active()                -- something is being sent, or taken in, now
+--
+-- The sync test (build 0.0.49, net/SyncTest) makes a second one of these with a test configuration, so the test runs this code:
+-- context.prefix (its own prefix, which no older build has registered), label (the chat line's first word, "Test"), window (the
+-- seconds an award is passed on, instead of the 30 days), test = true (test strings: Collected.write and Collected.read with every
+-- award test = true), store, own and tombs (its own store and lists), and yield(): true while the real syncs send or take in, so
+-- the test one sends nothing (no hello, no ask, no part) until they are done. The real one has none of these.
 
 local _, ns = ...
 
@@ -95,6 +102,9 @@ function AwardSync.new(context)
   local random = context.random or math.random
   local out = context.out or print
   local store = context.store
+  local PREFIX = context.prefix or AwardSync.PREFIX
+  local LABEL = context.label or "Receipts"
+  local test = context.test == true
   local self = {}
 
   local frame
@@ -133,7 +143,7 @@ function AwardSync.new(context)
   local function send(text, chat, target)
     if not registered then return false end
     local sender = context.send or function(...) return C_ChatInfo.SendAddonMessage(...) end
-    local ok, result = pcall(sender, AwardSync.PREFIX, text, chat, target)
+    local ok, result = pcall(sender, PREFIX, text, chat, target)
     if ok and (result == nil or result == true or result == SUCCESS) then return true end
     stats.sendErrors = stats.sendErrors + 1
     return false
@@ -146,8 +156,12 @@ function AwardSync.new(context)
 
   local function sessionOpen() return context.sessionOpen ~= nil and context.sessionOpen() == true end
 
-  -- Whether this client sends nothing now: a boss fight (the game refuses it) or its own loot session (whose messages go first).
-  local function busy() return encounter() or sessionOpen() end
+  -- The sync test's: the real syncs send or take in now, and go first.
+  local function yielding() return context.yield ~= nil and context.yield() == true end
+
+  -- Whether this client sends nothing now: a boss fight (the game refuses it), its own loot session (whose messages go first), or
+  -- (the sync test's) the real syncs at work.
+  local function busy() return encounter() or sessionOpen() or yielding() end
 
   local function inGuild()
     if context.inGuild then return context.inGuild() end
@@ -208,7 +222,7 @@ function AwardSync.new(context)
       end
     end
     ownIds = ids
-    held = Collected.holdings(awards, tombs, server(), name)
+    held = Collected.holdings(awards, tombs, server(), name, context.window)
     heldAt, heldVersion, heldRank = now(), stamp, rank
     return held
   end
@@ -301,7 +315,7 @@ function AwardSync.new(context)
     local parts = {}
     if awards > 0 then parts[#parts + 1] = (awards == 1 and "1 award" or (string.format("%.0f", awards) .. " awards")) end
     if deleted > 0 then parts[#parts + 1] = (deleted == 1 and "1 deletion" or (string.format("%.0f", deleted) .. " deletions")) end
-    out("Receipts: " .. table.concat(parts, " and ") .. " from " .. tostring(current.name) .. "'s addon.")
+    out(LABEL .. ": " .. table.concat(parts, " and ") .. " from " .. tostring(current.name) .. "'s addon.")
   end
 
   local function finish(digest)
@@ -321,8 +335,8 @@ function AwardSync.new(context)
   -- The next sessions asked for: as many of the wanted ones as fit in one message.
   local function askRound()
     local current = pull
-    if encounter() then
-      -- (the game sends nothing during a boss fight: ask when it is over)
+    if encounter() or yielding() then
+      -- (the game sends nothing during a boss fight: ask when it is over; the sync test's waits for the real syncs)
       after(3, function()
         if pull == current then askRound() end
       end)
@@ -373,7 +387,7 @@ function AwardSync.new(context)
   end
 
   startNext = function()
-    if pull or encounter() or not collecting() or not inGuild() then return end
+    if pull or encounter() or yielding() or not collecting() or not inGuild() then return end
     local mine = holdings()
     local pick
     for _, entry in pairs(heard) do
@@ -401,7 +415,7 @@ function AwardSync.new(context)
   local function sessionCame(text)
     local current = pull
     current.got = current.got + 1
-    local read = Collected.read(text)
+    local read = Collected.read(text, test)
     if not read.ok then
       stats.badStrings = stats.badStrings + 1
     else
@@ -475,7 +489,7 @@ function AwardSync.new(context)
       current.text = Collected.write(mine.sessions[key], {
         id = ns.Ids.exportId(at, function(n) return math.floor(random() * n) % n + 1 end), at = at,
         by = "IntrepidManager/" .. string.sub(tostring(context.version or "unknown"), 1, 40), master = me(),
-        masterOf = context.masterOf,
+        masterOf = context.masterOf, test = test,
       })
     end
     current.stream = nextStream(current.kind)
@@ -585,11 +599,11 @@ function AwardSync.new(context)
       -- holdings differ says so, so that the two take what each lacks
       if kind == "j" or (kind == "n" and collecting()) then planAnswer() end
     end
-    if collecting() and not pull and not encounter() and worth(heard[key], mine) then start(heard[key]) end
+    if collecting() and not pull and not encounter() and not yielding() and worth(heard[key], mine) then start(heard[key]) end
   end
 
   function self.onMessage(prefix, text, chat, sender)
-    if prefix ~= AwardSync.PREFIX or type(text) ~= "string" or type(sender) ~= "string" then return end
+    if prefix ~= PREFIX or type(text) ~= "string" or type(sender) ~= "string" then return end
     if issecretvalue and issecretvalue(text) then return end
     if isMe(sender) then return end
     local fields = split(text)
@@ -606,9 +620,10 @@ function AwardSync.new(context)
     end
   end
 
-  -- What is coming in that went quiet is given up (a boss fight here holds the sender's parts too); then the next guildmate to ask.
+  -- What is coming in that went quiet is given up (a boss fight here holds the sender's parts too, and the sync test's own asks wait
+  -- for the real syncs); then the next guildmate to ask.
   local function watch()
-    if pull and encounter() then pull.last = now() end
+    if pull and (encounter() or yielding()) then pull.last = now() end
     if pull and now() - pull.last >= AwardSync.STALL then
       local current = pull
       giveUp()
@@ -620,7 +635,7 @@ function AwardSync.new(context)
 
   function self.listen()
     if frame then return end
-    local ok, code = pcall(C_ChatInfo.RegisterAddonMessagePrefix, AwardSync.PREFIX)
+    local ok, code = pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
     registered = ok and (code == 0 or code == 1 or code == true or code == nil)
     if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end -- (the ranks, to know the officers)
     frame = CreateFrame("Frame")
@@ -708,5 +723,7 @@ function AwardSync.new(context)
   function self.stats() return stats end
   function self.isRegistered() return registered end
   function self.collecting() return collecting() end
+  -- Whether something is being sent, or taken in, now (the sync test's waits while the real one is).
+  function self.active() return #outgoing > 0 or pull ~= nil end
   return self
 end

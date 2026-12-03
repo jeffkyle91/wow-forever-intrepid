@@ -200,6 +200,10 @@ return function(story)
   story.snap("The TEST night picked: the three test awards, Test in orange, the count says test awards; no menu, and Export is "
     .. "off (no export ever holds a test award)")
 
+  open({ tests = syncTests() }, {})
+  story.snap("Test awards and no real award yet (the live sync test, before any raid): the line on the right says where the "
+    .. "test awards are; the count stays at the real awards")
+
   open(nil, sampleLog(), "cloak")
   story.snap("A search for an item: the raids on the left are those with a match, with how many")
 

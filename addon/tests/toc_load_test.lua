@@ -1952,7 +1952,7 @@ test("on the whole addon: /im sync test on a loot master below Officer Alt reach
   -- History: under All raids nothing; the TEST night lists the three, with no menu
   officer.say("history")
   is_true(officer.visible(officer.named.IntrepidManagerHistory))
-  is_true(onScreen(officer, "No awards yet.") ~= nil)
+  is_true(onScreen(officer, "No awards yet. Test awards: pick the TEST night.") ~= nil)
   local _, testNight = onScreenMatch(officer, "^TEST, %d+:%d%d [AP]M$") -- (the night's second line: its place and time)
   is_true(testNight ~= nil)
   officer.fire(testNight, "OnClick", "LeftButton")
@@ -1963,7 +1963,7 @@ test("on the whole addon: /im sync test on a loot master below Officer Alt reach
   eq(onScreen(officer, "Change winner"), nil)
   -- the loot master's own History lists hers in a TEST night too
   master.say("history")
-  is_true(onScreen(master, "No awards yet.") ~= nil)
+  is_true(onScreen(master, "No awards yet. Test awards: pick the TEST night.") ~= nil)
   eq(string.find(officer.output(), "error", 1, true), nil)
   eq(string.find(master.output(), "error", 1, true), nil)
   deep_eq(officer.audit(), {})

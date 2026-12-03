@@ -68,6 +68,9 @@ local VISIBLE = 20 -- award lines on screen; the night list shows half as many, 
 local CHOICES = 12 -- lines of a dropdown's list
 local EMPTY = "No awards yet."
 HistoryWindow.EMPTY = EMPTY
+-- (no award yet, but test awards of the sync test are listed on the left)
+local EMPTY_TESTS = "No awards yet. Test awards: pick the TEST night."
+HistoryWindow.EMPTY_TESTS = EMPTY_TESTS
 local NOTHING = "Nothing matches."
 
 local function number(n)
@@ -965,7 +968,7 @@ function HistoryWindow.new(kit, callbacks, options)
     if testPicked then
       emptyLine:SetText(#shownRows == 0 and NOTHING or "")
     elseif #history.rows == 0 then
-      emptyLine:SetText(EMPTY)
+      emptyLine:SetText(#testAll > 0 and EMPTY_TESTS or EMPTY)
     elseif #shownRows == 0 then
       emptyLine:SetText(NOTHING)
     else

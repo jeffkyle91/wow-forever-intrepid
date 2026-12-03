@@ -12,7 +12,7 @@
 --   * every test award has test = true (exchange spec section 6.1, draft 10) and is in a TEST session ("t-" ids, label TEST): the
 --     real reader and the real store refuse it, no export holds it, and the loot history lists it only in a TEST night of its own;
 --   * the test copy is a night string the addon made (its `by` ends in " test", Night.isTest): the import refuses it, it never
---     replaces the night, and a real copy that comes in drops it;
+--     replaces the night, and a real copy that comes in drops it (this addon's own: cleared, as below);
 --   * the real syncs go first: the test ones send nothing while those send or take in (context.yield).
 -- Everything test is dropped SyncTest.LIFE (24 hours) after it was made, at login and every SyncTest.TIDY seconds, on every addon
 -- that holds it; a test award's tombstone a day later.
@@ -43,7 +43,7 @@
 --   test.status(nowServer, realHeld)   -- the lines /im sync adds (none when nothing test is held)
 --   test.list()                        -- the test awards held, for the loot history
 --   test.copy()                        -- the test copy held, { night, at, from, mine }, or nil
---   test.realImported()                -- a real copy came in: the test copy goes
+--   test.realImported()                -- a real copy came in: the test copy goes (this addon's own: cleared everywhere)
 
 local _, ns = ...
 
@@ -351,6 +351,15 @@ function SyncTest.new(context)
 
   local function count(n, one, many) return string.format("%.0f", n) .. " " .. (n == 1 and one or many) end
 
+  -- This addon's own test copy, cleared: the tombstone copy (the same id, later, no priorities), which an addon that holds the copy
+  -- takes over that copy; the priority sync passes it on.
+  local function clearCopy(kept, copy, now)
+    local at = math.max(now, copy.at + 1)
+    local text = Night.encode({ schema = 1, id = copy.id, at = at, by = by(), phase = 1, roster = {}, priorities = {} })
+    kept.copy = { id = copy.id, at = at, text = text, mine = true, cleared = true }
+    prioSync.imported()
+  end
+
   local function joined(parts)
     if #parts == 1 then return parts[1] end
     return table.concat(parts, ", ", 1, #parts - 1) .. " and " .. parts[#parts]
@@ -378,11 +387,7 @@ function SyncTest.new(context)
     store.clear()
     kept.since = now
     if copy and copy.mine then
-      -- the tombstone copy: the same id, later, no priorities; an addon that holds the copy takes it over that copy
-      local at = math.max(now, copy.at + 1)
-      local text = Night.encode({ schema = 1, id = copy.id, at = at, by = by(), phase = 1, roster = {}, priorities = {} })
-      kept.copy = { id = copy.id, at = at, text = text, mine = true, cleared = true }
-      prioSync.imported()
+      clearCopy(kept, copy, now)
       parts[#parts + 1] = "your test copy"
       travels = true
     elseif copy then
@@ -415,12 +420,19 @@ function SyncTest.new(context)
     return { night = copy.night, at = copy.at, from = copy.from, mine = copy.mine == true }
   end
 
-  -- A real copy came in (an import, or the priority sync): it drops the test copy held, and no test copy made before is taken.
+  -- A real copy came in (an import, or the priority sync): it drops the test copy held, and no test copy made before is taken. This
+  -- addon's own test copy is cleared, as /im sync test clear clears it, so it goes from the addons that hold it too (one that held a
+  -- real copy already takes no real copy now); its tombstone copy, made or still going round, stays until it expires.
   function self.realImported()
     local kept = db.synctest
     if type(kept) ~= "table" or kept.copy == nil then return end
-    kept.copy = nil
-    kept.copySince = server()
+    local now, copy = server(), heldCopy()
+    if copy and copy.mine then
+      if not copy.cleared then clearCopy(kept, copy, now) end
+    else
+      kept.copy = nil
+    end
+    kept.copySince = now
     changed()
   end
 

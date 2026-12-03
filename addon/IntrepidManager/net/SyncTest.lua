@@ -57,7 +57,7 @@ SyncTest.SCHEMA = 1
 SyncTest.LIFE = 86400 -- seconds a test award or test copy lives, from when it was made
 SyncTest.TOMB_LIFE = 2 * 86400 -- a test award's tombstone: a day longer
 SyncTest.PER_RUN = 3 -- test awards one /im sync test makes
-SyncTest.MAX = 30 -- test awards held from all senders together (and of this addon's own): the oldest sessions go first
+SyncTest.MAX = 30 -- test awards held from all senders together, this addon's own among them: the oldest sessions go first
 SyncTest.TIDY = 300 -- seconds between two looks at what expired
 SyncTest.LABEL = "TEST" -- the label of a test award: the loot history's TEST night
 -- The items of the test awards: real ones every client has, so links and tooltips work (the worn sword, the hearthstone and a famous
@@ -176,6 +176,58 @@ function SyncTest.new(context)
 
   local function yielding() return context.yield ~= nil and context.yield() == true end
 
+  -- At most SyncTest.MAX test awards held, this addon's own and the other addons' together: past it the sessions with the oldest
+  -- newest award go first, whosever they are. One of this addon's own is taken back (a tombstone each, so it goes from the officers'
+  -- addons too); the other addons' leave the store.
+  local function bound(kept, now)
+    local sessions, order, total = {}, {}, 0
+    local function note(award, own)
+      local key = (own and "own:" or "other:") .. tostring(award.session or Collected.NO_SESSION)
+      local session = sessions[key]
+      if not session then
+        session = { key = key, id = award.session, own = own, newest = award.at, n = 0 }
+        sessions[key], order[#order + 1] = session, session
+      end
+      if award.at > session.newest then session.newest = award.at end
+      session.n = session.n + 1
+      total = total + 1
+    end
+    for _, award in ipairs(kept.own) do
+      if type(award) == "table" and fresh(award.at) then note(award, true) end
+    end
+    local held = store.list()
+    for _, award in ipairs(held) do note(award, false) end
+    if total <= SyncTest.MAX then return end
+    table.sort(order, function(a, b)
+      if a.newest ~= b.newest then return a.newest < b.newest end
+      return a.key < b.key
+    end)
+    local back, others = {}, 0
+    for _, session in ipairs(order) do
+      if total <= SyncTest.MAX then break end
+      if session.own then back[session.id] = true else others = others + session.n end
+      total = total - session.n
+    end
+    if next(back) then
+      local keep = {}
+      for _, award in ipairs(kept.own) do
+        if type(award) == "table" and back[award.session] then
+          kept.tombs[award.id] = { session = award.session, at = award.at, gone = math.max(now, award.rev + 1), master = award.master }
+        else
+          keep[#keep + 1] = award
+        end
+      end
+      kept.own = keep
+    end
+    if others > 0 then store.prune(now, #held - others) end
+  end
+
+  -- Other addons' test awards came in: the bound, then the history and the Priorities tab repaint.
+  local function came()
+    if type(db.synctest) == "table" then bound(data(), server()) end
+    changed()
+  end
+
   -- What expired goes: test awards and the test copy SyncTest.LIFE after they were made, tombstones SyncTest.TOMB_LIFE after.
   local function tidy()
     local kept = db.synctest
@@ -212,7 +264,7 @@ function SyncTest.new(context)
   awardSync = ns.Net.AwardSync.new({
     prefix = SyncTest.AWARDS_PREFIX, label = "Test", window = SyncTest.LIFE, test = true,
     store = store, own = ownList, tombs = tombList, yield = yielding,
-    officer = context.officer, sessionOpen = context.sessionOpen, version = context.version, out = out, changed = changed,
+    officer = context.officer, sessionOpen = context.sessionOpen, version = context.version, out = out, changed = came,
     now = context.now, server = context.server, after = context.after, random = context.random, me = context.me,
     send = context.send, encounter = context.encounter, inGuild = context.inGuild,
   })
@@ -288,21 +340,6 @@ function SyncTest.new(context)
     if not context.officer then return false end
     local ok, rank = pcall(context.officer, me())
     return ok and rank == true
-  end
-
-  -- Own test awards past SyncTest.MAX: the oldest sessions are taken back first (a tombstone each, so they go everywhere).
-  local function bound(kept, now)
-    while #kept.own > SyncTest.MAX do
-      local first, keep = kept.own[1].session, {}
-      for _, award in ipairs(kept.own) do
-        if award.session == first then
-          kept.tombs[award.id] = { session = award.session, at = award.at, gone = math.max(now, award.rev + 1), master = award.master }
-        else
-          keep[#keep + 1] = award
-        end
-      end
-      kept.own = keep
-    end
   end
 
   -- /im sync test: three test awards to this player, in a new TEST session, which the receipts sync passes on.

@@ -24,7 +24,7 @@
 --   store.take(read, from, rank, own, now)     -- a string Collected.read accepted, from `from` (a name; rank: true for Officer Alt
 --                                                 or higher, a relay; false: only that loot master's own); own(id): the id is in
 --                                                 this addon's awards log. Returns what came of it (below)
---   store.prune(now)                           -- the window and the limit
+--   store.prune(now, most)                     -- the window and the limit (most: a lower limit for this once, the sync test's)
 --   store.stats()                              -- { awards, masters, last }
 --   store.peer(key), store.setPeer(key, digest, now)  -- the digest last reconciled with each addon
 --   Collected.holdings(awards, tombs, now, master)    -- what an addon offers, by session, with its inventory and digest
@@ -352,8 +352,8 @@ function Collected.new(db, options)
 
   -- The window and the limit: a session whose newest award is older than the window (Collected.WINDOW) goes whole, a tombstone
   -- after Collected.GONE_KEEP; past Collected.MAX awards the sessions with the oldest newest award go first (a test store: its own
-  -- numbers, and its floor). Returns how many awards and tombstones went.
-  function self.prune(now)
+  -- numbers, and its floor; `most`, when given: that many awards at most, this once). Returns how many awards and tombstones went.
+  function self.prune(now, most)
     local kept = store()
     local newest, members = {}, {}
     local total = 0
@@ -373,7 +373,8 @@ function Collected.new(db, options)
       total = total - #members[key]
     end
     local order = {}
-    local cutoff, most = cutoffAt(now), limit()
+    local cutoff = cutoffAt(now)
+    most = most or limit()
     for key, at in pairs(newest) do
       if at < cutoff then drop(key) else order[#order + 1] = key end
     end

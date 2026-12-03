@@ -485,7 +485,7 @@ test("test awards and the test copy go 24 hours after they were made, while runn
   eq(next(ness.db.synctest.tombs), nil)
 end)
 
-test("bounded: three awards a run, 30 held from all senders together and 30 of your own, the oldest first; one test copy", function()
+test("bounded: three awards a run, 30 held from all senders together, the oldest first; one test copy", function()
   local scene = guild()
   local jorren = scene.add("Jorren Ashvale")
   local mirelle = scene.add("Mirelle Dunmore")
@@ -501,7 +501,8 @@ test("bounded: three awards a run, 30 held from all senders together and 30 of y
   local _, held = testAwards(jorren)
   local oldest = mirelle.db.synctest.own[1].session
   for _, award in pairs(held) do is_true(award.session ~= oldest or award.master ~= "Mirelle Dunmore") end
-  -- your own: past 30, the oldest session is taken back (a tombstone, so it goes from the officers' addons too)
+  -- your own (a loot master below Officer Alt holds no others'): past 30, the oldest session is taken back (a tombstone, so it goes
+  -- from the officers' addons too)
   for _ = 1, 5 do mirelle.test.awards() end
   eq(#mirelle.db.synctest.own, 30)
   is_true(mirelle.db.synctest.tombs[oldest .. "-1"] ~= nil)
@@ -511,6 +512,45 @@ test("bounded: three awards a run, 30 held from all senders together and 30 of y
   ness.test.prio()
   scene.world.advance(40)
   eq(copyId(mirelle), copyId(ness))
+end)
+
+test("an officer's own test awards count in the 30 with the others': the oldest sessions go first, whosever they are", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  local ness = scene.add("Ness Coyle")
+  scene.world.advance(100)
+  jorren.test.awards()
+  local first = jorren.db.synctest.own[1].session
+  scene.world.advance(2)
+  for _ = 1, 5 do
+    mirelle.test.awards()
+    ness.test.awards()
+    scene.world.advance(2)
+  end
+  scene.world.advance(300)
+  -- 33 made: Jorren's own session was the oldest, so it was taken back, everywhere
+  eq(#jorren.test.list(), 30)
+  eq(#jorren.db.synctest.own, 0)
+  is_true(jorren.db.synctest.tombs[first .. "-1"] ~= nil)
+  eq(#ness.test.list(), 30)
+  for _, award in ipairs(ness.test.list()) do is_true(award.session ~= first) end
+  -- a new run of his: now another addon's oldest session goes from his store
+  local _, before = testAwards(jorren)
+  local oldest
+  for _, award in pairs(before) do
+    if not oldest or award.at < oldest.at or (award.at == oldest.at and award.session < oldest.session) then oldest = award end
+  end
+  jorren.test.awards()
+  eq(#jorren.test.list(), 30)
+  eq(#jorren.db.synctest.own, 3)
+  local n, held = testAwards(jorren)
+  eq(n, 27)
+  for _, award in pairs(held) do is_true(award.session ~= oldest.session) end
+  -- and it stays so after the officers' addons speak again
+  scene.world.advance(600)
+  eq(#jorren.test.list(), 30)
+  eq(#ness.test.list(), 30)
 end)
 
 test("the real syncs go first: the test one sends nothing while the real receipts sync sends", function()

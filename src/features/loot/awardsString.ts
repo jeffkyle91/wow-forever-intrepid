@@ -1,9 +1,10 @@
 // The addon's awards string (LOOT-005, docs/spec/exchange-v0.md section 6, docs/design/award-import.md section 8): the second input of Import awards.
 // The envelope is read by the reader the importers share (shared/lib/exchangeString.ts, sections 1 to 3); this file adds the awards content check
-// (step 9, section 6.1), the same as the reference tool's check_awards (addon/tools/exchange_fixtures.py), and turns every award into a plain object
-// the import model reads (awardImport.ts). It also tells a pasted string from a pasted sheet. Nothing here knows the guild's data, and nothing is
-// saved: a string is untrusted until its preview is confirmed. No runtime imports beyond the envelope reader and the sheet's columns, so Node runs
-// the tests directly.
+// (step 9, section 6.1), the same as the reference tool's check_awards (addon/tools/exchange_fixtures.py) plus draft 9's `master` (ADDON-004, #221),
+// which the reference tool and this repository's spec get with that work: until then the reference tool reads a `master` as an unknown field and
+// passes an award this check refuses for it. It turns every award into a plain object the import model reads (awardImport.ts), and tells a pasted
+// string from a pasted sheet. Nothing here knows the guild's data, and nothing is saved: a string is untrusted until its preview is confirmed. No
+// runtime imports beyond the envelope reader and the sheet's columns, so Node runs the tests directly.
 import { ExchangeReadError, exchangeMessage, isExchangeInt, readEnvelopes } from '../../shared/lib/exchangeString.ts'
 import { SHEET_COLUMNS } from './sheetReader.ts'
 

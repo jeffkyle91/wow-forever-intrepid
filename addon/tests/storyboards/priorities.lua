@@ -4,8 +4,8 @@
 -- them) on the real core/PriorityView; the night is invented (ui/Sample.lua's prioritiesNight), seen by Mirelle Dunmore. The game's
 -- item icons are placeholders here (one color per picture file; the question mark has its own). Invented names only.
 
-local FILES = { "core/Names", "core/Council", "core/History", "core/PriorityView", "ui/Kit", "ui/Sample", "ui/SessionPanel",
-  "ui/HistoryWindow", "ui/VersionWindow", "ui/MainWindow" }
+local FILES = { "core/Names", "core/Council", "core/History", "core/PriorityView", "net/SyncTest", "ui/Kit", "ui/Sample",
+  "ui/SessionPanel", "ui/HistoryWindow", "ui/VersionWindow", "ui/MainWindow" }
 
 return function(story)
   story.describe("Priorities tab",
@@ -22,7 +22,7 @@ return function(story)
   local NOW = 1796866200 -- 2026-12-10 01:30 UTC
 
   -- The main window on the Priorities tab. options: density, settings (settings.priorities: the saved choices), night (false: none),
-  -- me (the player; default Mirelle Dunmore).
+  -- me (the player; default Mirelle Dunmore), test (the sync test's test copy shows, made an hour ago: the headline says TEST).
   local function open(options)
     options = options or {}
     local game = story.reset({})
@@ -46,7 +46,14 @@ return function(story)
         end,
         group = function() docked.group.update(Sample.versions()) end,
       },
-      prioritiesModel = function(state) return Sample.priorities(state, { night = options.night, me = options.me }) end,
+      prioritiesModel = function(state)
+        local model = Sample.priorities(state, { night = options.night, me = options.me })
+        if options.test then
+          model.headline = ns.Net.SyncTest.headline({ at = NOW - 3600 }, NOW, model.view.count)
+          model.test = true
+        end
+        return model
+      end,
       deskModel = Sample.desk,
       councilModel = function() return Sample.council() end,
       settingsModel = function() return { minimapShown = true, version = "0.0.44" } end,
@@ -143,6 +150,12 @@ return function(story)
   open({ settings = { priorities = { zone = 992, collapsed = { "b:992|mordrek the late" }, hide = true } } })
   story.snap("After a /reload: the zone (Sunken Fixture Halls), the closed boss (Mordrek the Late) and Hide completed & "
     .. "unassigned as they were left")
+
+  -- the sync test (build 0.0.49): a test copy, with no real copy held
+  local _, testGame, testParts = open({ test = true })
+  press(testGame, row(testGame, testParts, "Blade of the Fixture").frame)
+  story.snap("A TEST copy (/im sync test prio, build 0.0.49) and no real copy held: the sample priorities, under an orange "
+    .. "headline that says TEST and how long it has left (a test copy goes 24 hours after it was made; a real copy replaces it)")
 
   -- nobody's lists: the empty states
   open({ night = false })

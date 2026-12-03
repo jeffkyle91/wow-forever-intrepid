@@ -82,6 +82,7 @@ local function awardProblem(a)
   if a.zoneId ~= nil and not isGameId(a.zoneId) then return "zoneId is not a valid id" end
   if not isText(a.label, 60, false) then return "label is too long" end
   if a.master ~= nil and not isText(a.master, 60, true) then return "master is blank or too long" end
+  if not Check.isTrue(a.test) then return "test is not true" end -- (the sync test's mark, draft 10: true or absent)
   if not isText(a.note, 500, false) then return "note is too long" end
   local why = deliveryProblem(a.delivery)
   if why then return why end

@@ -472,6 +472,8 @@ def check_awards(m):
               and is_text(a.get("label"), 60, required=False)
               # The loot master who made the award (draft 9): when present, 1 to 60 characters, never blank.
               and optional(a.get("master"), lambda v: is_text(v, 60))
+              # A test award of the addon's sync test (draft 10): `test` is true or absent (false is absent, section 3).
+              and is_true(a.get("test"))
               and is_text(a.get("note"), 500, required=False) and delivery_ok and a.get("status") in (None, "removed"))
         if not ok:
             errors.append(aid)
@@ -886,6 +888,10 @@ def cases():
         m["awards"][4]["label"] = "x" * 61                         # a label over 60 characters (draft 5)
     case("ok-row-errors", "awards", string_for("awards", mutated("awards-small", broken_awards)), "OK",
          ["s-tpt2u0-q4tz-2", "s-tpt55c-j7wd-2", "s-tpg4mo-k3p9-2", "award:6", "s-tpt55c-j7wd-9"])
+    # `"test":false` (draft 10) is the same as no `test` (section 3): a real award, read as the good string reads.
+    test_false = encode_json(canonical("awards", awards)).replace('"id":"s-tpt2u0-q4tz-1",', '"id":"s-tpt2u0-q4tz-1","test":false,', 1)
+    assert '"test":false' in test_false
+    case("ok-test-false", "awards", raw_envelope("awards", test_false), "OK", sameAs="awards-small")
 
     # The drops string (section 14): the app's drop list import reads every string it finds, as the awards importer does.
     drops = load("drops-small")
@@ -1291,6 +1297,11 @@ def awards_content_cases():
         ("award-master-blank", [put(["awards", 1, "master"], "  ")], [A1]),
         ("award-master-not-text", [put(["awards", 1, "master"], 7)], [A1]),
         ("award-master-missing", [drop(["awards", 1, "master"])], []),
+        # `test` (draft 10): true or absent. The content checks pass a test award; the importer then skips it (section 6.3).
+        ("award-test-true", [put(["awards", 1, "test"], True)], []),
+        ("award-test-text", [put(["awards", 1, "test"], "true")], [A1]),
+        ("award-test-number", [put(["awards", 1, "test"], 1)], [A1]),
+        ("award-test-object", [put(["awards", 1, "test"], {})], [A1]),
         ("award-note-501", [put(["awards", 1, "note"], long(501))], [A1]),
         ("award-note-500", [put(["awards", 1, "note"], long(500))], []),
         ("award-delivery-missing", [drop(["awards", 1, "delivery"])], [A1]),

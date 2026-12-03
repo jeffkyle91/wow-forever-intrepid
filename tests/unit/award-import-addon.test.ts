@@ -531,6 +531,14 @@ describe("the loot master who made the award (master): Recorded by", () => {
     assert.equal(unreadableText('master'), "This award can't be read (master). Tell the addon maintainers.")
   })
 
+  it('makes the award an Error row when it is only whitespace that is not an ASCII space: the spec reads it as text, and trimming leaves nothing', () => {
+    for (const blank of ['\u00a0', '\u3000', ' \u00a0 ']) {
+      const rows = preview([raw({ master: blank }), raw({ id: 's-tpt2u0-q4tz-2', item: 'Example Band', master: MASTER })])
+      assert.deepEqual(rows.map((row) => [row.category, row.problems]), [['error', ['Recorded by is blank.']], ['new', []]], JSON.stringify(blank))
+    }
+    assert.equal(preview([raw({ master: '\u00a0Garrick Vole\u3000' })])[0]?.award?.recordedBy, MASTER, 'trimmed around a name')
+  })
+
   it('may be left out, and null or false is left out too (exchange-v0 section 3): no Recorded by', () => {
     for (const award of [raw(), raw({ master: null }), raw({ master: false })]) {
       const [row] = preview([award])

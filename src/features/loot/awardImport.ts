@@ -253,8 +253,8 @@ export function addonEncounter(award: Pick<AddonAward, 'encounter' | 'label'>, z
  * The award fields an addon row gives, and every problem with them. The raid date is the date of the raid `raid` names when the app has it (a raid
  * past midnight keeps its own date), else the loot master's `date`; it is never filled in with today. The place is addonEncounter's, with the raid's
  * zone when the raid has exactly one. The priority is kept as reference text (`sourcePriority`), never a line or a snapshot (design section 5).
- * Recorded by is the award's `master` (exchange-v0 draft 9), trimmed as a spreadsheet's cells are; the content check counted it in code points, and
- * the app's own limit counts UTF-16 units, as it does for the item and the sheet's Recorded by.
+ * Recorded by is the award's `master` (exchange-v0 draft 9), trimmed as a spreadsheet's cells are, and a `master` trimming empties is an Error row;
+ * the content check counted it in code points, and the app's own limit counts UTF-16 units, as it does for the item and the sheet's Recorded by.
  */
 export function addonFields(award: AddonAward, raids: ReadonlyMap<string, ImportRaid>, today: string): { fields: AddonFields; problems: string[] } {
   const problems: string[] = []
@@ -271,7 +271,9 @@ export function addonFields(award: AddonAward, raids: ReadonlyMap<string, Import
   const awardNote = award.note ?? ''
   if (awardNote.length > MANUAL_NOTE_MAX) problems.push(`The note can be up to ${MANUAL_NOTE_MAX} characters.`)
   const recordedBy = (award.master ?? '').trim()
-  if (recordedBy.length > RECORDED_BY_MAX) problems.push(`Recorded by can be up to ${RECORDED_BY_MAX} characters.`)
+  // The content check refused a master of ASCII spaces only; one of other whitespace (a no-break space) is text there, and nothing once trimmed.
+  if (award.master !== undefined && recordedBy === '') problems.push('Recorded by is blank.')
+  else if (recordedBy.length > RECORDED_BY_MAX) problems.push(`Recorded by can be up to ${RECORDED_BY_MAX} characters.`)
   return {
     fields: {
       item, encounter, awardedAt, awardNote, decision: award.decision ?? 'other', itemId: award.itemId, sourceRev: award.rev,

@@ -9,6 +9,7 @@ import {
 } from '../../src/features/loot/awardImport.ts'
 import { readSheet, SHEET_COLUMNS, type SheetCells } from '../../src/features/loot/sheetReader.ts'
 import { manualAwardCreateFields } from '../../src/shared/game/lootAudit.ts'
+import { awardDeletionBlock } from '../../functions/rosterDeletionReferences.js'
 
 // The award import's model (LOOT-005, docs/design/award-import.md sections 3 to 7). The roster is the worked examples' (section 6): Mirelle Dunmore
 // and Jorren Ashvale, both with surnames, and two entries called Garrick Vole; plus Tamsin, who has no surname. Invented names only.
@@ -622,5 +623,24 @@ describe('saving (design section 7)', () => {
     assert.deepEqual(rows.map((row) => row.category), ['new', 'new', 'new', 'skipped', 'unmatched'])
     assert.deepEqual(rows.map((row) => row.award?.recordedBy), ['Mirelle Dunmore', 'Mirelle Dunmore', 'Mirelle Dunmore', undefined, undefined])
     assert.equal(planImport(await identifyRows(sheet.rows), context()).summary, 'Save 3 awards; 2 rows will not be saved')
+  })
+})
+
+// MEMBER-013: a Guild Leader can delete a roster character only when nothing references it. The deletion check (functions/rosterDeletionReferences.js)
+// finds an award's recipient by recipientId, so an imported award, which always has one, protects its character like any award; its import fields
+// change nothing. A deleted character leaves the roster, so the importer, which matches and picks from the roster only, never offers it.
+describe('a roster deletion (MEMBER-013)', () => {
+  it('counts an imported award as a reference to its recipient, removed or not, and to nobody else', async () => {
+    const award = { ...saved(await importedCase1()), createdAt: new Date() }
+    assert.equal(award.sourceKind, 'sheet')
+    assert.equal(awardDeletionBlock(award, 'p-jorren'), 'referenced')
+    assert.equal(awardDeletionBlock({ ...award, status: 'removed', removedReason: 'Entered twice' }, 'p-jorren'), 'referenced')
+    assert.equal(awardDeletionBlock({ ...award, sourceKind: 'addon', sourceId: 'addon-s-tpt2u0-q4tz-1', sourceRev: 2, sourcePriority: 'pr-helm' }, 'p-jorren'), 'referenced')
+    assert.equal(awardDeletionBlock(award, 'p-mirelle'), null)
+  })
+  it('leaves a row Unmatched when its character has been deleted from the roster', async () => {
+    const [row] = await preview([CASE_1], [], {}, { roster: ROSTER.filter((player) => player.id !== 'p-jorren') })
+    assert.equal(row.category, 'unmatched')
+    assert.equal(row.award, undefined)
   })
 })

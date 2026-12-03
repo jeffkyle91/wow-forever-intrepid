@@ -42,7 +42,7 @@ test("the sentence about the string: zones, creatures, items seen, and DungeonJo
   eq((summary(vm({ zones = 1, sources = 4, seen = 0, journal = 30, scope = "from DungeonJournal" }))), "1 zone from DungeonJournal: 4 creatures, plus 30 from DungeonJournal.")
   local words, any = summary(vm({ text = nil, zones = 0 }))
   eq(any, false)
-  eq(words, "Nothing to export yet: the drop log records loot windows inside dungeons and raids.")
+  eq(words, "Nothing to export yet.")
   eq((select(2, summary({}))), false)
 end)
 

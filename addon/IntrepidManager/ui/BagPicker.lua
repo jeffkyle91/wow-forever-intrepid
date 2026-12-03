@@ -20,7 +20,6 @@ local NAME = "IntrepidManagerBags"
 local VISIBLE = 9
 local QUALITY_NAMES = { [0] = "Poor", [1] = "Common", [2] = "Uncommon", [3] = "Rare", [4] = "Epic", [5] = "Legendary" }
 local EMPTY = "Nothing in your bags can be offered."
-local EMPTY_HINT = "Tick the box to see grays and whites too."
 
 -- "Epic - 3 h 59 min left to trade", "Rare - not bound", "Poor".
 function BagPicker.detail(row)
@@ -157,9 +156,9 @@ function BagPicker.new(kit, callbacks)
     for i = #data + 1, #rows do rows[i].frame:Hide() end
     list.setContentHeight(#data * rowHeight)
     if #data == 0 then
-      status:SetText(EMPTY .. " " .. EMPTY_HINT)
+      status:SetText(EMPTY)
     else
-      status:SetText(#data .. (#data == 1 and " item" or " items") .. ". Click the ones to offer."
+      status:SetText(#data .. (#data == 1 and " item." or " items.")
         .. ((errors or 0) > 0 and (" " .. errors .. " bag slots could not be read.") or ""))
     end
     repaint()

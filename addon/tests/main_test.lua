@@ -1,7 +1,7 @@
 -- The entry point (IntrepidManager/IntrepidManager.lua) with a stand-in for the game: /im, /im selftest and the
 -- saved variables. Invented names only. See AGENTS.md.
 
-local MODULES = { "Crc32", "Json", "Envelope", "Names", "Ids", "Check", "Night", "Marks", "Awards", "Council", "Votes", "Version", "SelfTestSamples", "SelfTest", "DropLog", "Drops", "History" }
+local MODULES = { "Crc32", "Json", "Envelope", "Names", "Ids", "Check", "Night", "Marks", "Awards", "Council", "Votes", "Version", "SelfTestSamples", "SelfTest", "DropLog", "Drops", "History", "Seen" }
 
 -- Loads the entry point the way the client does, with its own global environment made of stand-ins.
 -- `options` can set inCombat, noTimer, noBuildInfo and a stand-in `bit`.
@@ -60,7 +60,7 @@ test("/im version and the help line", function()
   local game = newGame()
   game.say("version")
   is_true(game.output():find("version 9.9.9", 1, true) ~= nil)
-  game.say("")
+  game.say("help")
   game.say("  nonsense words ")
   is_true(game.output():find("/im selftest [label]", 1, true) ~= nil)
   game.say("VERSION")
@@ -142,11 +142,12 @@ end)
 
 test("the help lines have no pipe characters either", function()
   local game = newGame()
-  game.say("")
+  game.say("help")
   for _, line in ipairs(game.printed) do
     eq((line:gsub("^|cff66ccffIntrepid Manager:|r ", "")):find("|", 1, true), nil)
   end
-  is_true(game.output():find("/im window [session, import, export, history, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect", 1, true) ~= nil)
+  is_true(game.output():find("/im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect", 1, true) ~= nil)
+  is_true(game.output():find("Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version", 1, true) ~= nil)
 end)
 
 test("/im window hands the words to the demo windows, which are made once, with the saved variables and the chat", function()
@@ -268,7 +269,7 @@ end)
 
 test("the help line names /im history", function()
   local game = newGame()
-  game.say("")
+  game.say("help")
   is_true(game.output():find("/im history [words or stats]", 1, true) ~= nil)
 end)
 
@@ -292,6 +293,6 @@ test("/im vote, /im votes and /im council go to the council session; the help li
   game.say("council rank Officer Alt")
   game.say("council")
   deep_eq(calls, { { "vote", "2 Mirelle Dunmore" }, { "votes" }, { "council", "rank Officer Alt" }, { "council", "" } })
-  game.say("")
-  is_true(game.output():find("/im vote <item> <name>, /im votes, /im council [rank <name>]", 1, true) ~= nil)
+  game.say("help")
+  is_true(game.output():find("/im vote <item> <name>, /im votes, /im council,", 1, true) ~= nil)
 end)

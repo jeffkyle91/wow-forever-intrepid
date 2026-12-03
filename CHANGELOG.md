@@ -6,13 +6,49 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
-- Guild and Raid Leaders can import drop lists in **Edit the drop lists**: paste the addon's drops string (`/im drops` in the game) or a capture file, check what it adds and where, answer what isn't clear, and save it in one step. A Guild Leader can make a new zone from it. Items from the DungeonJournal addon (`/im drops dj` in the game) can be added one boss at a time. Every change is in the Log, with where it came from. (LOOT-008)
-- **Edit the drop lists:** an item you take off is remembered even if you added it in the same phase, so you can bring it back. Item links copied from the game can be pasted. An item on a creature taken out of the lists stays there, and Bring back says why when it can't. When Wowhead can't be reached, items are no longer marked unknown. (LOOT-008)
-- Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request. (MEMBER-012)
-- Guild Roster displays each character's first name and surname when available.
-- Guild and Raid Leaders can press **Import awards** on Loot priorities to bring a night's awards in from the loot spreadsheet, pasted or as a .csv file. A preview flags errors, duplicates and changes, and nothing is saved until you confirm. (LOOT-005)
-- An imported award says in the Log who uploaded it, the raid night it was decided and who wrote the row. Recently recorded and Fix receipt say the same, but name the uploader only if it was you or you are a Guild Leader. (LOOT-005)
 - **Import awards** also takes the loot master's awards string from the addon, pasted into the same box. Awards the addon changed or removed after an import show as changes for you to accept or keep, and an older copy is never saved. (LOOT-005)
+
+## 2026-12-01 - b3c51e6
+
+Refresh open tabs to load the update.
+
+- **Raid Calendar:** once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, so its starting roster stays as it was. To postpone a raid that has started, cancel it and add a new one.
+- Guild and Raid Leaders can press **Import awards** on Loot priorities to bring a night's awards in from the loot spreadsheet, pasted or as a .csv file. A preview flags errors, duplicates and changes, and nothing is saved until you confirm.
+- An imported award says in the Log who uploaded it, the raid night it was decided and who wrote the row. Recently recorded and Fix receipt say the same, but name the uploader only if it was you or you are a Guild Leader.
+
+Verified production deployment of #233 and the spreadsheet portion of #234. Firestore rules were deployed and matched source before Hosting; both Hosting domains matched built HTML/JS/CSS. Required indexes were READY and all 23 existing Functions were ACTIVE; Functions, indexes and Storage rules were unchanged and not redeployed. Build and lint passed, as did 1,733 unit and 2,740 isolated emulator rules/server tests. Local emulator UI checks covered import preview, character selection, confirmation counts, hiding import in VIEW AS, and the started-raid date/time lock without saving changes. Authenticated production imports and raid edits were not exercised. The addon award importer remains outstanding under LOOT-005. Discord publication was not performed.
+
+## 2026-11-30 - 076d824
+
+Refresh open tabs to load the update.
+
+- **Raid teams:** characters with Reached level 60 saved on their readiness checklist can be assigned before completing every checkpoint. A yellow ! identifies incomplete checklists. Members with a character on a team matching a scheduled raid's size are invited, as are members with fully raid-ready mains. (MEMBER-014)
+- **Loot priorities:** Hide completed is now **Hide completed & unassigned**. It also hides items nobody is listed for yet, so the items with priorities are easy to find. (LOOT-007)
+
+Verified production deployment of #225 and #230. Required indexes were READY, all 23 Functions were ACTIVE, the invitation reconciliation job completed its first scheduled run, and both Hosting domains matched built HTML/JS/CSS. Build and lint passed, as did 1,598 unit and 2,628 isolated emulator rules/server tests. Authenticated production assignment and invitation behavior was not exercised. Discord publication was not performed.
+
+## 2026-11-29 - 800e847
+
+Refresh open tabs to load the update.
+
+- Guild Leaders can confirm removal of a roster character and review a deletion history. Deletion is blocked by protected references or unresolved legacy name-only loot; linked accounts keep their access and a removed main's alts become standalone. Failed deletion notices appear in a separate red-tinted box. (MEMBER-013)
+- **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss. (UX-012)
+- **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each. (ADDON-002)
+
+Verified production deployment. Source PR: #227. Required indexes were READY before the staged rules and Functions rollout; all 19 Functions were verified ACTIVE, and both Hosting domains matched built HTML/JS/CSS. Both new callables refused unauthenticated requests. Local browser checks covered deletion, refusal, unlinking, alt detachment and history; authenticated production deletion and legacy-data feasibility were not exercised. No production character was deleted for testing. Discord publication was not performed.
+
+Correction (2026-12-01): the Loot priorities and Copy for addon bullets were added to this entry. Their PRs, #218 and #219, merged before 800e847 and shipped in this deployment, but were listed under Unreleased until now.
+
+## 2026-11-29 - 72a4227
+
+Refresh open tabs to load the update.
+
+- Guild and Raid Leaders can import drop lists in **Edit the drop lists**: paste the addon's drops string (`/im drops` in the game) or a capture file, check what it adds and where, answer what isn't clear, and save it in one step. A Guild Leader can make a new zone from it. Items from the DungeonJournal addon (`/im drops dj` in the game) can be added one boss at a time. Every change is in the Log, with where it came from.
+- **Edit the drop lists:** an item you take off is remembered even if you added it in the same phase, so you can bring it back. Item links copied from the game can be pasted. An item on a creature taken out of the lists stays there, and Bring back says why when it can't. When Wowhead can't be reached, items are no longer marked unknown.
+- Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request.
+- Guild Roster displays each character's first name and surname when available.
+
+Cumulative production release. Source PRs: #214, #215, and #216. The character-request review and the Guild Roster names were live from November 23 (985d79a); the drop list import and editor changes were deployed November 29, when the release script completed for 72a4227 (its last-deploy tag). Both Hosting domains served its built assets. Sign-in, authenticated production approvals and imports were not checked.
 
 ## 2026-11-14 - 427f745
 

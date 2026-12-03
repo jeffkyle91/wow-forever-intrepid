@@ -346,4 +346,8 @@ test("the age is told in the largest whole unit", function()
   eq(age(86399), "23 hours ago")
   eq(age(86400), "1 day ago")
   eq(age(172800), "2 days ago")
+  -- the same words for the line that says what a loot session is filed under
+  eq(Night.ago(0), "just now")
+  eq(Night.ago(3 * 3600 + 59), "3 hours ago")
+  eq(Night.ago(3 * 86400), "3 days ago")
 end)

@@ -442,3 +442,37 @@ test("an officer's receipts merge in as rows of their own, with their loot maste
   -- with no receipts, as before
   eq(#History.merge({ logged }, { heard }, {}), 2)
 end)
+
+-- The sync test's awards (build 0.0.49): a history of their own, never in the real one ------------------------------------------
+
+local function testAward(n, at, master)
+  local made = award(n, { at = at, item = "Test Item " .. n, to = master or "Bram Tollet" })
+  made.id, made.session, made.test, made.master, made.label = "t-tpt3a0-iiii-" .. n, "t-tpt3a0-iiii", true, master or "Bram Tollet", "TEST"
+  return made
+end
+
+test("History.tests: TEST nights of their own, every row Test, keys apart; real awards in the list are left out", function()
+  local tests = History.tests({ testAward(1, WED + 600), testAward(2, WED + 600), testAward(3, WED + 600), award(9, { at = WED }) }, clock)
+  eq(#tests.rows, 3)
+  eq(#tests.nights, 1)
+  local night = tests.nights[1]
+  is_true(night.test)
+  eq(night.label, "TEST - Wed, Dec 9, 2026, 8:15 PM")
+  is_true(string.find(night.key, "^test:") ~= nil)
+  for _, row in ipairs(tests.rows) do
+    is_true(row.test)
+    eq(row.state, "Test")
+    eq(row.placeText, "TEST")
+  end
+  is_true(tests.raids[1].test)
+end)
+
+test("the real history never holds a test award: merge leaves them out, so the rows, nights, winners and months are the real ones", function()
+  local log = History.merge({ award(1, { at = WED }), testAward(2, WED + 60) }, { testAward(3, WED + 120) }, { testAward(4, WED) },
+    { testAward(5, WED + 180) })
+  eq(#log, 1)
+  local history = History.build(log, clock)
+  eq(#history.rows, 1)
+  eq(#History.winners(history), 1)
+  eq(#History.periods(history), 5)
+end)

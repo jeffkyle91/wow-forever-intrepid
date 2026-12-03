@@ -1148,3 +1148,75 @@ test("an officer's receipts: listed as awards are, their loot master in the tool
   for _, id in ipairs(pick.ids) do is_true(id ~= "s-tpt9zz-k3p9-6") end
   deep_eq(scene.errors, {})
 end)
+
+-- The sync test's awards (build 0.0.49), as History.tests builds them.
+local function testAward(n, options)
+  local made = award(n, options)
+  made.id, made.session, made.master, made.test, made.label = "t-tpt9zz-iiii-" .. n, "t-tpt9zz-iiii", "Bram Tollet", true, "TEST"
+  return made
+end
+
+test("test awards show only in their TEST night, after the real ones: never under All raids, in the counts or the dropdowns", function()
+  local scene = setup()
+  local W, History = scene.ns.UI.HistoryWindow, scene.ns.History
+  local tests = {
+    testAward(11, { at = WED + 30 * 60, item = "Test Item 25", to = "Bram Tollet" }),
+    testAward(12, { at = WED + 30 * 60, item = "Test Item 6948", to = "Bram Tollet" }),
+    testAward(13, { at = WED + 30 * 60, item = "Test Item 19019", to = "Bram Tollet" }),
+  }
+  local model = vm(scene, twoRaids())
+  model.history.tests = History.tests(tests, clock)
+  scene.window.open(model)
+  -- All raids: the real awards only, the real count; the TEST night listed after the real nights, its day in orange
+  eq(#awardLines(scene), 5)
+  eq(text(scene, scene.parts.count), "5 awards")
+  eq(text(scene, scene.parts.status), "5 awards since Wed, Dec 9, 2026.")
+  deep_eq(raidLines(scene), { "All raids / 5 awards / ", "Wed, Dec 16, 2026 / Onyx Test Lair, 8:05 PM / 2",
+    "Wed, Dec 9, 2026 / Molten Test Core, 8:06 PM / 3", "Wed, Dec 9, 2026 / TEST, 8:35 PM / 3" })
+  local testLine = scene.parts.raidList.lines[4]
+  local warn = scene.kit.colors.warn
+  deep_eq({ scene.game.state(testLine.day).textColor[1], scene.game.state(testLine.day).textColor[2] }, { warn[1], warn[2] })
+  -- picked: its awards, Test in orange, the count says test awards; Export off; no menu on a row or on the night
+  press(scene, testLine.frame)
+  deep_eq(awardLines(scene), { "Dec 9, 8:35 PM | Test Item 19019 | Bram Tollet | TEST | Test",
+    "Dec 9, 8:35 PM | Test Item 6948 | Bram Tollet | TEST | Test", "Dec 9, 8:35 PM | Test Item 25 | Bram Tollet | TEST | Test" })
+  eq(text(scene, scene.parts.count), "3 test awards")
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  local rows = scene.window.shown()
+  eq(W.menu(rows[1]), nil)
+  deep_eq(W.stateColor(rows[1], scene.kit.colors), scene.kit.colors.warn)
+  rightClick(scene, 1)
+  eq(shown(scene, scene.parts.menu), false)
+  rightClickLeft(scene, 4)
+  eq(shown(scene, scene.parts.menu), false)
+  eq(#scene.edits + #scene.groups + #scene.calls, 0)
+  -- the Raider and Dates dropdowns are the real history's: no test winner counted, and no TEST night while one picks
+  press(scene, scene.parts.clearButton)
+  press(scene, scene.parts.raiderButton)
+  deep_eq(choiceLines(scene, scene.parts.raiderList), { "All raiders 5 *", "Bram Tollet 1", "Jorren Ashvale 2", "Mirabel Quint 2" })
+  pressChoice(scene, scene.parts.raiderList, "Bram Tollet")
+  deep_eq(raidLines(scene), { "All raids / 1 award / ", "Wed, Dec 16, 2026 / Onyx Test Lair, 8:05 PM / 1" })
+  press(scene, scene.parts.clearButton)
+  -- the search finds them too, in their night
+  typeSearch(scene, "19019")
+  deep_eq(raidLines(scene), { "All raids / 0 awards / ", "Wed, Dec 9, 2026 / TEST, 8:35 PM / 1" })
+  -- a history built again keeps the TEST night picked
+  typeSearch(scene, "")
+  press(scene, scene.parts.raidList.lines[4].frame)
+  scene.window.update(model)
+  eq(text(scene, scene.parts.count), "3 test awards")
+  deep_eq(scene.errors, {})
+end)
+
+test("with only test awards, All raids says there are no awards yet, and the TEST night lists them", function()
+  local scene = setup()
+  local model = vm(scene, {})
+  model.history.tests = scene.ns.History.tests({ testAward(1, { at = WED }) }, clock)
+  scene.window.open(model)
+  eq(text(scene, scene.parts.emptyLine), "No awards yet.")
+  eq(text(scene, scene.parts.status), "")
+  press(scene, scene.parts.raidList.lines[2].frame)
+  eq(#awardLines(scene), 1)
+  eq(text(scene, scene.parts.emptyLine), "")
+  deep_eq(scene.errors, {})
+end)

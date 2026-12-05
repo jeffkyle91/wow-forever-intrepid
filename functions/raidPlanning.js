@@ -2,6 +2,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import { id, input, membership } from './access.js'
 import { standingDefinitions } from './standingTeams.js'
+import { extraTeamsFromDocument } from './teamDefinitions.js'
 import { isRaidReady, isTeamEligible } from './readiness.js'
 import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
@@ -33,12 +34,13 @@ function identity(characterId, roster) {
   return character?.mainId && roster.some((entry) => entry.id === character.mainId && !entry.mainId) ? character.mainId : characterId
 }
 
-export function eligibleInvitations(roster, members, readiness, raid, assignments, lineups = []) {
+export function eligibleInvitations(roster, members, readiness, raid, assignments, lineups = [], extraTeams = []) {
   const ready = new Set(readiness.filter(isRaidReady).map((entry) => entry.id))
   const teamOwners = new Set()
   for (const { size, teams } of standingDefinitions) {
     if (!sizesOf(raid).includes(size)) continue
-    const assigned = assignments[size].filter((entry) => teams.includes(entry.team)).map((entry) => entry.id)
+    const validKeys = [...teams, ...extraTeams.filter((team) => team.size === size).map((team) => team.key)]
+    const assigned = assignments[size].filter((entry) => validKeys.includes(entry.team)).map((entry) => entry.id)
     const placed = lineups.filter((lineup) => lineup.size === size).flatMap((lineup) => lineup.teams.flatMap((team) => team.characterIds))
     for (const characterId of [...assigned, ...placed]) {
       const owner = characterOwner(characterId, roster, members)
@@ -59,7 +61,7 @@ function validateTeams(lineup, roster) {
   }
 }
 
-export function seedPlanning(raid, roster, members, readiness, assignments, settings, signups, absences) {
+export function seedPlanning(raid, roster, members, readiness, assignments, settings, signups, absences, extraTeams = []) {
   const absentIds = new Set()
   for (const player of roster) {
     const owner = characterOwner(player.id, roster, members)
@@ -69,14 +71,17 @@ export function seedPlanning(raid, roster, members, readiness, assignments, sett
   const names = { ...defaultNames, ...settings?.teamNames, ...settings?.groupNames }
   const lineups = standingDefinitions.map(({ size, teams }) => ({
     size,
-    teams: teams.map((key) => ({
+    teams: [...teams.map((key) => ({
       key, name: names[key],
       characterIds: roster.filter((player) => !absentIds.has(player.id) && assignments[size].some((assignment) => assignment.id === player.id && assignment.team === key)).map((player) => player.id),
-    })),
+    })), ...extraTeams.filter((team) => team.size === size).map((team) => ({
+      key: team.key, name: team.name, color: team.color,
+      characterIds: roster.filter((player) => !absentIds.has(player.id) && assignments[size].some((assignment) => assignment.id === player.id && assignment.team === team.key)).map((player) => player.id),
+    }))],
     bench: [],
   }))
   for (const lineup of lineups.filter((entry) => sizesOf(raid).includes(entry.size))) validateTeams(lineup, roster)
-  return { schemaVersion: 1, revision: 1, invitations: eligibleInvitations(roster, members, readiness, raid, assignments, lineups), lineups }
+  return { schemaVersion: 1, revision: 1, invitations: eligibleInvitations(roster, members, readiness, raid, assignments, lineups, extraTeams), lineups }
 }
 
 async function readContext(tx, guild, raidRef) {
@@ -114,10 +119,10 @@ export async function initializePlanning(db, request) {
     const context = await readContext(tx, guild, raidRef)
     requireOpen(context.raid)
     if (context.plan) { checkedPlan(context.plan); return }
-    const [assignments10, assignments20, assignments40, settings] = await Promise.all([
-      ...standingDefinitions.map((definition) => tx.get(guild.collection(definition.collection))), tx.get(guild.collection('settings').doc('general')),
+    const [assignments10, assignments20, assignments40, settings, extra] = await Promise.all([
+      ...standingDefinitions.map((definition) => tx.get(guild.collection(definition.collection))), tx.get(guild.collection('settings').doc('general')), tx.get(guild.collection('settings').doc('extraTeams')),
     ])
-    const plan = seedPlanning(context.raid, context.roster, context.members, context.readiness, { 10: records(assignments10), 20: records(assignments20), 40: records(assignments40) }, settings.data(), context.signups, context.absences)
+    const plan = seedPlanning(context.raid, context.roster, context.members, context.readiness, { 10: records(assignments10), 20: records(assignments20), 40: records(assignments40) }, settings.data(), context.signups, context.absences, extraTeamsFromDocument(extra.data()))
     await assertRosterDependencyWriteAllowed(tx, guild, ...seededCharacterIds(plan))
     requireOpen(context.raid)
     writePlan(tx, planningRef(raidRef), { ...plan, createdAt: FieldValue.serverTimestamp(), initializedBy: data.uid })
@@ -132,13 +137,22 @@ export async function synchronizePlanning(db, guildId, raidId) {
     const context = await readContext(tx, guild, ref)
     if (!open(context.raid) || !context.plan) return
     const plan = checkedPlan(context.plan)
-    const snapshots = await Promise.all(standingDefinitions.map((definition) => tx.get(guild.collection(definition.collection))))
+    const [snapshots, extraDoc] = await Promise.all([
+      Promise.all(standingDefinitions.map((definition) => tx.get(guild.collection(definition.collection)))),
+      tx.get(guild.collection('settings').doc('extraTeams')),
+    ])
     const assignments = Object.fromEntries(standingDefinitions.map((definition, index) => [definition.size, records(snapshots[index])]))
-    const additions = eligibleInvitations(context.roster, context.members, context.readiness, context.raid, assignments, plan.lineups).filter((entry) => !plan.invitations.some((invited) => invited.uid === entry.uid))
-    if (!additions.length) return
+    const extra = extraTeamsFromDocument(extraDoc.data())
+    const lineups = plan.lineups.map((lineup) => ({
+      ...lineup,
+      teams: [...lineup.teams, ...extra.filter((team) => team.size === lineup.size && !lineup.teams.some((existing) => existing.key === team.key))
+        .map((team) => ({ key: team.key, name: team.name, color: team.color, characterIds: [] }))],
+    }))
+    const additions = eligibleInvitations(context.roster, context.members, context.readiness, context.raid, assignments, lineups, extra).filter((entry) => !plan.invitations.some((invited) => invited.uid === entry.uid))
+    if (!additions.length && JSON.stringify(lineups) === JSON.stringify(plan.lineups)) return
     await assertRosterDependencyWriteAllowed(tx, guild, ...additions.map((entry) => entry.mainId))
     if (!open(context.raid)) return
-    writePlan(tx, planningRef(ref), { ...plan, revision: plan.revision + 1, invitations: [...plan.invitations, ...additions] })
+    writePlan(tx, planningRef(ref), { ...plan, revision: plan.revision + 1, invitations: [...plan.invitations, ...additions], lineups })
   })
 }
 
@@ -287,15 +301,15 @@ export async function createScheduledRaid(db, request) {
   await db.runTransaction(async (tx) => {
     requireLeader(await membership(tx, guild, data.uid))
     if ((await tx.get(ref)).exists) throw new HttpsError('already-exists', 'That raid was already created. Close this dialog and check the calendar.')
-    const [roster, members, readiness, assignments10, assignments20, assignments40, settings, absences] = await Promise.all([
+    const [roster, members, readiness, assignments10, assignments20, assignments40, settings, absences, extra] = await Promise.all([
       tx.get(guild.collection('roster')), tx.get(guild.collection('members')), tx.get(guild.collection('characterReadiness')),
       ...standingDefinitions.map((definition) => tx.get(guild.collection(definition.collection))), tx.get(guild.collection('settings').doc('general')),
-      tx.get(guild.collection('afkEntries')),
+      tx.get(guild.collection('afkEntries')), tx.get(guild.collection('settings').doc('extraTeams')),
     ])
     // Like the existing audited raid editor, leaders supply validated zone snapshots, including built-in and guild-created zones.
     const snapshots = data.zones.map((zone) => ({ id: zone.id, name: zone.name.trim(), size: zone.size }))
     const raid = { name: data.name.trim(), date: data.date, time: data.time, startsAt, zones: snapshots, size: Math.max(...snapshots.map((zone) => zone.size)), ...(data.description?.trim() ? { description: data.description.trim() } : {}), createdBy: data.uid, createdAt: FieldValue.serverTimestamp() }
-    const plan = seedPlanning(raid, records(roster), records(members), records(readiness), { 10: records(assignments10), 20: records(assignments20), 40: records(assignments40) }, settings.data(), [], records(absences))
+    const plan = seedPlanning(raid, records(roster), records(members), records(readiness), { 10: records(assignments10), 20: records(assignments20), 40: records(assignments40) }, settings.data(), [], records(absences), extraTeamsFromDocument(extra.data()))
     await assertRosterDependencyWriteAllowed(tx, guild, ...seededCharacterIds(plan))
     tx.create(ref, raid)
     writePlan(tx, planningRef(ref), { ...plan, createdAt: FieldValue.serverTimestamp(), initializedBy: data.uid })

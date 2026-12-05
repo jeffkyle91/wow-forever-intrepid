@@ -3,8 +3,9 @@ import { samePlayer } from '../game/teams.ts'
 import type { RaidSignup } from '../../raidSignups.ts'
 import type { StandingTeam } from '../../guildApi.ts'
 import { isTeamEligible, type CharacterReadiness } from '../members/readiness.ts'
+import { isTeamKey } from '../game/extraTeams.ts'
 
-export type ScheduledTeam = { key: StandingTeam; name: string; characterIds: string[] }
+export type ScheduledTeam = { key: StandingTeam; name: string; color?: string; characterIds: string[] }
 export type ScheduledLineup = { size: 10 | 20 | 40; teams: ScheduledTeam[]; bench: string[] }
 export type RaidInvitation = { uid: string; mainId: string }
 export type ScheduledRoster = { schemaVersion: 1; revision: number; invitations: RaidInvitation[]; lineups: ScheduledLineup[] }
@@ -29,15 +30,16 @@ export function readScheduledRoster(value: unknown): ScheduledRoster | null {
   for (const entry of value.lineups) {
     if (!object(entry) || !isSize(entry.size) || !Array.isArray(entry.teams) || !identifiers(entry.bench) || lineups.some((lineup) => lineup.size === entry.size)) return null
     const keys: readonly StandingTeam[] = keysBySize[entry.size]
-    if (entry.teams.length !== keys.length) return null
+    if (entry.teams.length < keys.length || entry.teams.length > 10) return null
     const teams: ScheduledTeam[] = []
     for (const team of entry.teams) {
       if (!object(team)) return null
-      const key = keys.find((key) => key === team.key)
-      if (!key || teams.some((existing) => existing.key === team.key)
-        || typeof team.name !== 'string' || !team.name.trim() || !identifiers(team.characterIds)) return null
-      teams.push({ key, name: team.name, characterIds: team.characterIds })
+      if (!isTeamKey(team.key, entry.size) || teams.some((existing) => existing.key === team.key)
+        || typeof team.name !== 'string' || !team.name.trim() || !identifiers(team.characterIds)
+        || (team.color !== undefined && (typeof team.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(team.color)))) return null
+      teams.push({ key: team.key, name: team.name, characterIds: team.characterIds, ...(typeof team.color === 'string' ? { color: team.color } : {}) })
     }
+    if (keys.some((key) => !teams.some((team) => team.key === key))) return null
     const placed = [...teams.flatMap((team) => team.characterIds), ...entry.bench]
     if (new Set(placed).size !== placed.length) return null
     lineups.push({ size: entry.size, teams, bench: entry.bench })

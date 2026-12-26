@@ -7,6 +7,7 @@ These entries reconcile changes present in verified production releases. They do
 ## Unreleased
 
 - **Raid History:** leaders can review provisional participation from starting lineups, with separate bench and unplaced counts, per-character raid details, days since the last captured bench, and missing snapshots marked unknown. Earlier raids can be included with a warning. (RAID-005)
+- **Raid History:** Guild and Raid Leaders can record who came to each raid under **Attendance**. The list starts from the raid's starting snapshot, and every correction stays in its history. Members cannot see attendance yet. (RAID-005)
 
 
 ## 2026-12-22 - 83215e3
@@ -75,7 +76,6 @@ Refresh open tabs to load the update.
 - **Edit the drop lists:** an item you take off is remembered even if you added it in the same phase, so you can bring it back. Item links copied from the game can be pasted. An item on a creature taken out of the lists stays there, and Bring back says why when it can't. When Wowhead can't be reached, items are no longer marked unknown.
 - Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request.
 - Guild Roster displays each character's first name and surname when available.
-- **Raid History:** Guild and Raid Leaders can record who came to each raid under **Attendance**. The list starts from the raid's starting snapshot, and every correction stays in its history. Members cannot see attendance yet. (RAID-005)
 
 Cumulative production release. Source PRs: #214, #215, and #216. The character-request review and the Guild Roster names were live from November 23 (985d79a); the drop list import and editor changes were deployed November 29, when the release script completed for 72a4227 (its last-deploy tag). Both Hosting domains served its built assets. Sign-in, authenticated production approvals and imports were not checked.
 

@@ -8,6 +8,7 @@ These entries reconcile changes present in verified production releases. They do
 
 - **Raid History:** leaders can review provisional participation from starting lineups, with separate bench and unplaced counts, per-character raid details, days since the last captured bench, and missing snapshots marked unknown. Earlier raids can be included with a warning. (RAID-005)
 - **Raid History:** Guild and Raid Leaders can record who came to each raid under **Attendance**. The list starts from the raid's starting snapshot, and every correction stays in its history. Members cannot see attendance yet. (RAID-005)
+- **Raid History:** Under **Attendance**, **Grid** shows Guild and Raid Leaders every raider's attendance by loot phase or for the last three months, one column per raid, with each raider's percentage and the raids behind it. (RAID-005)
 
 
 ## 2026-12-22 - 83215e3

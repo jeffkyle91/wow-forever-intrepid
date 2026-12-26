@@ -1,6 +1,6 @@
 # Design: recording raid attendance (RAID-005)
 
-Status: slice 1 of 4 (record and correct) is built on `feat/attendance-slice1`, with main as of dba339a merged in, and is not merged or deployed. It needs the Firestore rules and the Functions deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan. Raid History's Participation section (PR #254) is a separate, read-only estimate from the starting snapshots; it neither reads nor changes these records.
+Status: slice 1 of 4 (record and correct) is built on `feat/attendance-slice1`, with main as of dba339a merged in, and is not merged or deployed. It needs the Firestore rules and the Functions deployed before the hosting build that uses them. Slice 2 (the phase grid) is built on `feat/attendance-grid`, on top of it. Slices 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan. Raid History's Participation section (PR #254) is a separate, read-only estimate from the starting snapshots; it neither reads nor changes these records.
 
 ## Who it is for, and what must not break
 
@@ -102,9 +102,25 @@ Raid History has a section of its own, **Attendance**, after All raids and Parti
 - Not recorded yet: **Record attendance**, the editor, prefilled. Each row has one control for its category, a "how late" choice when Late and a "ready" tick on either bench; anyone on the roster who is not listed can be added (as In), and a button takes a row off the list. Before saving it says how many bench rows are not ticked (they will count as missed), and it refuses to save while a Late row has no step, while a character is listed twice, while nothing has changed, or when someone else saved since the list was started.
 - Saving is `saveRaidAttendance` in `src/guildApi.ts`: the record and its entry in one batch, with the busy, notice and error feedback of Mark complete.
 
+## The grid (slice 2)
+
+Attendance has two views, **By raid** (above) and **Grid**. The grid is leadership's sheet: a row per raider, grouped Tanks, Healers, Melee, Ranged by the role of their main; a column per raid; and what each raider was marked. It is built on `feat/attendance-grid`, on top of slice 1, and adds no rules, no index and no server code: it uses the listener slice 1 already has (`subscribeAttendanceSince`), once more, while the section is open. `attendanceGridData.ts` is pure and unit tested; `AttendanceGrid.tsx` only draws it.
+
+- **What it covers:** a loot phase (the current one at first) or the last three months. A raid is in a phase by its own date and the phase start dates (`phaseOfDate`), as in All raids. When the current phase has no start date it opens on the last three months, and a phase with no raids says so instead of listing people.
+- **Columns:** every raid of the period that has started and is not cancelled, oldest first, under the week it is in. A raid week starts on Tuesday, the weekly reset. A raid nobody recorded stays as a "Not recorded" column, so a gap is visible. The table opens at its newest raid.
+- **Rows:** everyone with a raid that counts in the period or in the last three months. Someone who has left the roster stays, named and grouped as in their latest row.
+- **Cells:** In, Late with its credit, Bench (guild or self, ready or not confirmed), Absent (scheduled or last-minute), always in words as well as color; blank when the person is not listed or Not counted. Played counts In and Late, per raid and per role.
+- **The two figures** stand beside the name, not at the end of the row as planned, so they stay in view while the raids scroll: the phase, and the last three calendar months up to today in Eastern time, each with the sum behind it ("83%", "2½ of 3"). Both come from `attendanceTotals` and `totalsPercent` in `src/shared/raids/attendance.ts`, which slice 4 will use too. A figure with no raids says "no raids yet". A raid that is not recorded is in neither.
+- **Sorting** is inside each role group, by name or by either figure, lowest first on the first click.
+- **Detail:** a raider's name opens every raid behind both figures: the mark, what it earned, the character played and which figure it counts in. A raid's heading, or its name in that list, opens its record under By raid, which says who recorded it and every correction. On a phone only the name stays in view, so the list repeats both figures.
+
+**Who a saved row counts for.** A row keeps the key it was saved with, so the grid works out whom it counts for today (`currentPersonKey`): a row saved under a main character counts for the account that main is linked to now; a row saved under an account stays with it, and passes to its character only when no roster character is linked to that account and the character has no account either. An account's raids never pass to another account. Two rows in one raid that are one person now are one raid for them, by the better row.
+
+**Where it is.** The plan put the grid in a sidebar tab of its own. It is a view of the Attendance section instead: the shell has no tab that both kinds of leader see and Members do not, and one place keeps the record one click from the grid. Moving it to its own tab later changes where `AttendanceGrid` is mounted, and the shell.
+
 ## Known limits
 
-- **A row keeps the key it was saved with.** Someone recorded as `char:{main}` whose character is linked to an account later is `uid:{account}` in newer records (and the other way when a link is removed). The editor treats both as one person: it does not offer them again and refuses a character listed twice. Figures do not join them yet: slice 2 must look up each row's `characterId` in the roster and count the person it belongs to now.
+- **A row keeps the key it was saved with.** Someone recorded as `char:{main}` whose character is linked to an account later is `uid:{account}` in newer records (and the other way when a link is removed). The editor treats both as one person: it does not offer them again and refuses a character listed twice. The grid counts both for the same person (see "Who a saved row counts for").
 - A character that a record names cannot be deleted from the roster (`attendanceDeletionBlock`, MEMBER-013's scan), as with sign-ups, snapshots and awards. A record saved at the very moment of a deletion can still name the deleted character, because the rules cannot loop over `people`; the record holds the names itself and stays readable.
 - A Raid Leader cannot read other members' documents, so a person added from the roster, or placed without being invited, is named after their main when the snapshot has no display name for them; a Guild Leader's list uses the account's display name.
 - A raid moved or renamed after it was recorded keeps the old date and name in its record until a leader saves a correction, which brings them up to date (and lists them in the entry). The list marks a raid Recorded from the records dated from the oldest raid shown, so a record whose raid moved later than its old date may show as Not recorded in the list; opening the raid reads the record by its id and shows it.
@@ -114,7 +130,6 @@ Raid History has a section of its own, **Attendance**, after All raids and Parti
 
 ## Still to build
 
-- Slice 2: the leader-only Attendance tab with the per-phase grid and both figures.
 - Slice 3: the "benched last time" marker in Scheduled Raids.
 - Slice 4: a member's own percentage on My dashboard, from a server function that returns only the caller's rows (Members cannot read the records).
 - RAID-006's readiness prompt later replaces the hand-ticked "ready".

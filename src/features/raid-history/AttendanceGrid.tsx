@@ -52,7 +52,10 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
       <button type="button" className="attendance-grid-sort" onClick={() => sortBy(key)}>{label} <Icon size={12} aria-hidden="true" /></button>
     </th>
   }
-  const people = grid.sections.length > 0
+  // Why the raids are there and no raider is: nothing recorded, or nothing recorded that counts.
+  const nobody = grid.columns.some((column) => column.recorded)
+    ? `Nobody has a raid that counts in ${period === 'recent' ? 'the last 3 months' : `${periodLabel} or the last 3 months`}.`
+    : 'None of these raids is recorded yet. Pick a raid to record its attendance.'
   const noRaids = period === 'recent'
     ? 'No raid has started in the last 3 months.'
     : phases.some((option) => option.no === period && !option.dated) ? `${periodLabel} has no start date, so no raid is placed in it.` : `No raid has started in ${periodLabel} yet.`
@@ -121,7 +124,7 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
                 </tbody>)}
               </table>
             </div>}
-          {!people && grid.columns.length > 0 && <p className="raid-attendance-note">None of these raids is recorded yet. Pick a raid to record its attendance.</p>}
+          {!grid.sections.length && grid.columns.length > 0 && <p className="raid-attendance-note">{nobody}</p>}
         </>}
   </div>
 }

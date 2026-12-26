@@ -69,6 +69,11 @@ export function AttendanceTab({ ctx }: { ctx: TabContext }) {
     setShown((current) => Math.max(current, raids.findIndex((entry) => entry.id === raid.id) + 1))
     setView('raid')
     open(raid)
+    // The click came from a page of its own, so the record comes to the top with the keyboard's place on it. (The question about unsaved changes takes both itself.)
+    if (!unsaved || raid.id === selectedId) window.setTimeout(() => {
+      detail.current?.scrollIntoView({ block: 'start' })
+      detail.current?.querySelector('h2')?.focus({ preventScroll: true })
+    }, 0)
   }
 
   return <div className="raid-attendance">

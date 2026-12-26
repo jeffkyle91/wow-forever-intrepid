@@ -33,6 +33,8 @@ const roster = [
   { id: 'jorren-alt', name: 'Pell', className: 'Mage', specialization: 'Frost', role: 'Ranged' as const, mainId: 'jorren' },
   { id: 'garrick', name: 'Garrick', surname: 'Vole', className: 'Paladin', specialization: 'Protection', role: 'Tank' as const, linkedUid: 'u-garrick' },
   { id: 'mirelle', name: 'Mirelle', surname: 'Dunmore', className: 'Priest', specialization: 'Holy', role: 'Healer' as const },
+  // (its id sorts before its main's)
+  { id: 'brisk-alt', name: 'Brisk', className: 'Druid', specialization: 'Restoration', role: 'Healer' as const, mainId: 'garrick' },
 ]
 const displayNames = new Map([['u-jorren', 'Jory']])
 const grid = (raids: Raid[], list: Map<string, AttendanceRecord>, period: GridPeriod = 2, people: typeof roster = roster) =>
@@ -91,6 +93,15 @@ describe('who a saved row counts for today', () => {
   test("an account's raids never pass to another account that has the character now", () => {
     assert.equal(key('uid:u-gone', 'jorren'), 'uid:u-gone')
     assert.equal(key('uid:u-garrick', 'jorren'), 'uid:u-garrick')
+  })
+
+  test('an account whose link moved to another character keeps its raids, and the character it left does not get them', () => {
+    assert.equal(key('uid:u-jorren', 'mirelle'), 'uid:u-jorren')
+  })
+
+  test('someone recorded under a main counts for that main, whoever the character they played belongs to now', () => {
+    assert.equal(key('char:mirelle', 'jorren-alt'), 'char:mirelle')
+    assert.equal(key('char:jorren', 'mirelle'), 'uid:u-jorren')
   })
 
   test('someone the roster no longer holds keeps the key they were saved with', () => {
@@ -165,6 +176,17 @@ describe('the grid', () => {
     assert.deepEqual([jorren?.mainName, jorren?.className, jorren?.specialization, jorren?.onRoster], ['Jorren Ashvale', 'Warrior', 'Protection', true])
     // A cell each, blank where the person is not listed or the raid is not recorded.
     assert.deepEqual(jorren?.cells.map((cell) => cell?.category ?? null), ['in', 'late', 'in', null])
+  })
+
+  test("shows a person as their main, whichever of their characters is first on the roster", () => {
+    const garrick = everyone(grid(raids, list)).find((person) => person.key === 'uid:u-garrick')
+    assert.deepEqual([garrick?.name, garrick?.className, garrick?.specialization, garrick?.role], ['Garrick Vole', 'Paladin', 'Protection', 'Tank'])
+  })
+
+  test('counts a ready bench as a raid earned, and never as played', () => {
+    const view = grid(raids, records(record('one', '2026-12-08', { 'char:mirelle': row('mirelle', 'bench-guild', { ready: true }), 'uid:u-jorren': row('jorren', 'late', { lateStep: 'over-60' }) })))
+    assert.deepEqual([view.columns[0].played, view.sections.map((section) => section.played[0])], [1, [1, 0]])
+    assert.deepEqual(everyone(view).find((person) => person.key === 'char:mirelle')?.period, { counted: 1, credits: 1 })
   })
 
   test('keeps someone who left the roster, as their latest row has them', () => {

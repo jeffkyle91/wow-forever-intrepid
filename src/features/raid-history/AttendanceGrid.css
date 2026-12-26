@@ -21,6 +21,9 @@
 .attendance-grid-sort svg { flex: none; }
 .attendance-grid-raid { max-width: 120px; }
 .attendance-grid-raid button { display: block; width: 100%; min-height: 32px; }
+/* Moving back through the raids by keyboard scrolls each heading clear of the columns that stay put. */
+.attendance-grid-figures-1 .attendance-grid-raid button { scroll-margin-left: calc(var(--grid-name) + var(--grid-figure) + 8px); }
+.attendance-grid-figures-2 .attendance-grid-raid button { scroll-margin-left: calc(var(--grid-name) + 2 * var(--grid-figure) + 8px); }
 .attendance-grid-raid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attendance-grid-raid button:hover strong { text-decoration: underline; }
 .attendance-grid-table > thead > .attendance-grid-played > th, .attendance-grid-table > tbody > .attendance-grid-role > * { font-weight: 700; }
@@ -44,6 +47,7 @@
 @media (max-width: 760px) {
   .attendance-grid { --grid-name: 132px; --grid-figure: 68px; }
   .attendance-grid-table > * > tr > .attendance-grid-figure { position: static; }
+  .attendance-grid-table .attendance-grid-raid button { scroll-margin-left: calc(var(--grid-name) + 8px); }
   /* The figures scroll away here, so an opened raider says them too. */
   .attendance-grid-totals { display: block; }
 }

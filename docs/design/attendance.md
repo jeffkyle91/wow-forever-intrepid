@@ -1,6 +1,6 @@
 # Design: recording raid attendance (RAID-005)
 
-Status: slice 1 of 4 (record and correct) is built on `feat/attendance-slice1`, with main as of dba339a merged in, and is not merged or deployed. It needs the Firestore rules deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan. Raid History's Participation section (PR #254) is a separate, read-only estimate from the starting snapshots; it neither reads nor changes these records.
+Status: slice 1 of 4 (record and correct) is built on `feat/attendance-slice1`, with main as of dba339a merged in, and is not merged or deployed. It needs the Firestore rules and the Functions deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan. Raid History's Participation section (PR #254) is a separate, read-only estimate from the starting snapshots; it neither reads nor changes these records.
 
 ## Who it is for, and what must not break
 
@@ -72,7 +72,7 @@ Guild and Raid Leaders record who came to each raid after it starts, prefilled f
 - A record is never deleted, and an entry is never changed or deleted.
 - Lookups for one save (a record and its entry): the member document (exists and get), the raid, the entry after the batch, and the record before and after it, well inside the 20 a batch may make. A 40-person and a 150-person record each save in one batch (`tests/rules/attendance.test.ts`).
 
-No index is needed: the list asks for records by `raidDate >=` and the history by `raidId ==`, both single-field. Deploy the rules before the hosting build.
+No index is needed: the list asks for records by `raidDate >=` and the history by `raidId ==`, both single-field. Deploy the rules and the Functions (the roster deletion scan reads attendance) before the hosting build.
 
 ## The prefill
 
@@ -80,13 +80,18 @@ When a leader opens a raid that is not recorded yet, the app reads that raid's s
 
 1. Placed in a team in any lineup: **In**. If their sign-up was Late: **Late** with no step yet, and the leader must pick one before saving.
 2. Otherwise on a lineup's bench: **Bench (guild)**, ready not ticked.
-3. Otherwise signed up Bench (the voluntary bench, `benchKind: 'self'`): **Bench (self)**, ready not ticked.
-4. Otherwise signed up Absent (unavailable dates are Absent sign-ups by the start): **Absent, scheduled**.
-5. Otherwise signed up to come (Accept, Tentative or Late) but not placed: **Bench (guild)**, ready not ticked.
-6. Otherwise invited with no response: **Absent, last-minute**.
-7. Anyone else is not listed.
+3. Otherwise not invited: **not listed** when signed up Absent (the server writes that sign-up for anyone with unavailable dates, invited or not), **Not counted** with any other sign-up. A raid someone was not invited to is never a missed raid, as in Participation (PR #254).
+4. Otherwise signed up Bench (the voluntary bench, `benchKind: 'self'`): **Bench (self)**, ready not ticked.
+5. Otherwise signed up Absent (unavailable dates are Absent sign-ups by the start): **Absent, scheduled**.
+6. Otherwise signed up to come (Accept, Tentative or Late) but not placed: **Bench (guild)**, ready not ticked.
+7. Otherwise no response to the invitation: **Absent, last-minute**.
+8. Anyone else is not listed.
+
+**Rules 6 and 7 can name people nobody benched.** Since RAID-023 and UX-014 a standing team's members wait in an overflow list until a leader confirms the lineup, and the snapshot does not keep that list. If nobody confirmed, everyone who signed up is suggested as Bench (guild). The editor says how many rows had no confirmed place in the lineup (`unplacedCount`), so the leader checks them. Leaving those rows undecided until the leader picks, as for Late, is an open question for the loot owner.
 
 The character a row names is the one placed (the signed-up one when it is), else the one on the bench, else the sign-up's, else the invited main. A capture that is missing, still in progress or failed (RAID-015) starts with an empty list and says which; a partial capture is never used, because it can be missing people. Since RAID-014's first step, a raid's starting snapshot is taken two to seven minutes after its start by a sweep that runs every five minutes, and a failed try is retried after 5 minutes, doubling up to 6 hours; a leader who opens a raid that has just started may find no snapshot yet, and can read it again. Everything prefilled is a suggestion the leader can change before saving.
+
+**Participation uses "benched" more narrowly.** There it means only a lineup's bench, so someone rule 4 or 6 suggests as Bench is Not Placed in Participation. Participation stays an estimate from the snapshot: it does not change when a leader saves a record.
 
 ## Where leaders record it
 
@@ -94,11 +99,13 @@ Raid History has a section of its own, **Attendance**, after All raids and Parti
 
 - The list: raids with a saved start that has passed and are not cancelled, newest first, 25 at a time, each marked Recorded or Not recorded. One listener reads the records dated from the oldest raid shown on.
 - Opening a raid: its record, grouped Tank, Healer, Melee, Ranged, then no role, with the count of each category and each row's category in words with its color; **Edit attendance**; and its history (who, when, the reason, and per person what changed, for example "Jorren Ashvale: In → Late ½"). One listener on the record and one on its history, only while it is open.
-- Not recorded yet: **Record attendance**, the editor, prefilled. Each row has one control for its category, a "how late" choice when Late and a "ready" tick on either bench; anyone on the roster who is not listed can be added (as In). Before saving it says how many bench rows are not ticked (they will count as missed), and it refuses to save while a Late row has no step, while nothing has changed, or when someone else saved since the list was started.
+- Not recorded yet: **Record attendance**, the editor, prefilled. Each row has one control for its category, a "how late" choice when Late and a "ready" tick on either bench; anyone on the roster who is not listed can be added (as In), and a button takes a row off the list. Before saving it says how many bench rows are not ticked (they will count as missed), and it refuses to save while a Late row has no step, while a character is listed twice, while nothing has changed, or when someone else saved since the list was started.
 - Saving is `saveRaidAttendance` in `src/guildApi.ts`: the record and its entry in one batch, with the busy, notice and error feedback of Mark complete.
 
 ## Known limits
 
+- **A row keeps the key it was saved with.** Someone recorded as `char:{main}` whose character is linked to an account later is `uid:{account}` in newer records (and the other way when a link is removed). The editor treats both as one person: it does not offer them again and refuses a character listed twice. Figures do not join them yet: slice 2 must look up each row's `characterId` in the roster and count the person it belongs to now.
+- A character that a record names cannot be deleted from the roster (`attendanceDeletionBlock`, MEMBER-013's scan), as with sign-ups, snapshots and awards. A record saved at the very moment of a deletion can still name the deleted character, because the rules cannot loop over `people`; the record holds the names itself and stays readable.
 - A Raid Leader cannot read other members' documents, so a person added from the roster, or placed without being invited, is named after their main when the snapshot has no display name for them; a Guild Leader's list uses the account's display name.
 - A raid moved or renamed after it was recorded keeps the old date and name in its record until a leader saves a correction, which brings them up to date (and lists them in the entry). The list marks a raid Recorded from the records dated from the oldest raid shown, so a record whose raid moved later than its old date may show as Not recorded in the list; opening the raid reads the record by its id and shows it.
 - A raid cancelled after it was recorded leaves the list; its record stays and is left out of figures.

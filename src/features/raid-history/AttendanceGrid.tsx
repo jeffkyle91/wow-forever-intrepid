@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type FocusEvent } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-react'
 import type { RaidRecord } from '../../guildApi'
 import { classColorKey } from '../../shared/game/classes'
@@ -132,10 +132,18 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
 const personDetail = (person: GridPerson<RaidRecord>) =>
   [person.mainName, [person.className, person.specialization].filter(Boolean).join(', '), person.onRoster ? '' : 'not on the roster'].filter(Boolean).join(' · ')
 
+/**
+ * A heading the keyboard moves to can sit under the columns that stay put, where the browser counts it as in view: this scrolls it clear of them (its scroll
+ * margin is their width). Not for a mouse click, which would move the heading away from the pointer.
+ */
+function scrollClear({ currentTarget }: FocusEvent<HTMLElement>) {
+  if (currentTarget.matches(':focus-visible')) currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 function RaidHeading({ column, onOpen }: { column: GridColumn<RaidRecord>; onOpen: (raid: RaidRecord) => void }) {
   const { raid } = column
   return <th scope="col" className="attendance-grid-raid">
-    <button type="button" title={`${raid.name}, ${raidDateLabel(raid.date)}`} onClick={() => onOpen(raid)}><strong>{shortDate(raid.date, true)}</strong><small>{raid.name}</small></button>
+    <button type="button" title={`${raid.name}, ${raidDateLabel(raid.date)}`} onFocus={scrollClear} onClick={() => onOpen(raid)}><strong>{shortDate(raid.date, true)}</strong><small>{raid.name}</small></button>
   </th>
 }
 

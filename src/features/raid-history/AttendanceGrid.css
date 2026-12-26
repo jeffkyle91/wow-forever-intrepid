@@ -21,7 +21,7 @@
 .attendance-grid-sort svg { flex: none; }
 .attendance-grid-raid { max-width: 120px; }
 .attendance-grid-raid button { display: block; width: 100%; min-height: 32px; }
-/* Moving back through the raids by keyboard scrolls each heading clear of the columns that stay put. */
+/* The width of the columns that stay put, for scrollClear in AttendanceGrid.tsx. */
 .attendance-grid-figures-1 .attendance-grid-raid button { scroll-margin-left: calc(var(--grid-name) + var(--grid-figure) + 8px); }
 .attendance-grid-figures-2 .attendance-grid-raid button { scroll-margin-left: calc(var(--grid-name) + 2 * var(--grid-figure) + 8px); }
 .attendance-grid-raid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -159,6 +159,8 @@ describe('the row validator (the rules cannot look inside the map)', () => {
     assert.equal(attendancePeopleProblems(people(MAX_ATTENDANCE_PEOPLE + 1)).length, 1)
     assert.equal(attendancePeopleProblems({ 'uid:a': row({ credit: 2 }), 'uid:b': row({ category: 'late', credit: 0 }) }).length, 2)
     assert.deepEqual(attendancePeopleProblems({}), [])
+    const twice = attendancePeopleProblems({ 'char:char-moss': row({ name: 'Moss', characterId: 'char-moss', characterName: 'Moss' }), 'uid:uid-moss': row({ name: 'Moss Hale', characterId: 'char-moss', characterName: 'Moss' }) })
+    assert.deepEqual(twice, ['Moss is listed twice, for Moss and Moss Hale: take one off the list.'], 'one person under the key from before and after a link')
     assert.equal(attendancePeopleProblems(['uid:a']).length, 1)
   })
 

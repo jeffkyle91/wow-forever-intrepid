@@ -2,7 +2,7 @@
 // plan gives. Every name and id here is invented: this repository is public.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { prefillAttendance, type PrefillAccount, type PrefillCharacter } from '../../src/features/raid-history/attendancePrefill.ts'
+import { prefillAttendance, unplacedCount, type PrefillAccount, type PrefillCharacter } from '../../src/features/raid-history/attendancePrefill.ts'
 import { rowsToPeople } from '../../src/features/raid-history/attendanceRows.ts'
 import { attendancePeopleProblems } from '../../src/shared/raids/attendance.ts'
 
@@ -39,7 +39,7 @@ const accounts: PrefillAccount[] = [
   invited('uid-a', 'Jorren Ashvale', 'char-a', { characterId: 'char-a', status: 'accept' }),
   invited('uid-b', 'Garrick Vole', 'char-b', { characterId: 'char-b', status: 'late' }),
   invited('uid-c', 'Mirelle Dunmore', 'char-c'),
-  account('uid-d', 'Tamsin Reed', { signup: { characterId: 'char-d', status: 'bench', benchKind: 'self' } }),
+  account('uid-d', 'Tamsin Reed', { invited: true, invitationMainId: 'char-d', signup: { characterId: 'char-d', status: 'bench', benchKind: 'self' } }),
   invited('uid-e', 'Oriel Fane', 'char-e', { characterId: 'char-e', status: 'absent' }),
   invited('uid-f', 'Kestrel Bryce', 'char-f', { characterId: 'char-f', status: 'accept' }),
   invited('uid-g', 'Perrin Holt', 'char-g', { characterId: 'char-g', status: 'tentative' }),
@@ -48,6 +48,8 @@ const accounts: PrefillAccount[] = [
   invited('uid-m', 'Vesper Lark', 'char-m', { characterId: 'char-m', status: 'absent' }),
   account('uid-p', null, { signup: { characterId: 'char-p', status: 'late' } }),
   account('uid-x', 'Wren Ashby'),
+  // Not invited, with dates marked unavailable: the server writes an Absent sign-up for them all the same.
+  account('uid-y', 'Hollis Crane', { signup: { characterId: 'char-y', status: 'absent' } }),
 ]
 const roster = [
   { id: 'char-k', name: 'Briar', className: 'Paladin', specialization: 'Holy', role: 'Healer' as const },
@@ -83,14 +85,24 @@ describe('the prefill, in the order of the plan', () => {
     assert.deepEqual(summary('uid:uid-e'), ['absent-scheduled', 'char-e', 'Oriel Fane'])
   })
 
-  test('otherwise signed up to come but not placed (accept, tentative or late): Bench (guild)', () => {
+  test('not invited: not counted when they signed up, and not listed when they only marked dates unavailable', () => {
+    assert.deepEqual(summary('uid:uid-p'), ['not-counted', 'char-p', 'Selene'])
+    assert.equal(summary('uid:uid-y'), null)
+  })
+
+  test('otherwise signed up to come but not placed (accept or tentative): Bench (guild)', () => {
     assert.deepEqual(summary('uid:uid-f'), ['bench-guild', 'char-f', 'Kestrel Bryce'])
     assert.deepEqual(summary('uid:uid-g'), ['bench-guild', 'char-g', 'Perrin Holt'])
-    assert.equal(summary('uid:uid-p')?.[0], 'bench-guild', 'a Late sign-up that was not placed')
   })
 
   test('otherwise invited with no response: Absent, last-minute', () => {
     assert.deepEqual(summary('uid:uid-h'), ['absent-last-minute', 'char-h', 'Quilla Marsh'])
+  })
+
+  test('counts the rows suggested only for want of a place in the lineup, not those a leader benched', () => {
+    // Kestrel and Perrin (signed up), Quilla (no response); Mirelle was put on the bench.
+    assert.equal(unplacedCount(rows, characters), 3)
+    assert.equal(unplacedCount(rows.filter((row) => row.characterId === 'char-c'), characters), 0)
   })
 
   test('being placed wins over an Absent sign-up', () => {

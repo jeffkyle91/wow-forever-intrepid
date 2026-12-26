@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Save, UserPlus } from 'lucide-react'
+import { Save, UserPlus, X } from 'lucide-react'
 import { saveRaidAttendance, type RaidRecord } from '../../guildApi'
 import {
   ATTENDANCE_CATEGORIES,
@@ -7,6 +7,7 @@ import {
   attendanceCategoryLabel,
   attendanceChange,
   attendanceCounts,
+  attendancePeopleProblems,
   creditText,
   isAttendanceCategory,
   isBenchCategory,
@@ -32,7 +33,8 @@ function saveErrorMessage(error: unknown) {
 
 /**
  * Records a raid's attendance, or corrects it (`base` is the record the correction starts from; `current` is the record as it stands now, live). Rows
- * are grouped by role, each with one control for its category, a "how late" choice when Late and a "ready" tick on either bench. Before saving it says
+ * are grouped by role, each with one control for its category, a "how late" choice when Late, a "ready" tick on either bench and a button that takes it off
+ * the list. Before saving it says
  * how many bench rows are not ticked (they will count as missed) and it refuses to save while a Late row has no step. Saving writes the record and its
  * history entry in one batch, with the busy, notice and error feedback of Mark complete.
  */
@@ -62,9 +64,12 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   const stale = !saving && (current?.rev ?? 0) !== (base?.rev ?? 0)
   const changed = attendanceChange(base, { raidDate: raid.date, raidName: raid.name, people }) !== null
   const tooMany = rows.length > MAX_ATTENDANCE_PEOPLE
-  const ready = !busy && ctx.identity.canEditRaidData && !stale && rows.length > 0 && !tooMany && warnings.missingStep === 0 && changed && reason.length <= ATTENDANCE_REASON_MAX
+  // (a Late row with no step is not in `people`, and the size has its own line)
+  const problems = tooMany ? [] : attendancePeopleProblems(people, base?.people)
+  const ready = !busy && ctx.identity.canEditRaidData && !stale && rows.length > 0 && !tooMany && !problems.length && warnings.missingStep === 0 && changed && reason.length <= ATTENDANCE_REASON_MAX
 
   const update = (key: string, change: Partial<EditorRow>) => setRows((list) => list.map((row) => row.key === key ? { ...row, ...change } : row))
+  const remove = (key: string) => setRows((list) => list.filter((row) => row.key !== key))
   const add = () => {
     const character = roster.find((entry) => entry.id === addId)
     if (!character) return
@@ -101,7 +106,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
     {groups.map((group) => <section key={group.label} className="raid-attendance-group" aria-label={`${group.label}, ${group.rows.length}`}>
       <h4>{group.label} <span>({group.rows.length})</span></h4>
       <ul className="raid-attendance-rows">
-        {group.rows.map((row) => <EditorLine key={row.key} row={row} disabled={busy} onChange={(change) => update(row.key, change)} />)}
+        {group.rows.map((row) => <EditorLine key={row.key} row={row} disabled={busy} onChange={(change) => update(row.key, change)} onRemove={() => remove(row.key)} />)}
       </ul>
     </section>)}
     <div className="raid-attendance-add">
@@ -121,6 +126,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
       {warnings.missingStep > 0 && <p className="raid-attendance-warning">{plural(warnings.missingStep, 'Late row has', 'Late rows have')} no step yet: pick how late before saving.</p>}
       {warnings.unconfirmedBench > 0 && <p className="raid-attendance-caution">{plural(warnings.unconfirmedBench, 'bench row is', 'bench rows are')} not ticked ready: {warnings.unconfirmedBench === 1 ? 'it' : 'they'} will count as a missed raid.</p>}
       {tooMany && <p className="raid-attendance-warning">A raid can list at most {MAX_ATTENDANCE_PEOPLE} people.</p>}
+      {problems.map((problem) => <p key={problem} className="raid-attendance-warning">{problem}</p>)}
       {base && !changed && !stale && <p className="raid-attendance-note">Nothing has changed yet.</p>}
     </div>
     <div className="raid-attendance-actions">
@@ -130,7 +136,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   </div>
 }
 
-function EditorLine({ row, disabled, onChange }: { row: EditorRow; disabled: boolean; onChange: (change: Partial<EditorRow>) => void }) {
+function EditorLine({ row, disabled, onChange, onRemove }: { row: EditorRow; disabled: boolean; onChange: (change: Partial<EditorRow>) => void; onRemove: () => void }) {
   const detail = [row.characterName !== row.name ? row.characterName : '', [row.className, row.specialization].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
   return <li className={`raid-attendance-row raid-attendance-row-${row.category}`}>
     <div className="raid-attendance-who">
@@ -150,6 +156,7 @@ function EditorLine({ row, disabled, onChange }: { row: EditorRow; disabled: boo
       {isBenchCategory(row.category) && <label className="raid-attendance-ready">
         <input type="checkbox" checked={row.ready} disabled={disabled} onChange={(event) => onChange({ ready: event.target.checked })} /> Ready and around
       </label>}
+      <button type="button" className="raid-attendance-remove" aria-label={`Take ${row.name} off the list`} title="Take off the list" disabled={disabled} onClick={onRemove}><X size={15} /></button>
     </div>
   </li>
 }

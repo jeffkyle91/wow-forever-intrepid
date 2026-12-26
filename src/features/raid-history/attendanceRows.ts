@@ -153,10 +153,16 @@ export function personName(key: string, displayNames: ReadonlyMap<string, string
 
 type RosterCharacter = Pick<PlayerRecord, 'id' | 'name' | 'className' | 'specialization' | 'role' | 'linkedUid' | 'mainId' | 'surname'>
 
-/** The roster characters whose person is not listed yet, by full name (first name and surname), for "Add from the roster". */
-export function rosterChoices<T extends RosterCharacter>(roster: readonly T[], rows: readonly Pick<EditorRow, 'key'>[]): T[] {
-  const listed = new Set(rows.map((row) => row.key))
+/**
+ * The roster characters whose person is not listed yet, by full name (first name and surname), for "Add from the roster". A row keeps the key it was saved
+ * with, so its character is looked up too: someone recorded before their character was linked (or unlinked) is listed already under the other key.
+ */
+export function rosterChoices<T extends RosterCharacter>(roster: readonly T[], rows: readonly Pick<EditorRow, 'key' | 'characterId'>[]): T[] {
   const byId = new Map(roster.map((character) => [character.id, character]))
+  const listed = new Set(rows.flatMap((row) => {
+    const character = byId.get(row.characterId)
+    return character ? [row.key, rosterPersonKey(character, byId)] : [row.key]
+  }))
   return roster.filter((character) => !listed.has(rosterPersonKey(character, byId)))
     .sort((left, right) => characterLabel(left).localeCompare(characterLabel(right)) || left.id.localeCompare(right.id))
 }

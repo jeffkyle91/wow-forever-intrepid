@@ -16,10 +16,12 @@ type Person = { placed: string[]; benched: string[]; account: PrefillAccount | n
  * The rows a complete starting snapshot suggests, one per person (an account, or an unlinked main with its alts), by name. In order:
  * - placed in a team of any lineup: In, or Late with no step yet when they signed up Late (the leader picks how late before saving);
  * - otherwise on a lineup's bench: Bench (guild), not ticked ready;
+ * - otherwise not invited: not listed when signed up Absent (dates marked unavailable write that by themselves), else Not counted. A raid someone was not
+ *   invited to is never a missed raid, as in Participation;
  * - otherwise signed up Bench (the voluntary bench): Bench (self), not ticked ready;
  * - otherwise signed up Absent (unavailable dates are Absent sign-ups by the start): Absent, scheduled;
  * - otherwise signed up to come (Accept, Tentative or Late) but not placed: Bench (guild), not ticked ready;
- * - otherwise invited with no response: Absent, last-minute.
+ * - otherwise no response to the invitation: Absent, last-minute.
  * Anyone else is not listed. The character a row names is the one placed (the signed-up one when it is), else the one on the bench, else the sign-up's,
  * else the invited main. `displayNames` are account names the viewer can read (a Guild Leader's members list); a snapshot's own copy comes first.
  */
@@ -72,6 +74,10 @@ export function prefillAttendance(
     } else if (person.benched.length) {
       category = 'bench-guild'
       characterId = prefer(person.benched)
+    } else if (!person.account?.invited) {
+      if (!signup || signup.status === 'absent') continue
+      category = 'not-counted'
+      characterId = signup.characterId
     } else if (signup?.status === 'bench') {
       category = 'bench-self'
       characterId = signup.characterId
@@ -81,10 +87,10 @@ export function prefillAttendance(
     } else if (signup) {
       category = 'bench-guild'
       characterId = signup.characterId
-    } else if (person.account?.invited) {
+    } else {
       category = 'absent-last-minute'
       characterId = person.account.invitationMainId
-    } else continue
+    }
     if (!characterId) continue
     const character = characters.get(characterId) ?? rosterById.get(characterId)
     if (!character) continue
@@ -108,4 +114,13 @@ export function prefillAttendance(
     })
   }
   return rows.sort((left, right) => left.name.localeCompare(right.name) || left.key.localeCompare(right.key))
+}
+
+/**
+ * How many suggested rows are Bench (guild) or Absent, last-minute only because the person had no place in any lineup when the raid started. The snapshot
+ * does not keep who was still waiting for a leader's Confirm (RAID-023, UX-014), so such a row can be someone nobody benched.
+ */
+export function unplacedCount(rows: readonly Pick<EditorRow, 'category' | 'characterId'>[], characters: readonly Pick<PrefillCharacter, 'id' | 'placements'>[]): number {
+  const inLineup = new Set(characters.filter((character) => character.placements.length).map((character) => character.id))
+  return rows.filter((row) => (row.category === 'bench-guild' || row.category === 'absent-last-minute') && !inLineup.has(row.characterId)).length
 }

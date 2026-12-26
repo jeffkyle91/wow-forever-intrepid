@@ -123,8 +123,15 @@ describe('adding from the roster', () => {
   })
 
   test('offers only the characters whose person is not listed, by name', () => {
-    assert.deepEqual(rosterChoices(roster, [{ key: 'uid:uid-a' }]).map((character) => character.id), ['char-b', 'char-c', 'char-b2'])
-    assert.deepEqual(rosterChoices(roster, [{ key: 'char:char-b' }, { key: 'uid:uid-c' }]).map((character) => character.id), ['char-a', 'char-a2'])
+    const ids = (rows: { key: string; characterId: string }[]) => rosterChoices(roster, rows).map((character) => character.id)
+    assert.deepEqual(ids([{ key: 'uid:uid-a', characterId: 'char-a' }]), ['char-b', 'char-c', 'char-b2'])
+    assert.deepEqual(ids([{ key: 'char:char-b', characterId: 'char-b' }, { key: 'uid:uid-c', characterId: 'char-c' }]), ['char-a', 'char-a2'])
+  })
+
+  test('does not offer someone again who was recorded before their character was linked, or while it still was', () => {
+    const ids = (rows: { key: string; characterId: string }[]) => rosterChoices(roster, rows).map((character) => character.id)
+    assert.deepEqual(ids([{ key: 'char:char-a', characterId: 'char-a2' }]), ['char-b', 'char-c', 'char-b2'], 'linked since')
+    assert.deepEqual(ids([{ key: 'uid:uid-gone', characterId: 'char-b2' }]), ['char-a', 'char-c', 'char-a2'], 'unlinked since')
   })
 
   test('names each choice by its full name, and an alt by its main\'s full name too, sorted by full name', () => {

@@ -19,8 +19,8 @@ export function RaidHistoryTab({ ctx }: { ctx: TabContext }) {
   const [picked, setSection] = useState<Section>('raids')
   const [attendanceOpened, setAttendanceOpened] = useState(false)
   const leader = ctx.identity.canEditRaidData && !ctx.identity.isPreviewing
-  // A leader who was on Attendance when a VIEW AS preview starts sees All raids.
-  const section: Section = picked === 'attendance' && !leader ? 'raids' : picked
+  // A leader who was on Participation or Attendance when a VIEW AS preview starts sees All raids.
+  const section: Section = (picked === 'participation' || picked === 'attendance') && !leader ? 'raids' : picked
   const tabClass = (id: Section) => section === id ? 'raid-history-subtab selected' : 'raid-history-subtab'
   return <div className="raid-history-feature">
     <nav className="raid-history-subtabs" role="tablist" aria-label="Raid history sections">

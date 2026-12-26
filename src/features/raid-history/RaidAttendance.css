@@ -43,6 +43,9 @@
 .raid-attendance-controls select.raid-attendance-missing { border-color: #c4473b; box-shadow: inset 0 0 0 1px #c4473b; }
 .raid-attendance-ready { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: #425148; font-size: 11px; cursor: pointer; }
 .raid-attendance-ready input { width: 18px; height: 18px; margin: 0; }
+.raid-attendance-remove { display: inline-grid; place-items: center; width: 36px; height: 36px; margin-left: auto; padding: 0; color: #6b786f; border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
+.raid-attendance-remove:hover, .raid-attendance-remove:focus-visible { color: #a1281f; border-color: #d3dbd0; }
+.raid-attendance-remove:disabled { opacity: .5; cursor: default; }
 .raid-attendance-add { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .raid-attendance-add label, .raid-attendance-reason { display: grid; gap: 5px; flex: 1 1 220px; min-width: 0; color: #647268; font-size: 11px; font-weight: 700; }
 .raid-attendance-reason input { min-height: 36px; padding: 0 8px; color: #425148; border: 1px solid #d3dbd0; border-radius: 4px; background: #fff; font: inherit; font-size: 11px; font-weight: 400; }
@@ -99,6 +102,8 @@
 :root[data-theme='dark'] .raid-attendance-add select,
 :root[data-theme='dark'] .raid-attendance-reason input { color: #d3deea; border-color: #3a4b61; background: #1d2b3d; }
 :root[data-theme='dark'] .raid-attendance-controls select.raid-attendance-missing { border-color: #e0675c; box-shadow: inset 0 0 0 1px #e0675c; }
+:root[data-theme='dark'] .raid-attendance-remove { color: #9cabbc; }
+:root[data-theme='dark'] .raid-attendance-remove:hover, :root[data-theme='dark'] .raid-attendance-remove:focus-visible { color: #ffb4ab; border-color: #3a4b61; }
 :root[data-theme='dark'] .raid-attendance-ready,
 :root[data-theme='dark'] .raid-attendance-entry-reason { color: #bfccd9; }
 :root[data-theme='dark'] .raid-attendance-add label,

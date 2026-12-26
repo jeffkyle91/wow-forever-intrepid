@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Save, UserPlus, X } from 'lucide-react'
 import { saveRaidAttendance, type RaidRecord } from '../../guildApi'
 import {
@@ -36,9 +36,10 @@ function saveErrorMessage(error: unknown) {
  * are grouped by role, each with one control for its category, a "how late" choice when Late, a "ready" tick on either bench and a button that takes it off
  * the list. Before saving it says
  * how many bench rows are not ticked (they will count as missed) and it refuses to save while a Late row has no step. Saving writes the record and its
- * history entry in one batch, with the busy, notice and error feedback of Mark complete.
+ * history entry in one batch, with the busy, notice and error feedback of Mark complete. `onUnsaved` hears whether the list holds changes a click elsewhere
+ * would lose; an untouched prefilled list holds none.
  */
-export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, onSaved, onCancel }: {
+export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, onSaved, onCancel, onUnsaved }: {
   raid: RaidRecord
   ctx: TabContext
   base: AttendanceRecord | null
@@ -47,9 +48,11 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   note?: ReactNode
   onSaved: () => void
   onCancel?: () => void
+  onUnsaved: (unsaved: boolean) => void
 }) {
   const { busy, setBusy, setMutationError, setNotice } = ctx.feedback
   const [rows, setRows] = useState(initialRows)
+  const [opened] = useState(() => JSON.stringify(initialRows))
   const [reason, setReason] = useState('')
   const [addId, setAddId] = useState('')
   // The record the save writes shows up in `current` before the save finishes (Firestore shows a write at once): that is this save, not someone else's.
@@ -67,6 +70,12 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   // (a Late row with no step is not in `people`, and the size has its own line)
   const problems = tooMany ? [] : attendancePeopleProblems(people, base?.people)
   const ready = !busy && ctx.identity.canEditRaidData && !stale && rows.length > 0 && !tooMany && !problems.length && warnings.missingStep === 0 && changed && reason.length <= ATTENDANCE_REASON_MAX
+
+  const unsaved = JSON.stringify(rows) !== opened || reason.trim() !== ''
+  useEffect(() => {
+    onUnsaved(unsaved)
+    return () => onUnsaved(false)
+  }, [unsaved, onUnsaved])
 
   const update = (key: string, change: Partial<EditorRow>) => setRows((list) => list.map((row) => row.key === key ? { ...row, ...change } : row))
   const remove = (key: string) => setRows((list) => list.filter((row) => row.key !== key))

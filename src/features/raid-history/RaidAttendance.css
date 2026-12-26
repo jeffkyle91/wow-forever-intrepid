@@ -24,6 +24,7 @@
 .raid-attendance-note { color: #647268; }
 .raid-attendance-note .button { margin-left: 6px; margin-top: 4px; }
 .raid-attendance-caution { padding: 8px 10px; color: #573800; border-left: 4px solid #b7791f; border-radius: 4px; background: #fdf3dc; }
+.raid-attendance-unsaved { display: grid; gap: 4px; }
 .raid-attendance-warning { padding: 8px 10px; color: #85231b; border-left: 4px solid #c4473b; border-radius: 4px; background: #fff0ee; }
 .raid-attendance-checks { display: grid; gap: 6px; }
 .raid-attendance-checks:empty { display: none; }

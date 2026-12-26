@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatRaidTime, raidTimeOf, type RaidRecord } from '../../guildApi'
 import type { AttendanceRecord } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
@@ -16,13 +16,20 @@ const MINUTE = 60_000
  * Raid History's Attendance section (RAID-005), for Guild and Raid Leaders only: RaidHistoryTab mounts it only for them, so a Member or a VIEW AS Member
  * preview never runs its reads. It lists the raids that have started and are not cancelled, newest first, each marked Recorded or Not recorded (one
  * listener for the records of the raids shown). Opening one shows its record, with Edit attendance and its history, or the editor prefilled from its
- * starting snapshot.
+ * starting snapshot. Opening another raid while the editor holds unsaved changes asks first.
  */
 export function AttendanceTab({ ctx }: { ctx: TabContext }) {
   const [now, setNow] = useState(Date.now)
   const [shown, setShown] = useState(ATTENDANCE_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState('')
+  const [unsaved, setUnsaved] = useState(false)
+  // The raid someone picked while another one's editor held unsaved changes: nothing opens until they choose.
+  const [asking, setAsking] = useState<RaidRecord | null>(null)
   const detail = useRef<HTMLDivElement>(null)
+  const noteUnsaved = useCallback((value: boolean) => {
+    setUnsaved(value)
+    if (!value) setAsking(null)
+  }, [])
   // A raid joins the list when it starts, so the list looks again every minute.
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), MINUTE)
@@ -36,7 +43,19 @@ export function AttendanceTab({ ctx }: { ctx: TabContext }) {
   if (ctx.data.dataError) return <p role="alert">Raids could not be loaded: {ctx.data.dataError}. Reload to retry.</p>
   if (!ctx.data.raidPlanningLoaded) return <p role="status">Loading raids...</p>
 
+  // The question's buttons go when it is answered, so the keyboard's place moves to the raid shown.
+  const answer = (raidId: string) => {
+    setAsking(null)
+    setSelectedId(raidId)
+    window.setTimeout(() => detail.current?.querySelector('h2')?.focus(), 0)
+  }
+
   const open = (raid: RaidRecord) => {
+    if (unsaved && raid.id !== selectedId) {
+      setAsking(raid)
+      return
+    }
+    setAsking(null)
     setSelectedId(raid.id)
     // On a phone the record is under the list: bring it into view.
     if (window.matchMedia('(max-width: 760px)').matches) window.setTimeout(() => detail.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0)
@@ -67,8 +86,16 @@ export function AttendanceTab({ ctx }: { ctx: TabContext }) {
           </div>
         </section>
         <div className="raid-attendance-detail" ref={detail}>
+          {selected && asking && <div key={asking.id} className="raid-attendance-caution raid-attendance-unsaved" role="alert">
+            <strong>{selected.name}, {raidDateLabel(selected.date)}, has unsaved attendance.</strong>
+            <span>Opening {asking.name}, {raidDateLabel(asking.date)}, now would lose it.</span>
+            <div className="raid-attendance-actions">
+              <button type="button" className="button button-secondary" disabled={ctx.feedback.busy} onClick={() => answer(asking.id)}>Discard changes</button>
+              <button type="button" className="button button-primary" autoFocus onClick={() => answer(selected.id)}>Keep editing</button>
+            </div>
+          </div>}
           {selected
-            ? <RaidAttendance key={selected.id} raid={selected} ctx={ctx} />
+            ? <RaidAttendance key={selected.id} raid={selected} ctx={ctx} onUnsaved={noteUnsaved} />
             : <p className="raid-attendance-pick">Pick a raid to record its attendance or see its record.</p>}
         </div>
       </div>}
@@ -81,7 +108,7 @@ type View = { kind: 'record' } | { kind: 'first' } | { kind: 'edit'; base: Atten
  * One raid. What is shown follows the record until the leader acts and then stays where they put it, so a save by someone else never takes an editor away
  * from under them: the editor sees the newer record and refuses to save over it.
  */
-function RaidAttendance({ raid, ctx }: { raid: RaidRecord; ctx: TabContext }) {
+function RaidAttendance({ raid, ctx, onUnsaved }: { raid: RaidRecord; ctx: TabContext; onUnsaved: (unsaved: boolean) => void }) {
   const { record, loaded, error, retry } = useRaidAttendance(raid.id)
   const [view, setView] = useState<View | null>(null)
   const [sessions, setSessions] = useState(0)
@@ -89,7 +116,7 @@ function RaidAttendance({ raid, ctx }: { raid: RaidRecord; ctx: TabContext }) {
   const showRecord = () => setView({ kind: 'record' })
 
   const heading = <div className="raid-attendance-heading">
-    <h2>{raid.name}</h2>
+    <h2 tabIndex={-1}>{raid.name}</h2>
     <p>{raidDateLabel(raid.date)} · {formatRaidTime(raidTimeOf(raid))}</p>
   </div>
   let body
@@ -100,13 +127,13 @@ function RaidAttendance({ raid, ctx }: { raid: RaidRecord; ctx: TabContext }) {
       ? <AttendanceRecordView raid={raid} record={record} ctx={ctx} onEdit={() => { setSessions((count) => count + 1); setView({ kind: 'edit', base: record, session: sessions + 1 }) }} />
       : <p role="status">Loading the record...</p>
   } else if (view.kind === 'edit') {
-    body = <AttendanceEditor key={`edit-${view.session}`} raid={raid} ctx={ctx} base={view.base} current={record} initialRows={rowsFromRecord(view.base)} onSaved={showRecord} onCancel={showRecord} />
-  } else body = <FirstRecord raid={raid} ctx={ctx} current={record} onSaved={showRecord} />
+    body = <AttendanceEditor key={`edit-${view.session}`} raid={raid} ctx={ctx} base={view.base} current={record} initialRows={rowsFromRecord(view.base)} onSaved={showRecord} onCancel={showRecord} onUnsaved={onUnsaved} />
+  } else body = <FirstRecord raid={raid} ctx={ctx} current={record} onSaved={showRecord} onUnsaved={onUnsaved} />
   return <section className="raid-attendance-panel" aria-label={`${raid.name} attendance`}>{heading}{body}</section>
 }
 
 /** The first record of a raid: the editor, prefilled from the starting snapshot when it is complete, else empty and saying why. */
-function FirstRecord({ raid, ctx, current, onSaved }: { raid: RaidRecord; ctx: TabContext; current: AttendanceRecord | null; onSaved: () => void }) {
+function FirstRecord({ raid, ctx, current, onSaved, onUnsaved }: { raid: RaidRecord; ctx: TabContext; current: AttendanceRecord | null; onSaved: () => void; onUnsaved: (unsaved: boolean) => void }) {
   const { prefill, version, reload } = usePrefillSnapshot(raid.id)
   if (prefill.status === 'loading') return <p role="status">Reading the starting snapshot...</p>
   const displayNames = new Map(ctx.data.members.map((member) => [member.id, member.displayName]))
@@ -126,5 +153,5 @@ function FirstRecord({ raid, ctx, current, onSaved }: { raid: RaidRecord; ctx: T
           ? <p className="raid-attendance-note">This raid has no starting snapshot yet, so the list starts empty. A raid's snapshot is usually taken a few minutes after it starts, and a failed try is retried later. Read it again in a few minutes, or add people from the roster. {again}</p>
           : <p className="raid-history-inline-error" role="alert">{prefill.message} {again}</p>
   // A new read starts the list over, so the editor is made again for each one.
-  return <AttendanceEditor key={`first-${version}`} raid={raid} ctx={ctx} base={null} current={current} initialRows={rows} note={note} onSaved={onSaved} onCancel={current ? onSaved : undefined} />
+  return <AttendanceEditor key={`first-${version}`} raid={raid} ctx={ctx} base={null} current={current} initialRows={rows} note={note} onSaved={onSaved} onCancel={current ? onSaved : undefined} onUnsaved={onUnsaved} />
 }

@@ -54,6 +54,8 @@ test("dates and times are written the American way, without leading zeros", func
   eq(History.timeText({ hour = 12, min = 0 }), "12:00 PM")
   eq(History.timeText({ hour = 9, min = 42 }), "9:42 AM")
   eq(History.dayText({ year = 2027, month = 1, day = 15 }), "Fri, Jan 15, 2027") -- no wday: worked out
+  eq(History.shortDayText(clock(WED)), "Wed, Dec 9") -- the day without its year (the loot session's filed line)
+  eq(History.shortDayText({ year = 2026, month = 12, day = 6 }), "Sun, Dec 6")
 end)
 
 test("a date as YYYY-MM-DD is read, anything else is not", function()
@@ -373,4 +375,43 @@ test("the award ids of a night or a raid, found by its key, for Export; a key th
   set, picked = History.idsOf(history, "night", "night@0")
   deep_eq(set, {})
   eq(picked, nil)
+end)
+
+test("the practice log merges in after the awards and the awards seen: its rows say Practice, and keep their session and decision", function()
+  local logged = award(1, { at = WED })
+  local practice = award(2, { at = WED + 60 })
+  practice.practice, practice.session, practice.decision = true, "s-tpu000-prac", "roll"
+  local gone = award(3, { at = WED + 120, removed = true })
+  gone.practice = true
+  local seen = { id = "seen-1", at = WED + 30, date = "2026-12-09", item = "Seen Blade", to = "Mirabel Quint", seen = true, master = "Bram Tollet" }
+  local merged = History.merge({ logged }, { seen }, { practice, gone })
+  eq(#merged, 4)
+  eq(merged[3], practice)
+  local rows = History.build(merged, clock).rows
+  deep_eq({ rows[1].state, rows[2].state, rows[3].state, rows[4].state }, { "Taken back", "Practice", "Awarded", "Awarded" })
+  deep_eq({ rows[2].practice, rows[2].session, rows[2].decision, rows[2].how }, { true, "s-tpu000-prac", "roll", "Roll" })
+  deep_eq({ rows[1].practice, rows[3].practice, rows[4].practice }, { true, nil, nil })
+  -- one night: the practice is in the evening it was run in
+  eq(#History.build(merged, clock).nights, 1)
+  eq(#History.merge(nil, nil, nil), 0)
+end)
+
+test("a label stands in for the place: the awards of one name are a raid of their own, and the search finds the name", function()
+  local log = {
+    award(1, { place = "Molten Test Core" }),
+    award(2, { at = WED + 600, place = "Molten Test Core" }),
+    award(3, { at = WED + 1200 }),
+  }
+  log[2].label = "MC alt run"
+  log[3].label = "MC alt run"
+  local history = History.build(log, clock)
+  local raids = {}
+  for i, raid in ipairs(history.raids) do raids[i] = raid.placeText .. " " .. raid.count end
+  deep_eq(raids, { "MC alt run 2", "Molten Test Core 1" })
+  deep_eq({ history.rows[1].label, history.rows[1].placeText, history.rows[3].label }, { "MC alt run", "MC alt run", nil })
+  eq(#History.search(history, "alt run"), 2)
+  -- a blank label is none
+  local blank = award(4, { place = "Onyx Test Lair" })
+  blank.label = ""
+  eq(History.build({ blank }, clock).rows[1].placeText, "Onyx Test Lair")
 end)

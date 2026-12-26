@@ -258,7 +258,6 @@ test("Add note opens the box for that item: Save or Enter keeps the note, Cancel
   press(scene, rows[2].noteButton)
   eq(scene.game.visible(parts.popup.frame), true)
   eq(text(scene, parts.popupItem), "2. Thing 2")
-  eq(text(scene, parts.popupHint), "The note goes with your answer.")
   eq(parts.noteBox:GetText(), "")
   deep_eq(scene.frame.editing(), { sid = "k3f9", n = 2 })
   parts.noteBox:SetText("for my off-spec")
@@ -298,7 +297,6 @@ test("a row with a note says Edit note and shows it; the box opens with it; afte
   eq(text(scene, rows[3].noteButton), "Add note")
   press(scene, rows[2].noteButton)
   eq(parts.noteBox:GetText(), "lol")
-  eq(text(scene, parts.popupHint), "Saving sends your answer again with this note.")
   parts.noteBox:SetText("")
   press(scene, parts.save)
   deep_eq(scene.notes, { { "k3f9", 2, "" } }) -- an empty note takes it out

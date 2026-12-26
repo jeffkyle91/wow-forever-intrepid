@@ -1,6 +1,6 @@
 # Design: recording raid attendance (RAID-005)
 
-Status: slice 1 of 4 (record and correct) is built locally on `feat/attendance-record-v2`, on main as of 985d79a, and not pushed or in a pull request. It needs the Firestore rules deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan.
+Status: slice 1 of 4 (record and correct) is built on `feat/attendance-slice1`, with main as of dba339a merged in, and is not merged or deployed. It needs the Firestore rules deployed before the hosting build that uses them. Slices 2 (the phase grid), 3 (the "benched last time" marker) and 4 (a member's own percentage) are not built. The plan is the comment on issue #22 of 2026-10-31; this page records what slice 1 does and where it differs from that plan. Raid History's Participation section (PR #254) is a separate, read-only estimate from the starting snapshots; it neither reads nor changes these records.
 
 ## Who it is for, and what must not break
 
@@ -90,7 +90,7 @@ The character a row names is the one placed (the signed-up one when it is), else
 
 ## Where leaders record it
 
-Raid History has a third section, **Attendance**, after All raids, so no existing element moves. Its button and panel are rendered only when `ctx.identity.canEditRaidData`, so a Member, or a Guild Leader previewing a Member with VIEW AS, never mounts it, its reads or its write helper; its content mounts the first time a leader opens it.
+Raid History has a section of its own, **Attendance**, after All raids and Participation, so no existing element moves. Its button and panel are rendered only for a Guild or Raid Leader who is not in a VIEW AS preview, as Participation's are, so a Member or a preview never mounts it, its reads or its write helper; its content mounts the first time a leader opens it.
 
 - The list: raids with a saved start that has passed and are not cancelled, newest first, 25 at a time, each marked Recorded or Not recorded. One listener reads the records dated from the oldest raid shown on.
 - Opening a raid: its record, grouped Tank, Healer, Melee, Ranged, then no role, with the count of each category and each row's category in words with its color; **Edit attendance**; and its history (who, when, the reason, and per person what changed, for example "Jorren Ashvale: In → Late ½"). One listener on the record and one on its history, only while it is open.

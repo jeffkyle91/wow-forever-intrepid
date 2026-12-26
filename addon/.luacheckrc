@@ -21,6 +21,9 @@ globals = {
   "SlashCmdList",
   "SLASH_INTREPIDMANAGER1",
   "SLASH_INTREPIDMANAGER2",
+  "IntrepidManager_ToggleMain", -- the key binding (Bindings.xml) calls it
+  "BINDING_HEADER_INTREPIDMANAGER",
+  "BINDING_NAME_INTREPIDMANAGER_TOGGLE",
 }
 
 -- Client globals this addon reads. Add each one here when code starts using it, and give it evidence in
@@ -86,6 +89,7 @@ read_globals = {
   "C_Spell",
   "GetInstanceInfo",
   "GetLootRollItemInfo",
+  "GetActiveLootRollIDs",
   "GetLootRollItemLink",
   "GetLootSourceInfo",
   "GetSpellInfo",
@@ -93,6 +97,17 @@ read_globals = {
   "UnitClassification",
   "UnitGUID",
   "UpdateAddOnMemoryUsage", -- /im history stats, behind an existence check
+  -- the group loot test (game/RollTest.lua) and the guild run of the message test (net/MsgTest.lua)
+  "C_Loot",
+  "ConfirmLootRoll",
+  "GetOptOutOfLoot",
+  "IsInGuild",
+  "RollOnLoot",
+  "SetOptOutOfLoot",
+  "UnitIsGroupLeader",
+  -- the minimap button (ui/MinimapButton.lua)
+  "Minimap",
+  "GetCursorPosition",
 }
 
 -- Test files define their own helpers (see tests/run.lua).

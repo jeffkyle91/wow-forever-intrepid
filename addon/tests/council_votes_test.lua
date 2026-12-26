@@ -278,7 +278,7 @@ end)
 
 test("the awards log keeps who voted for whom, and the export leaves it out", function()
   local scene = trio({ exchange = true })
-  start(scene, 60, 101, 102)
+  start(scene, "60 date", 101, 102) -- (no night is loaded: the awards are filed under the date only)
   scene.raider.council.respond("1 up")
   scene.officer.council.respond("1 bis")
   scene.world.advance(1)
@@ -297,20 +297,20 @@ test("the awards log keeps who voted for whom, and the export leaves it out", fu
   eq(scene.master.exchange.log()[2].votes, nil)
 end)
 
-test("not in a guild, or no rank of that name: only the loot master votes, and /im council says why and sets the rank", function()
+test("not in a guild, or no rank of that name: only the loot master votes, /im council says why, and the rank is no setting", function()
   local scene = trio({ ranks = { [OFFICER] = { "Officer Alt", 2 } } })
   start(scene, 60, 101)
   is_true(said(scene.master, "only you vote: you are not in a guild."))
   eq(scene.officer.council.votingModel().council, false)
   local other = trio({ ranks = { [MASTER] = { "Member", 4 }, [OFFICER] = { "Officer", 1 }, [RAIDER] = { "Veteran", 3 } } })
   other.master.council.councilCommand("")
-  is_true(said(other.master, "only you vote: no guild rank is called Officer Alt."))
+  is_true(said(other.master,
+    "only you vote: no guild rank is called Officer Alt. The council is the guild rank Officer Alt and every rank above it, fixed in the addon."))
+  -- the rank is fixed (the loot owner, 2026-11-15): "/im council rank <name>" changes nothing and says so
   other.master.council.councilCommand("rank officer")
-  is_true(said(other.master, "the council now starts at the rank officer."))
-  is_true(said(other.master, "council (officer and higher): 2 in the group - Jorren Ashvale, Bram Tollet."))
-  eq(other.master.db.settings.councilRank, "officer")
-  other.master.council.councilCommand("rank")
-  is_true(said(other.master, "the council starts at the rank officer."))
+  is_true(said(other.master, "the council is the guild rank Officer Alt and every rank above it, plus the loot master. It is fixed in the addon."))
+  eq(other.master.db.settings and other.master.db.settings.councilRank, nil)
+  is_true(not said(other.master, "council (officer and higher)"))
   -- a rank nobody in the group has is found in the roster
   local roster = trio({ ranks = { [MASTER] = { "Member", 4 }, [OFFICER] = { "Officer", 1 }, [RAIDER] = { "Initiate", 6 } } })
   roster.world.roster = { { name = "Cass Wren", rank = "Officer Alt", index = 2 } }
@@ -420,7 +420,7 @@ end)
 
 test("a vote for a raider who then changes to Pass is not counted or kept, and counts again if they ask again", function()
   local scene = trio({ exchange = true })
-  start(scene, 60, 101)
+  start(scene, "60 date", 101)
   scene.raider.council.respond("1 up")
   scene.officer.council.respond("1 bis")
   scene.world.advance(1)
@@ -530,4 +530,38 @@ test("a council member who is offline is not counted in N out of M", function()
   start(scene, 60, 101)
   eq(scene.master.council.masterModel().councilSize, 1)
   eq(scene.raider.council.votingModel().councilSize, 1)
+end)
+
+test("the Group tab's council lists who has the rank: a raider below it is not listed, though /im council counts them as loot master", function()
+  local scene = trio()
+  local model = scene.raider.council.councilModel()
+  eq(model.rank, "Officer Alt")
+  deep_eq(model.names, { OFFICER })
+  eq(model.why, nil)
+  is_true(string.find(model.line, RAIDER, 1, true) ~= nil) -- what /im council says: this player as the loot master
+  -- the officer's alt is listed by their rank alone, and the loot master (a Member) is not listed by rank either
+  deep_eq(scene.officer.council.councilModel().names, { OFFICER })
+  deep_eq(scene.master.council.councilModel().names, { OFFICER })
+end)
+
+test("the player's own row is shown with the name and (you), in the loot master's table, the voting windows and the results", function()
+  local scene = trio()
+  start(scene, 60, 101)
+  scene.master.council.respond("1 os")
+  scene.raider.council.respond("1 up")
+  scene.world.advance(1)
+  local shownBy = {}
+  for _, row in ipairs(scene.master.council.rowsModel(1)) do shownBy[row.who] = row.display end
+  eq(shownBy["(you)"], MASTER .. " (you)") -- the session still knows the row as (you)
+  eq(shownBy[RAIDER], RAIDER)
+  local function displays(mine)
+    local list = {}
+    for _, row in ipairs(mine.council.votingRows(1)) do list[row.who] = row.display end
+    return list
+  end
+  eq(displays(scene.raider)[RAIDER], RAIDER .. " (you)")
+  eq(displays(scene.raider)[MASTER], MASTER)
+  eq(displays(scene.officer)[RAIDER], RAIDER)
+  scene.master.council.command("results")
+  is_true(said(scene.master, "  Off-spec: " .. MASTER .. " (you)"))
 end)

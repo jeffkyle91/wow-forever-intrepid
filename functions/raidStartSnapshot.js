@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { logger } from 'firebase-functions'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
+import { MAX_TEAMS_PER_SIZE, validTeamKey } from './teamDefinitions.js'
 
 const captureStatuses = ['accept', 'tentative', 'absent', 'late', 'bench']
 const groupsBySize = { 10: ['blue', 'yellow', 'red', 'white'], 20: ['green', 'pink'], 40: ['brown'] }
@@ -226,13 +228,14 @@ function validatePlan(plan, raidVersion, scheduledStartAt) {
       throw new PermanentCaptureError('invalid-working-roster', `RAID-011 working roster has no unique valid ${size}-player lineup.`, scheduledStartAt)
     }
     const lineup = matches[0]
-    if (lineup.teams.length !== groupsBySize[size].length
+    if (lineup.teams.length > MAX_TEAMS_PER_SIZE
       || groupsBySize[size].some((key) => lineup.teams.filter((team) => team?.key === key).length !== 1)) {
       throw new PermanentCaptureError('invalid-working-roster', `RAID-011 ${size}-player team groups are incomplete or duplicated.`, scheduledStartAt)
     }
     const placed = new Set()
     const teams = lineup.teams.map((team) => {
-      if (!team || typeof team.key !== 'string' || typeof team.name !== 'string' || !Array.isArray(team.characterIds)
+      if (!team || !validTeamKey(size, team.key) || typeof team.name !== 'string' || !team.name.trim() || !Array.isArray(team.characterIds)
+        || (team.color !== undefined && (typeof team.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(team.color)))
         || team.characterIds.some((characterId) => typeof characterId !== 'string' || !characterId || characterId.includes('/') || characterId.length > 1500)) {
         throw new PermanentCaptureError('invalid-working-roster', `RAID-011 ${size}-player team data is invalid.`, scheduledStartAt)
       }
@@ -240,8 +243,11 @@ function validatePlan(plan, raidVersion, scheduledStartAt) {
         if (placed.has(characterId)) throw new PermanentCaptureError('invalid-working-roster', `Character ${characterId} appears more than once in the ${size}-player lineup.`, scheduledStartAt)
         placed.add(characterId)
       }
-      return { key: team.key, name: team.name, characterIds: [...team.characterIds] }
+      return { key: team.key, name: team.name, characterIds: [...team.characterIds], ...(team.color !== undefined ? { color: team.color } : {}) }
     })
+    if (new Set(teams.map((team) => team.key)).size !== teams.length) {
+      throw new PermanentCaptureError('invalid-working-roster', `RAID-011 ${size}-player team groups are duplicated.`, scheduledStartAt)
+    }
     if (lineup.bench.some((characterId) => typeof characterId !== 'string' || !characterId || characterId.includes('/') || characterId.length > 1500)) {
       throw new PermanentCaptureError('invalid-working-roster', `RAID-011 ${size}-player bench data is invalid.`, scheduledStartAt)
     }
@@ -521,6 +527,7 @@ async function prepareCapture(db, guildRef, raidRef, raidId, now, attempt) {
     const manifest = await tx.get(snapshotRef(raidRef))
     if (manifest.exists && manifest.data().status === 'complete') return { status: 'complete' }
     if (manifest.exists && manifest.data().status === 'failed') return { status: 'terminal-failure' }
+    await assertRosterDependencyWriteAllowed(tx, guildRef)
     const [raidDoc, planDoc] = await Promise.all([tx.get(raidRef), tx.get(raidRef.collection('planning').doc('working'))])
     if (!raidDoc.exists) throw new PermanentAuditError('Raid referenced by the snapshot work record no longer exists.')
     const raid = raidDoc.data()
@@ -548,6 +555,7 @@ async function prepareCapture(db, guildRef, raidRef, raidId, now, attempt) {
       roster,
       members,
     })
+    await assertRosterDependencyWriteAllowed(tx, guildRef, ...source.characters.flatMap((character) => [character.id, character.mainId]))
     const hash = contentHash(source)
     const existing = manifest.data()
     if (existing) {

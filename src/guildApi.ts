@@ -27,10 +27,10 @@ import { nextPhaseRev } from './shared/game/phases'
 import type { TableWrite } from './shared/game/guildTables'
 import { isHexColor, isZoneKey } from './shared/game/zoneColors'
 import { EMPTY_ZONE_ART, ZONE_IMAGE_LIMIT, fullPath, isImageName, newImageId, readZoneArt, thumbPath, zonesUsing, type ZoneArt, type ZoneImage } from './shared/game/zoneArt'
-import { awardCreateFields, awardEditFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
+import { auditReason, awardCreateFields, awardEditFields, importedAwardCreateFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
 import { normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
-import { isMarkedComplete } from './shared/raids/raidCategory'
+import { isMarkedComplete, raidStartEdit, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
 import { ATTENDANCE_REASON_MAX, attendanceChange, attendancePeopleProblems, readAttendanceEntry, readAttendanceRecord, type AttendanceLogEntry, type AttendancePeople, type AttendanceRecord } from './shared/raids/attendance'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
@@ -38,8 +38,10 @@ import { isReadinessChecklist, normalizeReadiness, readinessProgress, type Readi
 import { normalizeCharacterRequest, type CharacterProposal, type CharacterRequest } from './shared/characters/requests'
 export type { PlayerRecord } from './shared/game/players'
 
-export type TenManTeam = 'blue' | 'yellow' | 'red' | 'white'
-export type RaidGroup = 'green' | 'pink' | 'brown'
+export type FixedTenManTeam = 'blue' | 'yellow' | 'red' | 'white'
+export type FixedRaidGroup = 'green' | 'pink' | 'brown'
+export type TenManTeam = FixedTenManTeam | `custom-10-${string}`
+export type RaidGroup = FixedRaidGroup | `custom-${20 | 40}-${string}`
 export type StandingTeam = TenManTeam | RaidGroup
 // itemId, zoneId and npcId are set when a priority was added from the drop lists (Browse drops): the Wowhead item id, the dungeon
 // in data/loot and the creature that drops it. A priority typed by hand has none of them.
@@ -73,9 +75,21 @@ export type AwardRecord = {
   // A removed award is kept, marked, with the reason (never deleted): it stops counting everywhere and stays in the Log. None means active.
   status?: AwardStatus
   removedReason?: string
+  // Where an imported award came from (LOOT-005, docs/design/award-import.md): the spreadsheet or the addon, and the row's source id, which is also the
+  // award's id. None on an award recorded in the app. They never change, except sourceRev.
+  sourceKind?: AwardSourceKind
+  sourceId?: string
+  // Addon awards only: the revision of the addon's copy the award last took or kept, and the priority the addon named (reference text, never a line).
+  sourceRev?: number
+  sourcePriority?: string
+  // Who recorded it: the leader who wrote a spreadsheet row, or the loot master who made an addon award (its `master`). Never changes.
+  recordedBy?: string
+  // The item's Wowhead id, when the source gave one.
+  itemId?: number
 }
 export type AwardStatus = 'active' | 'removed'
 export type AwardDecision = 'roll' | 'council' | 'other'
+export type AwardSourceKind = 'sheet' | 'addon'
 export type AfkEntryRecord = { id: string; userId: string; displayName: string; startDate: string; endDate: string; createdAt?: unknown }
 export type CommentKind = 'public' | 'leadership'
 export const COMMENT_MAX_LENGTH = 300
@@ -114,8 +128,8 @@ export type GuildSettings = {
   nextStatusLabel: string
   nextStatusTone: StatusTone
   councilStatus: CouncilStatus
-  teamNames: Record<TenManTeam, string>
-  groupNames: Record<RaidGroup, string>
+  teamNames: Record<FixedTenManTeam, string>
+  groupNames: Record<FixedRaidGroup, string>
   // The names of the finished phases, oldest first. Its length is the number of the current phase. Absent until a phase has been closed.
   phaseHistory?: string[]
   // The day each phase started (RAID-019): one Eastern date "YYYY-MM-DD" per phase, finished ones first, then the current one, '' for a phase with
@@ -221,6 +235,16 @@ export async function saveGuildRecord(collectionName: 'roster', id: string, data
 export async function setTeamAssignment(playerId: string, team: StandingTeam | null, size: RaidSize = 10) {
   if (!functions || !auth?.currentUser) throw new Error('Sign in to update standing teams.')
   await httpsCallable(functions, 'changeStandingTeamAssignment')({ guildId, size, characterId: playerId, team })
+}
+
+export async function addRaidTeam(size: RaidSize, name: string, color: string) {
+  if (!functions || !auth?.currentUser) throw new Error('Sign in to add raid teams.')
+  await httpsCallable(functions, 'addRaidTeam')({ guildId, size, name, color })
+}
+
+export async function editRaidTeam(key: StandingTeam, name: string, color: string) {
+  if (!functions || !auth?.currentUser) throw new Error('Sign in to edit raid teams.')
+  await httpsCallable(functions, 'editRaidTeam')({ guildId, key, name, color })
 }
 
 export async function saveRaidZone(zone: Omit<RaidZoneRecord, 'id'>, id: string = crypto.randomUUID()) {
@@ -565,7 +589,12 @@ async function writeRaidChange(raid: RaidRecord, changes: Record<string, unknown
 
 export async function updateRaidEvent(raid: RaidRecord, edit: RaidEdit, who: RaidWho) {
   const changes: Record<string, unknown> = {}
-  const startsAt = Timestamp.fromDate(raidStartDate(edit.date ?? raid.date, edit.time ?? raidTimeOf(raid)))
+  const date = edit.date ?? raid.date
+  const time = edit.time ?? raidTimeOf(raid)
+  // RAID-021: a started raid keeps its saved start. Edit Raid already shows its date and time as fixed; this also refuses a dialog opened before the start and saved after it.
+  const start = raidStartEdit({ startsAt: raid.startsAt, date: raid.date, time: raidTimeOf(raid) }, { date, time }, Date.now())
+  if (start === 'refuse') throw new Error(STARTED_RAID_FIXED_MESSAGE)
+  const startsAt = start === 'keep' && raid.startsAt ? raid.startsAt : Timestamp.fromDate(raidStartDate(date, time))
   if (!raid.startsAt?.isEqual(startsAt)) changes.startsAt = startsAt
   // A raid marked complete (RAID-019) that moves to a start still to come has not been held at that time, so the same audited edit puts it back to scheduled (the rules
   // refuse a complete raid whose start is still to come).
@@ -618,13 +647,18 @@ export type PriorityChanges = Partial<Pick<PriorityRecord, 'item' | 'encounter' 
 // A manual award (LOOT-002): who received an item, with no priority behind it, so no candidate order or council note is saved and none is pretended. The recipient is a roster
 // character by id, and `recipient` is that character's name as the roster has it now. `awardedAt` is the raid date; `phaseNo` is the current phase (the rules require it).
 export type NewManualAward = { item: string; encounter: string; recipient: string; recipientId: string; awardedAt: string; awardNote: string; decision: 'roll' | 'council' | 'other'; phaseNo: number }
+// An imported award (LOOT-005): a manual award that says where it came from. `sourceId` is the row's source id ('sheet-…' or 'addon-…', award-import.md
+// section 6) and becomes the award's id. `sourceRev` (required) and `sourcePriority` go with an addon row, and the rules refuse them on a spreadsheet
+// row. `recordedBy` (the sheet's Recorded by column, or the addon award's `master`) and `itemId` go with either. A field left undefined is not written.
+export type NewImportedAward = NewManualAward & { sourceKind: AwardSourceKind; sourceId: string; sourceRev?: number; sourcePriority?: string; recordedBy?: string; itemId?: number }
 export type NewAward = { priorityId: string; item: string; encounter: string; recipient: string; recipientId?: string; awardedAt: string; prioritySnapshot: string[]; prioritySnapshotIds?: string[]; councilNoteSnapshot: string; awardNote: string; phaseNo: number }
 
 // A fresh id for every new priority: an entry id (`priority_{id}_{rev}`) can be used only once, so the id of a deleted priority cannot be created again.
 export const newPriorityId = () => crypto.randomUUID()
 
-function auditEntry(who: AuditWho, targetType: 'priority' | 'award' | 'phase' | 'table', targetId: string, rev: number, action: string, item: string, description: Record<string, unknown>) {
-  return { at: serverTimestamp(), by: who.uid, byName: who.displayName, targetType, targetId, rev, action, item, ...description }
+// `reason`, when there is one, is written on the entry as it is given (see auditReason in lootAudit.ts for what the rules accept).
+function auditEntry(who: AuditWho, targetType: 'priority' | 'award' | 'phase' | 'table', targetId: string, rev: number, action: string, item: string, description: Record<string, unknown>, reason?: string) {
+  return { at: serverTimestamp(), by: who.uid, byName: who.displayName, targetType, targetId, rev, action, item, ...description, ...(reason ? { reason } : {}) }
 }
 
 function inBatches<T>(items: T[]): T[][] {
@@ -698,8 +732,11 @@ export async function deletePriorities(priorities: PriorityRecord[], who: AuditW
 
 // The guild's own loot tables (the lootTables collection, see shared/game/guildTables.ts): each write is a new document (revision 1) or an edit of
 // one that exists, with its entry (`table_{id}_{rev}`) in the same batch. A table is never deleted; taking one away sets `removed`. The rules check
-// the entry like any other (docs/design/audit-first-loot.md). `onWritten` is told which ids a batch wrote, as for priorities.
-export async function writeLootTables(writes: TableWrite[], who: AuditWho, onWritten?: (ids: string[]) => void) {
+// the entry like any other (docs/design/audit-first-loot.md). `onWritten` is told which ids a batch wrote, as for priorities. A `reason` (1 to 300
+// characters once trimmed; a blank one is none) is written on every entry of the call, so the Log says where the changes came from, such as an import of
+// drop lists (docs/design/drop-list-import.md section 7). One the rules would refuse throws before anything is written.
+export async function writeLootTables(writes: TableWrite[], who: AuditWho, onWritten?: (ids: string[]) => void, reason?: string) {
+  const why = auditReason(reason)
   const database = requireDb()
   for (const group of inBatches(writes)) {
     const batch = writeBatch(database)
@@ -708,14 +745,14 @@ export async function writeLootTables(writes: TableWrite[], who: AuditWho, onWri
       if ('create' in write) {
         const record = Object.fromEntries(Object.entries(write.create).filter(([, value]) => value !== undefined))
         batch.set(doc(database, 'guilds', guildId, 'lootTables', write.id), { ...record, rev: 1, updatedBy: who.uid, updatedAt: serverTimestamp() })
-        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_1`), auditEntry(who, 'table', write.id, 1, 'create', String(record.name ?? ''), describeCreate(record, tableAuditFields)))
+        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_1`), auditEntry(who, 'table', write.id, 1, 'create', String(record.name ?? ''), describeCreate(record, tableAuditFields), why))
       } else {
         const description = describeEdit(write.existing as unknown as Record<string, unknown>, write.changes, tableAuditFields)
         if (!description) continue
         const rev = write.existing.rev + 1
         const update = Object.fromEntries(description.changed.map((key) => [key, write.changes[key as keyof typeof write.changes] === undefined ? deleteField() : write.changes[key as keyof typeof write.changes]]))
         batch.update(doc(database, 'guilds', guildId, 'lootTables', write.id), { ...update, rev, updatedBy: who.uid, updatedAt: serverTimestamp() })
-        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_${rev}`), auditEntry(who, 'table', write.id, rev, 'edit', ('name' in write.existing ? write.existing.name : undefined) ?? '', description))
+        batch.set(doc(database, 'guilds', guildId, 'auditLog', `table_${write.id}_${rev}`), auditEntry(who, 'table', write.id, rev, 'edit', ('name' in write.existing ? write.existing.name : undefined) ?? '', description, why))
       }
       written.push(write.id)
     }
@@ -749,6 +786,48 @@ export async function recordManualAward(award: NewManualAward, who: AuditWho) {
 }
 
 /**
+ * importAward found the award already in the app: its id (the row's source id) is taken, by an earlier import or by another leader a moment ago.
+ * `storedRev` is the addon revision the stored award holds (`sourceRev`), when it has one: lower than the row's, another leader saved an older copy.
+ */
+export class AwardAlreadyImportedError extends Error {
+  readonly sourceId: string
+  readonly storedRev?: number
+  constructor(sourceId: string, storedRev?: number) {
+    super('This award was already imported.')
+    this.name = 'AwardAlreadyImportedError'
+    this.sourceId = sourceId
+    if (storedRev !== undefined) this.storedRev = storedRev
+  }
+}
+
+const IMPORT_SOURCE_ID = /^(sheet|addon)-[A-Za-z0-9_-]{1,94}$/
+
+/**
+ * Saves one imported award (LOOT-005) in one batch: the award at its source id, at revision 1, and its entry `award_{sourceId}_1`, which lists where it
+ * came from. A batch holds one row, so a row the rules refuse never sinks another, and a retry is safe because the id is fixed. When the id is taken the
+ * rules refuse the write (it would be an edit of the award that is there) and this throws AwardAlreadyImportedError, with the stored award's addon
+ * revision; any other refusal or failure is thrown as it came. Changing an award already imported is correctAward or removeAward, with the reason the
+ * import gives.
+ */
+export async function importAward(award: NewImportedAward, who: AuditWho): Promise<void> {
+  if (!IMPORT_SOURCE_ID.test(award.sourceId) || !award.sourceId.startsWith(`${award.sourceKind}-`)) throw new Error('This row has no valid source id.')
+  const database = requireDb()
+  const fields = withoutUndefined(award)
+  const ref = doc(database, 'guilds', guildId, 'awards', award.sourceId)
+  const batch = writeBatch(database)
+  batch.set(ref, { ...fields, rev: 1, createdBy: who.uid, createdAt: serverTimestamp() })
+  batch.set(doc(database, 'guilds', guildId, 'auditLog', `award_${award.sourceId}_1`), auditEntry(who, 'award', award.sourceId, 1, 'create', award.item, describeCreate(fields, importedAwardCreateFields)))
+  try {
+    await batch.commit()
+  } catch (error) {
+    const refused = (error as { code?: unknown }).code === 'permission-denied'
+    const stored = refused ? await getDocFromServer(ref).then((snapshot) => (snapshot.exists() ? snapshot.data() : undefined), () => undefined) : undefined
+    if (stored) throw new AwardAlreadyImportedError(award.sourceId, typeof stored.sourceRev === 'number' ? stored.sourceRev : undefined)
+    throw error
+  }
+}
+
+/**
  * Records an award to someone the list names only through an open note, and puts the winner on a character line at the note's place (`next` is the
  * priority's lines after that, see receiveThroughNote), in one batch with an entry for each. The award's snapshot is the priority as the council saw
  * it, note included: the rules read the priority as it was before the batch. Returns the new award's id.
@@ -772,7 +851,9 @@ export async function recordAwardThroughNote(award: NewAward, priority: Priority
 
 // What a leader can change on an award (LOOT-004). A field set to undefined is taken away. The candidate order and council note at decision time
 // (`prioritySnapshot`, `councilNoteSnapshot`) never change, and an award is never deleted: removing one is an edit that marks it removed, with a reason.
-export type AwardChanges = Partial<Pick<AwardRecord, 'recipient' | 'recipientId' | 'awardedAt' | 'awardNote' | 'decision' | 'phaseNo' | 'status' | 'removedReason'>>
+// `sourceRev` is an imported addon award's revision: an import that takes a later copy, or keeps the app's version over one, raises it (the rules refuse
+// anything else).
+export type AwardChanges = Partial<Pick<AwardRecord, 'recipient' | 'recipientId' | 'awardedAt' | 'awardNote' | 'decision' | 'phaseNo' | 'status' | 'removedReason' | 'sourceRev'>>
 
 // One batch: the award's next revision and its entry (`award_{id}_{rev}`). An award from before the Log began has no revision, so its first edit is
 // revision 1, and its entry is the first the Log holds for it. The rules check that the entry tells the truth, and accept neither without the other.
@@ -793,11 +874,15 @@ export async function correctAward(award: AwardRecord, changes: AwardChanges, wh
   await writeAwardChange(award, changes, 'edit', who, reason?.trim() || undefined)
 }
 
-/** Removes an award that was a mistake: it is kept, marked removed, and stops counting. A reason is required. */
-export async function removeAward(award: AwardRecord, reason: string, who: AuditWho) {
+/**
+ * Removes an award that was a mistake: it is kept, marked removed, and stops counting. A reason is required, and it is also the award's removedReason.
+ * An import that takes an addon award's removal (award-import.md, Conflicts) passes what else it takes from the addon's copy in `also`: the revision
+ * (`sourceRev`) and any field picked from the import. It is one edit with one entry, whose action is the removal.
+ */
+export async function removeAward(award: AwardRecord, reason: string, who: AuditWho, also: AwardChanges = {}) {
   const why = reason.trim()
   if (!why) throw new Error('Give a reason for removing the award.')
-  await writeAwardChange(award, { status: 'removed', removedReason: why }, 'remove', who, why)
+  await writeAwardChange(award, { ...also, status: 'removed', removedReason: why }, 'remove', who, why)
 }
 
 /** The newest `max` entries of the audit log, live. Every guild member can read it; nobody can change or delete an entry. */
@@ -880,6 +965,16 @@ export function subscribeAttendanceLog(raidId: string, onData: (entries: Attenda
       .sort((left, right) => right.rev - left.rev)),
     (error) => onError(error),
   )
+}
+
+/** Log entries by id (for example `award_{id}_{rev}`, an award's latest), read once; an id with no entry is left out. Every guild member can read the Log. */
+export async function getAuditEntries(ids: readonly string[]): Promise<AuditEntry[]> {
+  const database = requireDb()
+  const read = await Promise.all(ids.map((id) => getDoc(doc(database, 'guilds', guildId, 'auditLog', id))))
+  return read.flatMap((entry) => {
+    const value = entry.exists() ? readAuditEntry(entry.id, entry.data({ serverTimestamps: 'estimate' })) : null
+    return value ? [value] : []
+  })
 }
 
 export async function updateMembershipRole(uid: string, role: GuildRole) {

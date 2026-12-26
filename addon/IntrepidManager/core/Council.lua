@@ -23,6 +23,7 @@ Council.MIN_TIMER = 5
 Council.MAX_TIMER = 600
 Council.MAX_ITEMS = 20
 Council.GRACE = 3 -- seconds the loot master still takes an answer after the timer: it takes time to arrive
+Council.MAX_ROLL = 100 -- a roll is 1 to this (Decided by Roll)
 
 -- The buttons of a raider's answer, best claim first. The code is what travels.
 Council.RESPONSES = {
@@ -63,16 +64,96 @@ function Council.itemId(item)
   return tonumber(string.match(item or "", "^item:(%d+)"))
 end
 
+-- Texts kept in the saved variables are counted in characters (Unicode code points), never in bytes: the rule of the night reader
+-- (core/Check.isText), so a name or a note the addon took can never be too long for its own file. (Here again because this file runs
+-- without core/Check in its tests.)
+local function characters(text)
+  local count = 0
+  for i = 1, #text do
+    local b = string.byte(text, i)
+    if b < 128 or b >= 192 then count = count + 1 end
+  end
+  return count
+end
+
+-- Text of at most `limit` characters with no NUL.
+function Council.isText(value, limit)
+  if type(value) ~= "string" or string.find(value, "\0", 1, true) then return false end
+  return #value <= limit or characters(value) <= limit -- (bytes never count fewer than characters)
+end
+
+-- A name the loot master typed for a session or a raid (Custom, Rename), made fit to keep: a typed "|" back from the "||" the game's
+-- edit boxes give (spec section 10), a middle dot (U+00B7, the mark between the dungeon and the boss in the Raid Desk's text) made a
+-- hyphen, the spaces at its ends trimmed, cut to `limit` characters. Nil when nothing is left. game/Exchange and core/Seen share it,
+-- so a raid renamed keeps one name for every award in it.
+function Council.cleanLabel(text, limit)
+  if type(text) ~= "string" then return nil end
+  text = string.gsub(text, "||", "|")
+  text = string.gsub(text, "\194\183", "-")
+  text = string.match(text, "^%s*(.-)%s*$")
+  if text == "" then return nil end
+  return (string.match(Council.cutText(text, limit), "^(.-)%s*$"))
+end
+
+-- `text` cut to at most `limit` characters, never inside one.
+function Council.cutText(text, limit)
+  if #text <= limit then return text end
+  local count = 0
+  for i = 1, #text do
+    local b = string.byte(text, i)
+    if b < 128 or b >= 192 then
+      count = count + 1
+      if count > limit then return string.sub(text, 1, i - 1) end
+    end
+  end
+  return text
+end
+
+Council.MAX_ITEM_NAME = 255 -- characters of an item's name the loot master's session keeps (a game's names are far shorter)
+
 ---------------------------------------------------------------------------------------------------------------
 -- The loot master's session
 ---------------------------------------------------------------------------------------------------------------
 
--- options: now (function), id (short text that tells sessions apart), timer (seconds, default 60).
+-- options: now (function), id (short text that tells sessions apart), timer (seconds, default 60); and for a session that comes back
+-- after a /reload: items (a list that Council.cleanItems made of the saved one) and resume = { state ("running" or "closed"),
+-- startedAt (on the clock of `now`) }.
+-- session.filed is what the session's awards are filed under: set by game/CouncilSession when the session starts, from
+-- game/Exchange's fileUnder (the night loaded, or the date only), and handed back with every award. It is a plain table of strings
+-- and numbers, and nil before the start, in a practice and without an exchange.
+-- The items are plain data (strings, numbers, booleans and tables of them, no functions and no table twice), so session.store(), the
+-- table they are kept in, can sit in the saved variables as it is: game/CouncilSession keeps it there from the start, and every
+-- answer, award and delivery is in the file as soon as the game writes it.
+-- Rolls of 1 to Council.MAX_ROLL for `keys` (a list), no two alike while there are no more keys than numbers: { key = roll }.
+-- random(low, high) is math.random's.
+function Council.drawRolls(keys, random)
+  random = random or math.random
+  local pool, rolls = {}, {}
+  for _, key in ipairs(keys or {}) do
+    if #pool == 0 then
+      for i = 1, Council.MAX_ROLL do pool[i] = i end
+    end
+    local at = random(1, #pool)
+    rolls[key] = pool[at]
+    pool[at] = pool[#pool]
+    pool[#pool] = nil
+  end
+  return rolls
+end
+
 function Council.newSession(options)
   local now = options.now
-  local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building" }
-  local items = {}
+  local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building", filed = nil }
+  local items = options.items or {}
   local startedAt, deadline
+  if options.resume then
+    self.state = options.resume.state
+    startedAt = options.resume.startedAt
+    deadline = startedAt + self.timer
+  end
+
+  -- The table the items are kept in (see above).
+  function self.store() return items end
 
   -- Queue an item (before the start); meta is { name, quality } for the windows (the name as the link shows it, the quality 0 to 5).
   -- Returns its number, or nil and why.
@@ -81,7 +162,8 @@ function Council.newSession(options)
     if not Council.isItem(item) then return nil, "That is not an item." end
     if #items >= Council.MAX_ITEMS then return nil, "At most " .. Council.MAX_ITEMS .. " items in one session." end
     meta = meta or {}
-    items[#items + 1] = { n = #items + 1, item = item, name = meta.name, quality = meta.quality, responses = {}, order = {} }
+    local name = type(meta.name) == "string" and Council.cutText((string.gsub(meta.name, "%z", "")), Council.MAX_ITEM_NAME) or nil
+    items[#items + 1] = { n = #items + 1, item = item, name = name, quality = meta.quality, responses = {}, order = {} }
     return #items
   end
 
@@ -116,6 +198,19 @@ function Council.newSession(options)
     if entry.given then return false, "Item " .. n .. " was given already." end
     if who ~= nil and (type(who) ~= "string" or ns.Names.key(who) == "") then return false, "No name." end
     entry.winner = who
+    return true
+  end
+
+  -- A correction from the loot history (the loot owner's decision of 2026-11-17): item n's award is now `who` (a full name), or nil
+  -- for none, even when the item was given. Taking it back leaves the item not given; a new winner keeps what it was. Returns true,
+  -- or false and why.
+  function self.correct(n, who)
+    local entry = items[n]
+    if not entry then return false, "There is no item " .. tostring(n) .. "." end
+    if self.state == "building" then return false, "Start the session first." end
+    if who ~= nil and (type(who) ~= "string" or ns.Names.key(who) == "") then return false, "No name." end
+    entry.winner = who
+    if who == nil then entry.given = nil end
     return true
   end
 
@@ -185,12 +280,16 @@ function Council.newSession(options)
     if type(who) ~= "string" or who == "" then return false, "No name." end
     local key = ns.Names.key(who)
     local previous = entry.responses[key]
+    if previous and previous.code == code and previous.note == (note or "") then
+      -- the same answer again (a raider's client sends it again when the loot master asks again after a /reload): it keeps its place
+      return true, true, { code = previous.code, note = previous.note }
+    end
     entry.responses[key] = { who = who, key = key, code = code, label = BY_CODE[code].label, note = note or "", at = now() - startedAt }
     if not previous then entry.order[#entry.order + 1] = key end
     return true, previous ~= nil, previous and { code = previous.code, note = previous.note } or nil
   end
 
-  -- The answers for an item, best claim first and earlier first within the same claim.
+  -- The answers for an item, best claim first, then the highest roll (once the item is rolled), then earlier first.
   function self.rows(n)
     local entry = items[n]
     if not entry then return {} end
@@ -199,11 +298,29 @@ function Council.newSession(options)
     table.sort(rows, function(a, b)
       local ra, rb = BY_CODE[a.code].rank, BY_CODE[b.code].rank
       if ra ~= rb then return ra < rb end
+      if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
       if a.at ~= b.at then return a.at < b.at end
       return a.key < b.key
     end)
     return rows
   end
+
+  -- Decided by Roll (the loot owner's decision of 2026-11-17): every raider who answered item n with anything but Pass gets a roll
+  -- (Council.drawRolls), made once, after the answers closed. Returns the rolls made now ({ key = roll }), or nil when the item is
+  -- rolled already, the answers are still open, or there is no item n.
+  function self.roll(n, random)
+    local entry = items[n]
+    if not entry or entry.rolled or self.state ~= "closed" then return nil end
+    local keys = {}
+    for _, key in ipairs(entry.order) do
+      if entry.responses[key].code ~= "p" then keys[#keys + 1] = key end
+    end
+    local rolls = Council.drawRolls(keys, random)
+    for _, key in ipairs(keys) do entry.responses[key].roll = rolls[key] end
+    entry.rolled = true
+    return rolls
+  end
+  function self.rolled(n) return items[n] ~= nil and items[n].rolled == true end
 
   -- How many answered each way for an item: { b = 1, u = 2, o = 0, p = 3, total = 6 }.
   function self.counts(n)
@@ -256,6 +373,51 @@ function Council.newSession(options)
   end
 
   return self
+end
+
+local isText = Council.isText
+
+local function isNumber(value)
+  return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+-- The saved items of a session (session.store() as the game wrote it) checked and copied into a fresh list fit for newSession's
+-- `items`, or nil and why. Everything is checked, so a broken file never reaches a session: a bad item or a bad answer makes the
+-- whole list nil (the session is dropped), never an error later in a raid.
+function Council.cleanItems(saved)
+  if type(saved) ~= "table" then return nil, "no items" end
+  local count = #saved
+  if count < 1 or count > Council.MAX_ITEMS then return nil, "the number of items" end
+  local items = {}
+  for i = 1, count do
+    local entry = saved[i]
+    if type(entry) ~= "table" or not Council.isItem(entry.item) then return nil, "item " .. i end
+    if entry.name ~= nil and not isText(entry.name, Council.MAX_ITEM_NAME) then return nil, "the name of item " .. i end
+    local quality = entry.quality
+    if quality ~= nil and not (isNumber(quality) and quality >= 0 and quality <= 5 and quality % 1 == 0) then
+      return nil, "the quality of item " .. i
+    end
+    local winner = entry.winner
+    if winner ~= nil and not (isText(winner, 121) and ns.Names.key(winner) ~= "") then return nil, "the winner of item " .. i end
+    if entry.given ~= nil and not (entry.given == true and winner) then return nil, "the delivery of item " .. i end
+    if entry.rolled ~= nil and entry.rolled ~= true then return nil, "the rolls of item " .. i end
+    local clean = { n = i, item = entry.item, name = entry.name, quality = quality, responses = {}, order = {}, winner = winner,
+      given = entry.given, rolled = entry.rolled }
+    if type(entry.responses) ~= "table" or type(entry.order) ~= "table" then return nil, "the answers to item " .. i end
+    for _, key in ipairs(entry.order) do
+      local row = entry.responses[key]
+      if type(row) ~= "table" or not isText(row.who, 121) or ns.Names.key(row.who) ~= key or key == "" or not BY_CODE[row.code]
+        or not isText(row.note, 255) or not isNumber(row.at) or clean.responses[key]
+        or (row.roll ~= nil and not (isNumber(row.roll) and row.roll >= 1 and row.roll <= Council.MAX_ROLL and row.roll % 1 == 0)) then
+        return nil, "an answer to item " .. i
+      end
+      clean.responses[key] = { who = row.who, key = key, code = row.code, label = BY_CODE[row.code].label, note = row.note, at = row.at,
+        roll = row.roll }
+      clean.order[#clean.order + 1] = key
+    end
+    items[i] = clean
+  end
+  return items
 end
 
 ---------------------------------------------------------------------------------------------------------------

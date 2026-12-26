@@ -133,6 +133,20 @@ function Votes.newBoard()
     return true, previous
   end
 
+  -- Every vote as plain data, { { n, voter, target }, ... } by item and then voter, for the saved variables: a session that comes back
+  -- after a /reload gets them back through setCouncil and vote.
+  function self.list()
+    local list = {}
+    for n, entry in pairs(items) do
+      for _, vote in pairs(entry.byVoter) do list[#list + 1] = { n = n, voter = vote.voter, target = vote.target } end
+    end
+    table.sort(list, function(a, b)
+      if a.n ~= b.n then return a.n < b.n end
+      return Votes.key(a.voter) < Votes.key(b.voter)
+    end)
+    return list
+  end
+
   -- Who `voter` voted for on item n, or nil.
   function self.voteOf(n, voter)
     local entry = items[n]

@@ -71,7 +71,7 @@ test("it opens on the better items, listed in order with their quality color, an
   local c = scene.ns.UI.Kit.QUALITY_COLORS[3]
   deep_eq(state(scene, rows[2].name).textColor, { c[1], c[2], c[3] })
   eq(state(scene, rows[1].icon.art).texture, 133001)
-  eq(text(scene, scene.parts.status), "2 items. Click the ones to offer.")
+  eq(text(scene, scene.parts.status), "2 items.")
   eq(enabled(scene, scene.parts.add), false)
   eq(text(scene, scene.parts.add), "Add selected")
 end)
@@ -86,7 +86,7 @@ test("with nothing better in the bags it ticks the box by itself and shows every
   eq(text(scene, scene.parts.rows[2].detail), "Common - not bound")
   local empty = setup()
   empty.picker.show()
-  eq(text(empty, empty.parts.status), "Nothing in your bags can be offered. Tick the box to see grays and whites too.")
+  eq(text(empty, empty.parts.status), "Nothing in your bags can be offered.")
   eq(#empty.parts.rows, 0)
 end)
 
@@ -134,7 +134,7 @@ end)
 test("rows that could not be read are told, and the picture shows the item's tooltip on hover", function()
   local scene = setup({ better = { bagRow(1) }, unread = 3 })
   scene.picker.show()
-  eq(text(scene, scene.parts.status), "1 item. Click the ones to offer. 3 bag slots could not be read.")
+  eq(text(scene, scene.parts.status), "1 item. 3 bag slots could not be read.")
   local row = scene.parts.rows[1]
   scene.game.fire(row.frame, "OnEnter")
   deep_eq(scene.tips, { { "owner", row.frame, "ANCHOR_RIGHT" }, { "link", "item:2001" }, { "show" } })

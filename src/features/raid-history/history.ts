@@ -1,4 +1,5 @@
 import type { Timestamp } from 'firebase/firestore'
+import { isTeamKey } from '../../shared/game/extraTeams.ts'
 
 const lineupKeys = {
   10: ['blue', 'yellow', 'red', 'white'],
@@ -96,9 +97,8 @@ export type SnapshotCharacter = {
   className: string | null
   specialization: string | null
   role: string | null
+  mainId?: string | null
   accountUid: string | null
-  /** The main this character is an alt of, as the roster had it at the start (RAID-005 counts an alt toward its main); null for a main. */
-  mainId: string | null
   placements: SnapshotPlacement[]
 }
 
@@ -228,10 +228,10 @@ export function readSnapshotLineup(size: 10 | 20 | 40, value: unknown): Snapshot
     if (!isRecord(team) || typeof team.key !== 'string' || typeof team.name !== 'string') {
       throw new SnapshotDataError(`Published ${size}M team data is incomplete.`)
     }
-    if (!new Set<string>(expectedKeys).has(team.key)) throw new SnapshotDataError(`Published ${size}M lineup has an unknown team.`)
+    if (!isTeamKey(team.key, size)) throw new SnapshotDataError(`Published ${size}M lineup has an unknown team.`)
     return { key: team.key, name: team.name, characterIds: characterIds(team.characterIds, `${size}M team`) }
   })
-  if (teams.length !== expectedKeys.length || expectedKeys.some((key) => teams.filter((team) => team.key === key).length !== 1)) {
+  if (teams.length > 10 || new Set(teams.map((team) => team.key)).size !== teams.length || expectedKeys.some((key) => teams.filter((team) => team.key === key).length !== 1)) {
     throw new SnapshotDataError(`Published ${size}M lineup has missing or duplicate teams.`)
   }
   const bench = characterIds(value.bench, `${size}M bench`)
@@ -301,12 +301,13 @@ export function buildSnapshotEntries(snapshotPath: string, manifest: SnapshotMan
 export function sortSnapshotEntries(entries: SnapshotEntry[]) {
   const teamOrder = new Map<string, number>(Object.values(lineupKeys).flatMap((keys) => keys.map((key, index) => [key, index] as const)))
   const sizeOf = (entry: SnapshotEntry) => entry.kind === 'failure-notice' ? 0 : entry.size
-  const orderOf = (entry: SnapshotEntry) => entry.kind === 'team' ? teamOrder.get(entry.teamKey) ?? 0 : 0
+  const orderOf = (entry: SnapshotEntry) => entry.kind === 'team' ? teamOrder.get(entry.teamKey) ?? 10 : 0
   return [...entries].sort((left, right) =>
     right.scheduledStartAt.toMillis() - left.scheduledStartAt.toMillis()
     || sizeOf(left) - sizeOf(right)
     || orderOf(left) - orderOf(right)
-    || left.raidId.localeCompare(right.raidId))
+    || left.raidId.localeCompare(right.raidId)
+    || (left.kind === 'team' && right.kind === 'team' ? left.teamKey.localeCompare(right.teamKey) : 0))
 }
 
 export function readSnapshotCharacter(id: string, value: unknown): SnapshotCharacter {
@@ -338,9 +339,8 @@ export function readSnapshotCharacter(id: string, value: unknown): SnapshotChara
     className: nullableString(value.className, `${id} class`),
     specialization: nullableString(value.specialization, `${id} specialization`),
     role: nullableString(value.role, `${id} role`),
+    ...(value.mainId !== undefined ? { mainId: value.mainId === null ? null : requiredString(value.mainId, `${id} main link`) } : {}),
     accountUid: nullableString(value.accountUid, `${id} account link`),
-    // Every capture writes it; read it tolerantly so a record that lacks it still shows in Audit Info.
-    mainId: typeof value.mainId === 'string' && value.mainId ? value.mainId : null,
     placements,
   }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { awardAsRecorded, awardCreateFields, describeCreate, describeDelete, describeEdit, isLegacyAward, legacyAwardEntry, legacyRowUncertain, priorityAuditFields, readAuditEntry, sameValue } from '../../src/shared/game/lootAudit.ts'
+import { AUDIT_REASON_MAX, auditReason, awardAsRecorded, awardCreateFields, describeCreate, describeDelete, describeEdit, importedAwardCreateFields, isLegacyAward, legacyAwardEntry, legacyRowUncertain, manualAwardCreateFields, priorityAuditFields, readAuditEntry, sameValue } from '../../src/shared/game/lootAudit.ts'
 
 // Invented names.
 const priority = { item: 'Test Sword', encounter: 'Test Hall \u00b7 Warden', rankedPlayers: ['Aria', 'Brock'], councilNote: '', phaseNo: 0, itemId: 101 }
@@ -35,6 +35,16 @@ describe('describeCreate', () => {
     const award = { priorityId: 'p1', item: 'Test Sword', encounter: 'x', recipient: 'Aria', recipientId: 'player-1', awardedAt: '2026-12-09', prioritySnapshot: ['Aria'], prioritySnapshotIds: ['player-1'], councilNoteSnapshot: '', awardNote: '', phaseNo: 0 }
     assert.deepEqual(describeCreate(award, awardCreateFields).changed, [...awardCreateFields])
   })
+  it('lists the fields of an imported award, and only the import fields it has (LOOT-005)', () => {
+    const manual = { item: 'Example Helm', encounter: 'Example Keep · First Boss', recipient: 'Jorren Ashvale', recipientId: 'player-1', awardedAt: '2026-12-09', awardNote: '', decision: 'roll', phaseNo: 1 }
+    const sheet = { ...manual, sourceKind: 'sheet', sourceId: 'sheet-0123456789abcdef0123-1', recordedBy: 'Mirelle Dunmore', itemId: 900001, sourceRev: undefined, sourcePriority: undefined }
+    const { changed, after } = describeCreate(sheet, importedAwardCreateFields)
+    assert.deepEqual(changed, [...manualAwardCreateFields, 'sourceKind', 'sourceId', 'recordedBy', 'itemId'])
+    assert.equal('sourceRev' in after || 'sourcePriority' in after, false)
+    const addon = { ...manual, sourceKind: 'addon', sourceId: 'addon-s-tpt2u0-q4tz-1', sourceRev: 1796866530, sourcePriority: 'pr-blade', itemId: 900001 }
+    assert.deepEqual(describeCreate(addon, importedAwardCreateFields).changed, [...manualAwardCreateFields, 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'itemId'])
+    assert.ok(importedAwardCreateFields.length <= 20, 'inside the rules\' cap of 20 fields per entry')
+  })
 })
 
 describe('describeEdit', () => {
@@ -66,6 +76,21 @@ describe('describeDelete', () => {
     const { changed, before } = describeDelete({ ...priority, rev: 3, updatedBy: 'someone', updatedAt: 'x' }, priorityAuditFields)
     assert.deepEqual(changed, ['item', 'encounter', 'rankedPlayers', 'councilNote', 'itemId', 'phaseNo'])
     assert.deepEqual(before, priority)
+  })
+})
+
+describe('auditReason', () => {
+  // writeLootTables puts it on every entry of a call (docs/design/drop-list-import.md section 7); the rules accept up to 300 characters.
+  it('is the reason trimmed, and none for nothing or a blank one', () => {
+    assert.equal(auditReason('  Imported from the addon (d-test1)  '), 'Imported from the addon (d-test1)')
+    assert.equal(auditReason(undefined), undefined)
+    assert.equal(auditReason(''), undefined)
+    assert.equal(auditReason(' \n\t '), undefined)
+  })
+  it('takes 300 characters once trimmed, and throws for more', () => {
+    assert.equal(AUDIT_REASON_MAX, 300)
+    assert.equal(auditReason(` ${'x'.repeat(300)} `)?.length, 300)
+    assert.throws(() => auditReason('x'.repeat(301)), /up to 300 characters/)
   })
 })
 

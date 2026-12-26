@@ -2,6 +2,7 @@ import { readLines } from '../../shared/game/candidates.ts'
 import { encounterLabel } from '../../shared/game/encounter.ts'
 import type { AuditEntry } from '../../shared/game/lootAudit.ts'
 import { phaseDateLabel } from '../../shared/game/phases.ts'
+import { provenanceLine } from './provenance.ts'
 
 // The Log in words: one line for what happened, then what changed. Pure, so Node tests it; the dialog only lays it out.
 
@@ -12,6 +13,7 @@ const fieldLabels: Record<string, string> = {
   rankedIds: 'Candidate lines', prioritySnapshotIds: 'Candidate lines at the time',
   awardedAt: 'Award date', awardNote: 'Award note', prioritySnapshot: 'Candidates at the time', councilNoteSnapshot: 'Council note at the time',
   decision: 'Decision', status: 'Status', removedReason: 'Reason for removal',
+  sourceKind: 'Imported from', sourceId: 'Source id', sourceRev: 'Addon revision', sourcePriority: 'Priority in the addon', recordedBy: 'Recorded by',
   key: 'Creature key', name: 'Name', kind: 'Kind', players: 'Players', order: 'Place in the order', itemIds: 'Items', hiddenItemIds: 'Hidden items', removed: 'Removed',
 }
 
@@ -149,8 +151,10 @@ function describeTableEntry(entry: AuditEntry, lookups: TableLookups, phaseName:
   const after = numbers(entry.after.itemIds)
   const hiddenBefore = numbers(entry.before.hiddenItemIds)
   const hiddenAfter = numbers(entry.after.hiddenItemIds)
-  const added = after.filter((id) => !before.includes(id))
-  const taken = [...before.filter((id) => !after.includes(id)), ...hiddenAfter.filter((id) => !hiddenBefore.includes(id))]
+  // An item the phase added and takes off again moves from the added list to the taken off list in one edit, and moves back when it is brought back
+  // (docs/design/drop-list-import.md section 6): each is one item taken off, or one brought back, not also one added.
+  const added = after.filter((id) => !before.includes(id) && !hiddenBefore.includes(id))
+  const taken = [...new Set([...before.filter((id) => !after.includes(id)), ...hiddenAfter.filter((id) => !hiddenBefore.includes(id))])]
   const back = hiddenBefore.filter((id) => !hiddenAfter.includes(id))
   const details = [
     ...(added.length ? [`Added: ${ids(added)}`] : []),
@@ -176,7 +180,11 @@ export function describeEntry(entry: AuditEntry, phaseName: (no: number) => stri
   const idsLine = idsOnly(entry)
   const reason = entry.reason ? [`Reason: ${clip(entry.reason)}`] : []
 
-  if (entry.targetType === 'table') return describeTableEntry(entry, lookups, phaseName, change)
+  // A drop list entry can carry where its change came from, such as an import (docs/design/drop-list-import.md section 7): last, as for the others.
+  if (entry.targetType === 'table') {
+    const said = describeTableEntry(entry, lookups, phaseName, change)
+    return { ...said, details: [...said.details, ...reason] }
+  }
   // The one-time launch reset (docs/design/launch-reset.md): written by the maintainer's script, not by the app, when the pre-launch phase's test data was
   // erased. The numbers are what was erased; nothing else about it can be read from the Log, which is the point of the entry.
   if (entry.targetType === 'ledger') {
@@ -223,7 +231,10 @@ export function describeEntry(entry: AuditEntry, phaseName: (no: number) => stri
     switch (entry.action) {
       case 'create': {
         const who = typeof entry.after.recipient === 'string' ? entry.after.recipient : 'someone'
-        return { title: `Awarded ${item} to ${who}`, details: listed(entry.after).filter((line) => !/^(Item|Recipient|Priority):/.test(line)) }
+        // An imported award (LOOT-005) says first where it came from, who uploaded it and when it was decided; its source fields are in that line.
+        const imported = provenanceLine(entry.after, entry.byName)
+        const details = listed(entry.after).filter((line) => !/^(Item|Recipient|Priority|Imported from|Source id|Addon revision|Recorded by):/.test(line))
+        return { title: `Awarded ${item} to ${who}`, details: imported ? [imported, ...details] : details }
       }
       case 'remove': {
         const to = lookups.awardRecipient?.(entry.targetId)

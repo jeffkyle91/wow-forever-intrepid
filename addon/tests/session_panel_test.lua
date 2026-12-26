@@ -56,6 +56,7 @@ local function setup(options)
     bags = record("bags"), remove = record("remove"), start = record("start"), finish = record("finish"), reset = record("reset"),
     award = record("award"), unaward = record("unaward"), trade = record("trade"), versions = record("versions"),
     importNight = record("importNight"), exportAwards = record("exportAwards"), history = record("history"), vote = record("vote"),
+    decide = record("decide"),
   })
   scene.parts = scene.panel.parts
   return scene
@@ -82,11 +83,10 @@ test("the sentences: before the start, running, over; and the counts", function(
   eq(SessionPanel.countsText(nil), "BiS 0   Upgrade 0   Off-spec 0   Pass 0")
 end)
 
-test("with nothing queued it explains what to do, and Start waits", function()
+test("with nothing queued it says so, and Start waits", function()
   local scene = setup()
   scene.panel.show()
   eq(text(scene, scene.parts.status), "Nothing queued yet.")
-  eq(shown(scene, scene.parts.hint), true)
   eq(shown(scene, scene.parts.start), true)
   eq(enabled(scene, scene.parts.start), false)
   eq(shown(scene, scene.parts.finish), false)
@@ -106,7 +106,6 @@ test("the queue is a row for each item with its picture, its name in the color o
   eq(state(scene, rows[2].icon.art).texture, 133002)
   eq(shown(scene, rows[1].remove), true)
   eq(text(scene, rows[1].count), "")
-  eq(shown(scene, scene.parts.hint), false)
   eq(enabled(scene, scene.parts.start), true)
   eq(text(scene, scene.parts.timer), "90")
   eq(text(scene, scene.parts.status), "3 items queued. The timer is 90 seconds.")
@@ -132,6 +131,26 @@ test("the buttons call what they should: Add from bags, take out, Start with the
   scene.panel.update(scene.model)
   press(scene, scene.parts.new)
   deep_eq({ scene.calls[4], scene.calls[5] }, { { "finish" }, { "reset" } })
+end)
+
+test("the Decided by boxes tick the setting (Council when the model has none), and a click on one calls decide", function()
+  local scene = setup({ model = model("building", 1, { decision = "roll" }) })
+  scene.panel.show()
+  local boxes = scene.parts.decisions
+  eq(#boxes, 3)
+  eq(text(scene, scene.parts.decided), "Decided by")
+  deep_eq({ text(scene, boxes[1].label), text(scene, boxes[2].label), text(scene, boxes[3].label) }, { "Council", "Roll", "Other" })
+  deep_eq({ boxes[1]:GetChecked(), boxes[2]:GetChecked(), boxes[3]:GetChecked() }, { false, true, false })
+  scene.model = model("running", 1, { decision = "council" })
+  press(scene, boxes[1])
+  deep_eq(scene.calls[#scene.calls], { "decide", "council" })
+  deep_eq({ boxes[1]:GetChecked(), boxes[2]:GetChecked(), boxes[3]:GetChecked() }, { true, false, false })
+  -- a click on the ticked box keeps it ticked
+  press(scene, boxes[1])
+  is_true(boxes[1]:GetChecked())
+  scene.panel.update(model("closed", 1))
+  deep_eq({ boxes[1]:GetChecked(), boxes[2]:GetChecked(), boxes[3]:GetChecked() }, { true, false, false })
+  eq(#scene.errors, 0)
 end)
 
 test("a timer that is not a number from 5 to 600 is refused in the window and nothing is started", function()
@@ -602,4 +621,184 @@ test("while the pointer is over the answers each raider keeps their row: a new a
   scene.panel.update(scene.model)
   eq(text(scene, rows[2].who), "Bryce Tallow")
   eq(text(scene, rows[3].who), "Orla Finch")
+end)
+
+-- The line that says what the session's awards are filed under (the loot owner's decision 1a of 2026-11-15)
+
+local LONG_RAID = "The Exceedingly Long Named Raid of the Fixture Kingdom Under the Mountain of Many Many Samples and Stand-ins Again"
+
+test("the filed line sits under the status line: what the awards are filed under, before the start in the warning color when Start will ask", function()
+  local filed = { before = "Filed under: ", name = "Molten Core", after = ", Wed, Dec 9 (night copied 3 days ago)" }
+  local scene = setup({ model = model("building", 2, { filed = filed, filedWarn = true }) })
+  scene.panel.update(scene.model)
+  scene.panel.show()
+  local SessionPanel = scene.ns.UI.SessionPanel
+  eq(SessionPanel.filedText(filed), "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)")
+  eq(SessionPanel.filedText(nil), "")
+  eq(text(scene, scene.parts.filed), "Filed under: Molten Core, Wed, Dec 9 (night copied 3 days ago)")
+  is_true(shown(scene, scene.parts.filed))
+  local warn, muted = scene.kit.colors.warn, scene.kit.colors.muted
+  deep_eq(state(scene, scene.parts.filed).textColor, { warn[1], warn[2], warn[3] })
+  local below = state(scene, scene.parts.filed).points[1].y
+  is_true(below < state(scene, scene.parts.status).points[1].y) -- under the status line
+  -- running: the session's choice, in the muted color
+  scene.model = model("running", 2, { filed = { before = "Filed under: no raid, only the date (chosen at Start)", after = "" } })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.filed), "Filed under: no raid, only the date (chosen at Start)")
+  deep_eq(state(scene, scene.parts.filed).textColor, { muted[1], muted[2], muted[3] })
+  scene.model = model("running", 2, { practice = true, filed = { before = "Practice: nothing is filed", after = "" } })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.filed), "Practice: nothing is filed")
+  -- no line (no exchange to ask)
+  scene.panel.update(model("running", 2))
+  eq(text(scene, scene.parts.filed), "")
+end)
+
+test("a raid's name too long for the line is cut, never the day or the age; a pipe in it is shown as it is", function()
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local filed = { before = "Filed under: ", name = LONG_RAID .. LONG_RAID, after = ", Wed, Dec 9 (night copied 23 hours ago)" }
+    local scene = setup({ density = density, model = model("closed", 3, { filed = filed, filedWarn = false }) })
+    scene.panel.update(scene.model)
+    scene.panel.show()
+    local shownText = text(scene, scene.parts.filed)
+    is_true(string.find(shownText, "^Filed under: The Exceedingly Long") ~= nil)
+    is_true(string.find(shownText, "..., Wed, Dec 9 (night copied 23 hours ago)", 1, true) ~= nil)
+    is_true(#shownText < #scene.ns.UI.SessionPanel.filedText(filed))
+    deep_eq(Intact.problems(scene.game, scene.panel.frame), {})
+  end
+  local scene = setup({ model = model("building", 1, { filed = { before = "Filed under: ", name = "Core|Two", after = ", Wed, Dec 9" } }) })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.filed), "Filed under: Core||Two, Wed, Dec 9")
+end)
+
+test("the window with the longest filed lines still holds together, in every state (compact and roomy)", function()
+  local lines = {
+    { before = "Filed under: no raid, only the date (no night is loaded)", after = "" },
+    { before = "Filed under: the raid of Wed, Dec 30 (night copied 23 hours ago)", after = "" },
+    { before = "Filed under: no raid, phase 12 (night copied 59 minutes ago)", after = "" },
+    { before = "Filed under: ", name = string.sub(LONG_RAID, 1, 120), after = ", Wed, Dec 30 (night copied 59 minutes ago)" },
+  }
+  for _, density in ipairs({ "compact", "roomy" }) do
+    for _, state_ in ipairs({ "none", "building", "running", "closed" }) do
+      for _, filed in ipairs(lines) do
+        local scene = setup({ density = density, model = model(state_, 3, { filed = filed, filedWarn = state_ == "building", responders = 20, hellos = 20, group = 25 }) })
+        scene.panel.update(scene.model)
+        scene.panel.show()
+        local problems = Intact.problems(scene.game, scene.panel.frame)
+        if #problems > 0 then print(density, state_, table.concat(problems, "\n")) end
+        deep_eq(problems, {})
+        local shownText = text(scene, scene.parts.filed)
+        eq(string.sub(shownText, -1), ")") -- the end of the line (the age, or why there is no raid) always shows
+      end
+    end
+  end
+end)
+
+-- The pill's words and its color name.
+local function pillShows(scene)
+  local pill = scene.parts.pill
+  if not shown(scene, pill.frame) then return nil end
+  return text(scene, pill.label), state(scene, pill.label).textColor
+end
+
+local function color(scene, name)
+  local c = scene.kit.colors[name]
+  return { c[1], c[2], c[3] }
+end
+
+test("the state of the session in a pill left of the status line: gray before the start, orange while it runs, green once it is over", function()
+  local scene = setup()
+  scene.panel.show()
+  eq(pillShows(scene), nil) -- nothing queued: no pill, the line starts at the left
+  eq(state(scene, scene.parts.status).points[1].x, scene.kit.m.pad)
+  local steps = {
+    { model("building", 2), "NOT STARTED", "muted" },
+    { model("running", 2), "IN PROGRESS", "warn" },
+    { model("closed", 2), "COMPLETE", "good" },
+  }
+  for _, step in ipairs(steps) do
+    scene.model = step[1]
+    scene.panel.update(scene.model)
+    local words, shade = pillShows(scene)
+    eq(words, step[2])
+    deep_eq(shade, color(scene, step[3]))
+    -- the status line moves right of the pill, in the plain text color once the session has started
+    eq(state(scene, scene.parts.status).points[1].x, scene.kit.m.pad + scene.parts.pill.width + scene.kit.m.gap * 2)
+  end
+  deep_eq(state(scene, scene.parts.status).textColor, color(scene, "text"))
+  local SessionPanel = scene.ns.UI.SessionPanel
+  deep_eq({ SessionPanel.pillState(model("none", 0)), SessionPanel.pillState(model("building", 1)),
+    SessionPanel.pillState(model("running", 1)), SessionPanel.pillState(model("closed", 1)) }, { nil, "ready", "progress", "complete" })
+  -- a warning still takes the line, in red, beside the pill
+  scene.model = model("closed", 2, { notice = "2 awarded items are not given yet." })
+  scene.panel.update(scene.model)
+  eq(text(scene, scene.parts.status), "2 awarded items are not given yet.")
+  deep_eq(state(scene, scene.parts.status).textColor, color(scene, "bad"))
+  deep_eq(scene.errors, {})
+end)
+
+test("the items and the answers each sit in a framed box, so an empty list is never one black area", function()
+  local scene = setup()
+  scene.panel.show()
+  for _, well in ipairs({ scene.parts.leftWell, scene.parts.rightWell }) do
+    eq(#well.edges, 4)
+    is_true(shown(scene, well.ground))
+    deep_eq(state(scene, well.ground).color, scene.kit.colors.side)
+  end
+  -- the left box holds the item list; the right one the column heads and the answers
+  local left = state(scene, scene.parts.leftWell.ground)
+  eq(left.width, state(scene, scene.parts.leftList.frame).width)
+  is_true(state(scene, scene.parts.rightWell.ground).points[1].x > left.points[1].x + left.width)
+  deep_eq(scene.errors, {})
+end)
+
+test("the loot master's own row shows the name and (you); Award still names the row the session knows", function()
+  local own = answer("(you)", "b", "Best in slot")
+  own.display = "Jorren Ashvale (you)"
+  local other = answer("Mirelle Dunmore", "u", "Upgrade")
+  other.display = "Mirelle Dunmore"
+  local scene = setup({ model = model("running", 1), answers = { [1] = { own, other } } })
+  scene.panel.show()
+  local rows = scene.parts.rightRows
+  eq(text(scene, rows[1].who), "Jorren Ashvale (you)")
+  eq(text(scene, rows[2].who), "Mirelle Dunmore")
+  press(scene, rows[1].award)
+  deep_eq(scene.calls[#scene.calls], { "award", 1, "(you)" })
+  -- a row without the shown name (an older model) shows who it is
+  local plain = setup({ model = model("running", 1), answers = { [1] = { answer("Bram Tollet", "o", "Off-spec") } } })
+  plain.panel.show()
+  eq(text(plain, plain.parts.rightRows[1].who), "Bram Tollet")
+end)
+
+test("a long name keeps (you) whole: the name is cut, never the mark", function()
+  local own = answer("(you)", "b", "Best in slot")
+  own.display = "Ysoldenraine Thistlewhisper-Longrealmname (you)"
+  local scene = setup({ model = model("running", 1), answers = { [1] = { own } } })
+  scene.panel.show()
+  local words = text(scene, scene.parts.rightRows[1].who)
+  eq(string.sub(words, -6), " (you)")
+  is_true(string.find(words, "...", 1, true) ~= nil)
+  deep_eq(Intact.problems(scene.game, scene.panel.frame), {})
+end)
+
+test("Decided by Roll: the ROLL column shows each raider's roll, the top one in green; it stays hidden while the item has none", function()
+  local scene = setup({ model = model("closed", 1, { responders = 3 }), answers = {
+    [1] = {
+      { who = "Bram Tollet", code = "b", label = "Best in slot", note = "", roll = 87, topRoll = true },
+      { who = "Mirelle Dunmore", code = "u", label = "Upgrade", note = "", roll = 54 },
+      { who = "Ness Coyle", code = "p", label = "Pass", note = "" },
+    },
+  } })
+  scene.panel.show()
+  local rows = scene.parts.rightRows
+  is_true(shown(scene, scene.parts.headRoll))
+  eq(text(scene, scene.parts.headRoll), "ROLL")
+  deep_eq({ text(scene, rows[1].roll), text(scene, rows[2].roll), text(scene, rows[3].roll) }, { "87", "54", "" })
+  deep_eq(state(scene, rows[1].roll).textColor, { 0.27, 1, 0.4 })
+  local plain = scene.kit.colors.text
+  deep_eq(state(scene, rows[2].roll).textColor, { plain[1], plain[2], plain[3] })
+  scene.answers[1] = { { who = "Bram Tollet", code = "b", label = "Best in slot", note = "" } }
+  scene.panel.update(scene.model)
+  eq(shown(scene, scene.parts.headRoll), false)
+  deep_eq(scene.errors, {})
 end)

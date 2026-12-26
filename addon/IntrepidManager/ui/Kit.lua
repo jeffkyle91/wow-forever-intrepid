@@ -11,6 +11,7 @@
 --
 -- Use:  local kit = ns.UI.Kit.new({ density = "compact", chrome = "stock", positions = IntrepidManagerDB.positions })
 --       local window = kit.window({ name = "IntrepidManagerSession", title = "Intrepid Manager - Loot", width = 640, height = 520 })
+--       A window can also be docked in a page of another window (spec.dock, the main window's tabs): see kit.window.
 
 local _, ns = ...
 
@@ -147,11 +148,86 @@ function Kit.new(options)
     return texture
   end
 
+  -- A framed box drawn on `parent` behind a list, from (x, y) down from its top left, `width` by `height`: a darker ground and a
+  -- one pixel edge in the line color just outside it, so a list reads as its own area even when it is empty (the loot owner,
+  -- 2026-11-16). Drawn on the parent itself: the list's own frames sit above it.
+  function kit.well(parent, x, y, width, height)
+    local well = { edges = {} }
+    well.ground = parent:CreateTexture(nil, "BORDER")
+    well.ground:SetPoint("TOPLEFT", x, -y)
+    well.ground:SetSize(width, height)
+    well.ground:SetColorTexture(colors.side[1], colors.side[2], colors.side[3], 1)
+    local function edge(point, ex, ey, w, h)
+      local line = parent:CreateTexture(nil, "ARTWORK")
+      line:SetPoint(point, ex, ey)
+      line:SetSize(w, h)
+      line:SetColorTexture(colors.line[1], colors.line[2], colors.line[3], 1)
+      well.edges[#well.edges + 1] = line
+    end
+    edge("TOPLEFT", x - 1, -(y - 1), width + 2, 1) -- top
+    edge("TOPLEFT", x - 1, -(y + height), width + 2, 1) -- bottom
+    edge("TOPLEFT", x - 1, -(y - 1), 1, height + 2) -- left
+    edge("TOPLEFT", x + width, -(y - 1), 1, height + 2) -- right
+    return well
+  end
+
+  -- A status pill: a small box with a word in capitals, its ground and edge in the color of the state. pill.set(state) with
+  -- state "progress" (orange: a session runs), "complete" (green: it is over), "ready" (gray: queued, not started) or nil (hidden).
+  Kit.PILL = { progress = { "IN PROGRESS", "warn" }, complete = { "COMPLETE", "good" }, ready = { "NOT STARTED", "muted" } }
+  function kit.pill(parent)
+    local width, height = m.name == "roomy" and 118 or 96, m.header + 4
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(width, height)
+    local ground = frame:CreateTexture(nil, "BACKGROUND")
+    ground:SetAllPoints()
+    local edges = {}
+    for i, spec in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 }, { "TOPLEFT", "BOTTOMLEFT", 1, 0 },
+      { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+      local line = frame:CreateTexture(nil, "BORDER")
+      line:SetPoint(spec[1], 0, 0)
+      line:SetPoint(spec[2], 0, 0)
+      if spec[3] == 1 then line:SetWidth(1) else line:SetHeight(1) end
+      edges[i] = line
+    end
+    local label = kit.label(frame, "", { font = "gold", justify = "CENTER", width = width - 4 })
+    label:SetPoint("CENTER", 0, 0)
+    local pill = { frame = frame, label = label, ground = ground, edges = edges, width = width, height = height }
+    function pill.set(state)
+      local spec = state and Kit.PILL[state]
+      frame:SetShown(spec ~= nil)
+      pill.state = spec and state or nil
+      if not spec then return end
+      local color = colors[spec[2]]
+      label:SetText(spec[1])
+      label:SetTextColor(color[1], color[2], color[3])
+      ground:SetColorTexture(color[1], color[2], color[3], 0.16)
+      for _, line in ipairs(edges) do line:SetColorTexture(color[1], color[2], color[3], 0.9) end
+    end
+    pill.set(nil)
+    return pill
+  end
+
   -- Text that fits a one line label of this width: cut with "..." when it would not (about 6 pixels a character in the compact
   -- density, 7.5 in the roomy one, a little more than the widest of an average word).
   function kit.fit(text, width)
     local perChar = m.name == "roomy" and 7.5 or 6.5
     return Kit.cutText(text, math.max(4, math.floor(width / perChar)))
+  end
+
+  -- Text made of three parts that fits a one line label of this width: `part` (text from the Raid Desk, a raid's name) is cut first,
+  -- so `before` and `after` stay whole (a date and an age after a long name still show), and every "|" in it is doubled so the game
+  -- shows it as it is. When even that does not fit, the whole is cut as kit.fit cuts it.
+  function kit.fitAround(before, part, after, width)
+    before, part, after = before or "", part or "", after or ""
+    local whole = before .. string.gsub(part, "|", "||") .. after
+    local fitted = kit.fit(whole, width)
+    if fitted == whole then return whole end
+    local room = #fitted - #before - #after -- bytes left for the part, "..." included
+    for size = room, 4, -1 do
+      local shown = string.gsub(Kit.cutText(part, size), "|", "||")
+      if #shown <= room then return before .. shown .. after end
+    end
+    return fitted
   end
 
   -- A one line label. options: font ("text", "gold" or "title"), color, justify, width, wrap (default false: one line).
@@ -349,14 +425,45 @@ function Kit.new(options)
     return list
   end
 
+  -- A window docked in a page of another window (the main window's tabs): a plain frame in the page, at its top left, as big as the
+  -- body of the window would have been. No chrome, no title, no close button, no dragging, no saved position, and not in Escape's
+  -- list: the window that holds the page has all of that. dock = { page, show, hide, isShown, attach }: show() opens the host on this
+  -- page, isShown() is true only while the host shows this page, hide() closes the host (only asked while it shows this page), and
+  -- attach(frame, width, height), when the host has it, tells it about the frame: the host then shows the frame while its page is
+  -- on screen and hides it otherwise, so the window's OnShow and OnHide run when its page comes and goes.
+  local function dockedWindow(spec, width, height)
+    local dock = spec.dock
+    local window = { chrome = "docked", dock = dock }
+    local frame = CreateFrame("Frame", spec.name, dock.page)
+    frame:SetSize(width - 10, height - 28) -- the stock body: 4 pixels from the left and the bottom, 6 from the right, 24 from the top
+    frame:SetPoint("TOPLEFT", 0, 0)
+    if dock.attach then dock.attach(frame, width - 10, height - 28) end
+    local title = frame:CreateFontString(nil, "OVERLAY", m.title) -- kept for setTitle; the host has the title bar
+    title:SetText(spec.title or "")
+    title:Hide()
+    window.frame, window.body, window.title = frame, frame, title
+    function window.setTitle(text) title:SetText(text) end
+    function window.isShown() return dock.isShown() and frame:IsShown() end
+    function window.show() dock.show() end
+    function window.hide()
+      if dock.isShown() then dock.hide() end
+    end
+    function window.toggle()
+      if window.isShown() then window.hide() else window.show() end
+    end
+    return window
+  end
+
   -- A window. options: name (a global name, needed for Escape), title, width, height (default: the density's),
   -- strata (default "DIALOG"), onClose, anchor ({ point = "TOPLEFT", x = 40, y = -90 }: where it opens until it is dragged; the
   -- center otherwise), chrome (this window's own: "clear" is a translucent dark panel with a thin border, the way
-  -- a loot council's windows look; the kit's chrome otherwise). Returns { frame, body, setTitle, show, hide, toggle, isShown }:
+  -- a loot council's windows look; the kit's chrome otherwise), dock ({ page, show, hide, isShown }: the window is built in that
+  -- page of another window instead, see dockedWindow above). Returns { frame, body, setTitle, show, hide, toggle, isShown }:
   -- `body` is the frame to build in. The stock frame is tried first; the flat one is the fallback (and the choice when the chrome
   -- is "flat").
   function kit.window(spec)
     local width, height = spec.width or m.windowWidth, spec.height or m.windowHeight
+    if spec.dock then return dockedWindow(spec, width, height) end
     local window = {}
     local frame, title, close, body
     local chrome = spec.chrome or options.chrome

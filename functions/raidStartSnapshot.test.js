@@ -6,6 +6,8 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore'
 import {
   captureRaidStartSnapshot, initialSnapshotCheckpoint, lateSaveMillis, runRaidStartSnapshotSweep, sweepRunAt, sweepSettleMillis, transientRetryAt,
 } from './raidStartSnapshot.js'
+import { acquireDeletionFreeze, releaseDeletionFreeze } from './rosterDeletionFreeze.js'
+import { scanRosterDeletionReferences } from './rosterDeletionScan.js'
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
 if (!host || !/^(127\.0\.0\.1|localhost):\d+$/.test(host)) throw new Error('Snapshot tests require a local Firestore emulator.')
@@ -136,6 +138,65 @@ afterEach(async () => {
 after(() => deleteApp(app))
 
 describe('automatic immutable raid start snapshots', () => {
+  test('a capture holding the guard finishes before deletion can freeze and scan', async () => {
+    await guild.collection('members').doc('leader').set({ role: 'Guild Leader' })
+    let readDone
+    let resume
+    const guardRead = new Promise((resolve) => { readDone = resolve })
+    const continueCapture = new Promise((resolve) => { resume = resolve })
+    let intercepted = false
+    const captureDb = new Proxy(db, {
+      get(target, property) {
+        if (property === 'runTransaction') return (handler, options) => target.runTransaction((transaction) => handler(new Proxy(transaction, {
+          get(inner, key) {
+            if (key === 'get') return async (ref) => {
+              const snapshot = await transaction.get(ref)
+              if (!intercepted && ref.path === guild.collection('settings').doc('rosterDeletionGuard').path) {
+                intercepted = true
+                readDone()
+                await continueCapture
+              }
+              return snapshot
+            }
+            const value = Reflect.get(inner, key, inner)
+            return typeof value === 'function' ? value.bind(inner) : value
+          },
+        })), options)
+        const value = Reflect.get(target, property, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const capture = captureRaidStartSnapshot(captureDb, guild, raid, raid.id, now)
+    let freeze
+    try {
+      await guardRead
+      freeze = acquireDeletionFreeze(db, guild, 'leader')
+    } finally {
+      resume()
+    }
+    assert.equal(await capture, 'captured')
+    const token = await freeze
+    await assert.rejects(db.runTransaction((tx) => scanRosterDeletionReferences(tx, guild, 'main')), (error) => error.code === 'failed-precondition')
+    await releaseDeletionFreeze(db, guild, token)
+    assert.equal((await raid.collection('snapshots').doc('start').get()).data().status, 'complete')
+  })
+
+  test('a frozen deletion guard defers capture without creating a failed snapshot', async () => {
+    await guild.collection('members').doc('leader').set({ role: 'Guild Leader' })
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    assert.equal(await captureRaidStartSnapshot(db, guild, raid, raid.id, now), 'retry')
+    assert.equal((await raid.collection('snapshots').doc('start').get()).exists, false)
+    await releaseDeletionFreeze(db, guild, token)
+    assert.equal(await captureRaidStartSnapshot(db, guild, raid, raid.id, now), 'captured')
+    assert.equal((await raid.collection('snapshots').doc('start').get()).data().status, 'complete')
+  })
+
+  test('a deleted character ID in the snapshot source fails closed for retry', async () => {
+    await guild.collection('settings').doc('rosterDeletionGuard').set({ deletedIds: ['main'] })
+    assert.equal(await captureRaidStartSnapshot(db, guild, raid, raid.id, now), 'retry')
+    assert.equal((await raid.collection('snapshots').doc('start').get()).exists, false)
+  })
+
   test('captures legacy raids without time using the default while preserving startsAt', async () => {
     await raid.update({ time: FieldValue.delete() })
     const result = await startSweep()
@@ -221,6 +282,19 @@ describe('automatic immutable raid start snapshots', () => {
     assert.equal(account.invitationMainId, 'main')
     assert.deepEqual(account.signup, { characterId: 'alt', status: 'bench', benchKind: 'self' })
     assert.equal('email' in account, false)
+  })
+
+  test('captures additional teams and their colors without rewriting their names or placements', async () => {
+    const ref = raid.collection('planning').doc('working')
+    const plan = (await ref.get()).data()
+    const added = { key: `custom-10-${'a'.repeat(32)}`, name: 'Fifth team', color: '#123456', characterIds: [] }
+    plan.lineups[0].teams.push(added)
+    await ref.update({ lineups: plan.lineups })
+    const result = await startSweep()
+    assert.equal(result.captured, 1)
+    const saved = (await raid.collection('snapshots').doc('start').collection('lineups').doc('10').get()).data()
+    assert.deepEqual(saved.teams.at(-1), added)
+    assert.equal(saved.teams[0].name, 'Sky Team')
   })
 
   test('stores a full 120-character 10/20/40 capture without oversized documents', async () => {

@@ -88,14 +88,9 @@ test("a new window is closed and says there is nothing to export; Select all wai
   eq(enabled(scene, scene.parts.doneButton), true)
   eq(scene.game.state(scene.parts.everything).checked, false)
   eq(text(scene, scene.parts.warning), "")
-  eq(text(scene, scene.parts.intro), "Copy the awards string below and paste it into the Raid Desk importer.")
-  is_true(string.find(text(scene, scene.parts.hint), "Click in the box and press Ctrl+C (Cmd+C on a Mac).", 1, true) ~= nil)
-  is_true(string.find(text(scene, scene.parts.hint), "type /reload so the game writes the file.", 1, true) ~= nil)
-  is_true(string.find(text(scene, scene.parts.hint), "the Raid Desk ignores what it already has", 1, true) ~= nil)
   eq(text(scene, scene.parts.heading), "AWARDS STRING")
   eq(text(scene, scene.parts.doneButton), "Done")
   eq(text(scene, scene.parts.selectButton), "Select all")
-  eq(scene.game.state(scene.parts.intro).wordWrap ~= false, true) -- the intro takes two lines when it needs them
   eq(scene.game.state(scene.parts.doneButton).templates[1], "UIPanelButtonTemplate") -- the red one
   eq(scene.game.state(scene.parts.selectButton).templates[1], "UIPanelButtonGrayTemplate")
 end)

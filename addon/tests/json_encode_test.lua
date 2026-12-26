@@ -36,7 +36,7 @@ local NIGHT = Json.object({ "schema", "id", "at", "by", "phase", "raid", "known"
 })
 local DELIVERY = Json.object({ "state", "at", "how" })
 local AWARD = Json.object({ "id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to",
-  "pseudo", "decision", "priority", "encounter", "npcId", "zoneId", "note", "delivery", "status" },
+  "pseudo", "decision", "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status" },
   { delivery = DELIVERY })
 local AWARDS = Json.object({ "schema", "id", "at", "by", "awards" }, { awards = Json.listOf(AWARD) })
 

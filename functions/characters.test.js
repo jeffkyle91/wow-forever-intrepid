@@ -3,6 +3,7 @@ import { after, beforeEach, describe, test } from 'node:test'
 import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { resolveCharacterRequest, submitCharacterRequest } from './characters.js'
+import { acquireDeletionFreeze, releaseDeletionFreeze } from './rosterDeletionFreeze.js'
 import classes from './characterClasses.json' with { type: 'json' }
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
@@ -44,6 +45,82 @@ beforeEach(async () => {
   await batch.commit()
 })
 after(() => deleteApp(app))
+
+describe('character requests during roster deletion', () => {
+  const submissions = [
+    { kind: 'rename', characterId: 'main', proposed: { name: 'Invented New', surname: '' } },
+    { kind: 'change-spec', characterId: 'main', proposed: { className: 'Warrior', specialization: 'Fury' } },
+    { kind: 'create-alt', characterId: null, proposed: alt },
+    { kind: 'link-alt', characterId: 'free', proposed: {} },
+    { kind: 'promote-main', characterId: 'alt', proposed: {} },
+  ]
+  for (const data of submissions) {
+    test(`${data.kind} submission waits for the freeze and resumes afterwards`, async () => {
+      const token = await acquireDeletionFreeze(db, guild, 'leader')
+      await rejected(submit(data), 'failed-precondition')
+      assert.equal(await stored('characterRequests/change'), undefined)
+      await releaseDeletionFreeze(db, guild, token)
+      await submit(data)
+      assert.equal((await stored('characterRequests/change')).status, 'pending')
+    })
+  }
+  test('first-main submission cannot leave a pending lock during a freeze', async () => {
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await rejected(submitFirstMain(), 'failed-precondition')
+    assert.equal(await stored('pendingFirstMainRequests/unlinked'), undefined)
+    assert.equal(await stored('characterRequests/first-main'), undefined)
+    await releaseDeletionFreeze(db, guild, token)
+    await submitFirstMain()
+    assert.equal((await stored('characterRequests/first-main')).status, 'pending')
+  })
+  test('approval waits for the freeze without changing the request or roster', async () => {
+    await submit()
+    const before = await stored('roster/main')
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await rejected(resolve(), 'failed-precondition')
+    assert.equal((await stored('characterRequests/change')).status, 'pending')
+    assert.deepEqual(await stored('roster/main'), before)
+    await releaseDeletionFreeze(db, guild, token)
+    await resolve()
+    assert.equal((await stored('characterRequests/change')).status, 'approved')
+  })
+  for (const [action, uid] of [['reject', 'leader'], ['withdraw', 'member']]) {
+    test(`${action} remains available during a freeze`, async () => {
+      await submit()
+      const token = await acquireDeletionFreeze(db, guild, 'leader')
+      await resolve(action, {}, uid)
+      assert.equal((await stored('characterRequests/change')).status, action === 'reject' ? 'rejected' : 'withdrawn')
+      await releaseDeletionFreeze(db, guild, token)
+    })
+  }
+  test('deleted target and main IDs block new requests and approvals', async () => {
+    await submit({ kind: 'link-alt', characterId: 'free', proposed: {} })
+    for (const deletedId of ['main', 'free']) {
+      await record('settings/rosterDeletionGuard').set({ deletedIds: [deletedId] })
+      await rejected(resolve(), 'failed-precondition')
+      await rejected(submit({ requestId: 'other-change', kind: 'link-alt', characterId: 'free', proposed: {} }), 'failed-precondition')
+      assert.equal((await stored('characterRequests/change')).status, 'pending')
+      assert.equal(await stored('characterRequests/other-change'), undefined)
+      assert.equal((await stored('roster/free')).mainId, undefined)
+    }
+  })
+  test('approval cannot recreate a deleted ID reserved by an earlier first-main request', async () => {
+    await submitFirstMain()
+    const characterId = (await stored('characterRequests/first-main')).characterId
+    await record('settings/rosterDeletionGuard').set({ deletedIds: [characterId] })
+    await rejected(resolve('approve', { requestId: 'first-main' }), 'failed-precondition')
+    assert.equal(await stored(`roster/${characterId}`), undefined)
+    assert.equal((await stored('characterRequests/first-main')).status, 'pending')
+    assert.equal((await stored('members/unlinked')).playerId, null)
+  })
+  test('malformed guards block submission and approval', async () => {
+    await submit()
+    await record('settings/rosterDeletionGuard').set({ deletedIds: ['repeated', 'repeated'] })
+    await rejected(submit({ requestId: 'another' }), 'failed-precondition')
+    await rejected(resolve(), 'failed-precondition')
+    assert.equal((await stored('characterRequests/change')).status, 'pending')
+  })
+})
 
 describe('character request authorization and validation', () => {
   for (const uid of [null, 'outsider', 'removed']) {

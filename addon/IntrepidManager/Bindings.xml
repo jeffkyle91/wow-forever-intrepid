@@ -1,0 +1,7 @@
+<Bindings>
+  <!-- The game reads this file by itself (it is not in the TOC). The names it shows come from BINDING_HEADER_INTREPIDMANAGER and
+       BINDING_NAME_INTREPIDMANAGER_TOGGLE in IntrepidManager.lua. Game Menu, Key Bindings: Intrepid Manager. -->
+  <Binding name="INTREPIDMANAGER_TOGGLE" header="INTREPIDMANAGER" category="ADDONS">
+    IntrepidManager_ToggleMain()
+  </Binding>
+</Bindings>

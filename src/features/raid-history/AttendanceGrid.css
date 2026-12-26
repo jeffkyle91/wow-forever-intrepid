@@ -5,7 +5,7 @@
 .attendance-grid-scroll { container-type: inline-size; min-width: 0; border: 1px solid var(--grid-line); border-radius: var(--card-radius); background: var(--grid-surface); }
 .attendance-grid-scroll:focus-visible { outline: 2px solid #4b82aa; outline-offset: 2px; }
 .attendance-grid-table { border-collapse: separate; border-spacing: 0; color: var(--grid-ink); font-size: 11px; line-height: 1.35; text-align: left; }
-.attendance-grid-table > * > tr > th, .attendance-grid-table > * > tr > td { box-sizing: border-box; min-width: 88px; padding: 5px 6px; border-bottom: 1px solid var(--grid-line); background: var(--grid-surface); font-weight: 400; vertical-align: middle; }
+.attendance-grid-table > * > tr > th, .attendance-grid-table > * > tr > td { box-sizing: border-box; min-width: 88px; padding: 5px 6px; border-bottom: 1px solid var(--grid-line); background: var(--grid-surface); font-weight: 400; text-transform: none; vertical-align: middle; }
 .attendance-grid-table > thead > tr > *, .attendance-grid-table > tbody > .attendance-grid-role > * { background: var(--grid-band); }
 .attendance-grid-table > * > tr > .attendance-grid-name { position: sticky; left: 0; z-index: 1; width: var(--grid-name); min-width: var(--grid-name); max-width: var(--grid-name); padding-left: 12px; }
 .attendance-grid-table > * > tr > .attendance-grid-figure { position: sticky; left: var(--grid-name); z-index: 1; width: var(--grid-figure); min-width: var(--grid-figure); max-width: var(--grid-figure); }
@@ -16,16 +16,14 @@
 .attendance-grid-table button { padding: 0; color: inherit; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .attendance-grid-table button:focus-visible { outline: 2px solid #4b82aa; outline-offset: 2px; }
 .attendance-grid-week { color: var(--grid-soft); font-size: 10px; white-space: nowrap; }
-.attendance-grid-table > thead > tr > .attendance-grid-week, .attendance-grid-week:first-of-type { border-left: 1px solid var(--grid-line); }
+.attendance-grid-table > thead > tr > .attendance-grid-week { border-left: 1px solid var(--grid-line); }
 .attendance-grid-sort { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 700; }
 .attendance-grid-sort svg { flex: none; }
 .attendance-grid-raid { max-width: 120px; }
 .attendance-grid-raid button { display: block; width: 100%; min-height: 32px; }
 .attendance-grid-raid small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attendance-grid-raid button:hover strong { text-decoration: underline; }
-.attendance-grid-played > *, .attendance-grid-role > .attendance-grid-name { font-weight: 700; }
-.attendance-grid-table > thead > .attendance-grid-played > th { font-weight: 700; }
-.attendance-grid-table > tbody > .attendance-grid-role > * { font-weight: 700; }
+.attendance-grid-table > thead > .attendance-grid-played > th, .attendance-grid-table > tbody > .attendance-grid-role > * { font-weight: 700; }
 .attendance-grid-table > tbody > tr > .attendance-grid-person { box-shadow: inset 4px 0 0 var(--wow-class-exact, transparent); }
 .attendance-grid-person button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 36px; }
 .attendance-grid-person span { min-width: 0; }
@@ -36,13 +34,16 @@
 .attendance-grid-cell.raid-attendance-chip-unconfirmed { border-style: dashed; border-color: currentColor; }
 .attendance-grid-table .attendance-grid-cell small { color: inherit; }
 .attendance-grid-raids { position: sticky; left: 6px; box-sizing: border-box; width: min(680px, calc(100cqw - 14px)); overflow-x: auto; padding: 4px 6px 8px; }
+.attendance-grid-totals { display: none; margin: 4px 0; font-weight: 700; }
 .attendance-grid-raids table { width: 100%; border-collapse: collapse; }
 .attendance-grid-raids th, .attendance-grid-raids td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--grid-line); vertical-align: top; }
 .attendance-grid-raids tr:last-child td { border-bottom: 0; }
-.attendance-grid-raids th { color: var(--grid-soft); font-size: 10px; font-weight: 700; }
+.attendance-grid-raids th { text-transform: none; color: var(--grid-soft); font-size: 10px; font-weight: 700; }
 .attendance-grid-table .attendance-grid-link { font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .attendance-grid { --grid-name: 132px; --grid-figure: 68px; }
   .attendance-grid-table > * > tr > .attendance-grid-figure { position: static; }
+  /* The figures scroll away here, so an opened raider says them too. */
+  .attendance-grid-totals { display: block; }
 }

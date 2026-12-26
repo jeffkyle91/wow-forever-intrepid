@@ -53,6 +53,9 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
     </th>
   }
   const people = grid.sections.length > 0
+  const noRaids = period === 'recent'
+    ? 'No raid has started in the last 3 months.'
+    : phases.some((option) => option.no === period && !option.dated) ? `${periodLabel} has no start date, so no raid is placed in it.` : `No raid has started in ${periodLabel} yet.`
 
   return <div className="attendance-grid">
     <div className="raid-history-filters">
@@ -70,8 +73,8 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
         ? <p role="status">Loading attendance...</p>
         : <>
           {index.unreadable + grid.unreadable > 0 && <p className="raid-attendance-warning">Some stored attendance could not be read, so it is missing from these figures.</p>}
-          {!people && !grid.columns.length
-            ? <div className="empty-state raid-history-empty"><strong>No raids to show</strong><p>No raid has started in {period === 'recent' ? 'the last 3 months' : periodLabel}.</p></div>
+          {!grid.columns.length
+            ? <div className="empty-state raid-history-empty"><strong>No raids to show</strong><p>{noRaids}</p></div>
             : <div className="table-scroll attendance-grid-scroll" ref={scroller} role="region" aria-label={`Attendance, ${periodLabel}`} tabIndex={0}>
               <table className={`attendance-grid-table attendance-grid-figures-${figures.length}`}>
                 <thead>
@@ -151,7 +154,9 @@ function Cell({ row }: { row: AttendanceRow | null }) {
 
 /** Every raid behind a raider's figures: what they were marked, what it earned and who they played. `periodLabel` is null when the period is the last 3 months. */
 function PersonRaids({ person, periodLabel, onOpen }: { person: GridPerson<RaidRecord>; periodLabel: string | null; onOpen: (raid: RaidRecord) => void }) {
+  const figure = (label: string, totals: AttendanceTotals) => `${label}: ${attendancePercentText(totalsPercent(totals))}${totals.counted ? ` (${creditSumText(totals.credits)} of ${totals.counted})` : ''}`
   return <div className="attendance-grid-raids">
+    <p className="attendance-grid-totals">{[...(periodLabel ? [figure(periodLabel, person.period)] : []), figure(RECENT_LABEL, person.recent)].join(' · ')}</p>
     <table aria-label={`Raids of ${person.name}`}>
       <thead><tr><th scope="col">Raid</th><th scope="col">Marked</th><th scope="col">Earned</th><th scope="col">Played</th>{periodLabel && <th scope="col">Counts in</th>}</tr></thead>
       <tbody>

@@ -116,7 +116,7 @@ function FirstRecord({ raid, ctx, current, onSaved }: { raid: RaidRecord; ctx: T
   const note = prefill.status === 'complete'
     ? <>
       <p className="raid-attendance-note">Prefilled from the starting snapshot: everyone who was placed, benched, signed up or invited. These are suggestions; change anything before saving.</p>
-      {unplaced > 0 && <p className="raid-attendance-caution">{unplaced === 1 ? '1 person had' : `${unplaced} people had`} no confirmed place in the lineup when the raid started. {unplaced === 1 ? 'They are' : 'They are each'} suggested as Bench (guild) or Absent, last-minute: check who came.</p>}
+      {unplaced > 0 && <p className="raid-attendance-caution">{unplaced === 1 ? '1 person' : `${unplaced} people`} had no confirmed place in the lineup when the raid started: check whether they came.</p>}
     </>
     : prefill.status === 'capturing'
       ? <p className="raid-attendance-note">The starting snapshot is still being taken, so the list starts empty. Read it again in a few minutes, or add people from the roster. {again}</p>

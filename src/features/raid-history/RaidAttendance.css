@@ -130,7 +130,9 @@
 }
 @media (max-width: 480px) {
   .raid-attendance-panel { padding: 10px; }
-  .raid-attendance-row { padding: 8px; }
+  .raid-attendance-row { position: relative; padding: 8px; }
+  .raid-attendance-remove { position: absolute; top: 4px; right: 4px; }
+  .raid-attendance-row:has(.raid-attendance-remove) .raid-attendance-who { padding-right: 36px; }
   .raid-attendance-controls { width: 100%; }
   .raid-attendance-controls select { flex: 1 1 140px; }
   .raid-attendance-actions .button { flex: 1 1 auto; }

@@ -329,7 +329,7 @@ function SyncTest.new(context)
     read = readCopy, accept = acceptCopy, import = takeCopy, updated = copyCame,
     officer = context.officer, out = out,
     now = context.now, after = context.after, random = context.random, me = context.me, send = context.send,
-    encounter = context.encounter, inGuild = context.inGuild,
+    encounter = context.encounter, inGuild = context.inGuild, serverTime = server,
   })
 
   ---------------------------------------------------------------------------------------------------------------

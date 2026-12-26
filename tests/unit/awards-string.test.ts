@@ -126,8 +126,9 @@ describe('readAwardsPaste', () => {
     assert.deepEqual(paste.awards.map((read) => [read.rowNo, read.award?.id]), [[1, 's-tpt2u0-q4tz-1'], [2, 's-tpt2u0-q4tz-2'], [3, 's-tpt55c-j7wd-1'], [4, 's-tpt55c-j7wd-2'], [5, 's-tpg4mo-k3p9-2']])
     assert.deepEqual(paste.awards[0]?.award, {
       id: 's-tpt2u0-q4tz-1', rev: 1796866530, date: '2026-12-09', phase: 1, raid: 'raid-1209', itemId: 900001, item: 'Blade of the Fixture', toId: 'AbCdEfGhIjKlMnOpQr02',
-      to: 'Mirelle Dunmore', decision: 'council', priority: 'pr-blade', encounter: 'Grimtooth the Test Boss', removed: false,
+      to: 'Mirelle Dunmore', decision: 'council', priority: 'pr-blade', encounter: 'Grimtooth the Test Boss', master: 'Bram Tollet', removed: false,
     })
+    assert.equal(paste.awards[4]?.award && 'master' in paste.awards[4].award, false, 'an award of a build before 0.0.48 has no master')
     assert.equal(paste.awards[1]?.award?.pseudo, 'disenchant')
     assert.equal(paste.awards[1]?.award?.decision, undefined)
     assert.equal(paste.awards[2]?.award?.to, 'Zoë Ærinwald')

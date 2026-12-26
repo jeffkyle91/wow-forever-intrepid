@@ -19,7 +19,8 @@
 -- A copy is newer when its `at` is later. It is fetched only from a sender the game says is of Officer Alt or higher (the sender's
 -- name comes from the server: nobody can send as someone else, but the copy has no signature); a copy is checked whole (checksum and
 -- content, as a paste) before it is imported. While a loot session is open the import waits, and is tried again every
--- PrioSync.RETRY seconds. Who may receive a copy follows core/PriorityView.AUDIENCE: with "officers" an officer's addon sends
+-- PrioSync.RETRY seconds, unless the player pasted a newer copy meanwhile. A copy dated in the future (made on a computer whose clock
+-- is ahead) is neither passed on nor taken (Night.ahead): it would beat every copy made until then. Who may receive a copy follows core/PriorityView.AUDIENCE: with "officers" an officer's addon sends
 -- copies to officers only (and a lower rank's addon neither asks nor is answered); with "notes-officers" a guildmate below Officer
 -- Alt gets the copy written again without the council notes (ns.Night.write), so they never reach that addon. An officer's addon
 -- sends only to names on the guild roster, sends one guildmate the same copy whole at most once every PrioSync.ASK_AGAIN seconds,
@@ -29,7 +30,7 @@
 -- PrioSync.MAX_WAIT.
 --
 --   local sync = ns.Net.PrioSync.new({
---     held = function() return { id, at, text } or nil end,     -- the copy the addon holds now (db.night)
+--     held = function() return { id, at, text, importedAt } or nil end, -- the copy the addon holds now (db.night)
 --     import = function(text, result) return { ok, message } end, -- what Import does with a copy that read (result: Night.read's)
 --     officer = function(name) return true, false or nil end,    -- the sender's guild rank is Officer Alt or higher (nil: unknown,
 --                                                                 -- or not on the guild roster)
@@ -84,13 +85,21 @@ local function keyOf(name)
   return string.lower(base)
 end
 
--- Whether a copy can be passed on: one imported by a build before 0.0.41 has no text.
-local function sendable(copy) return copy ~= nil and type(copy.text) == "string" and copy.text ~= "" end
+-- Whether the copy held was dated in the future when it was pasted: the clock of the computer that made it was ahead (Night.ahead).
+local function misdated(copy) return ns.Night.ahead(copy.at, copy.importedAt) end
 
--- Whether a copy made at `at` is worth fetching for an addon that holds `mine`: newer, or the same one when ours has no text.
-local function wanted(at, mine)
-  if type(at) ~= "number" then return false end
+-- Whether a copy can be passed on: one imported by a build before 0.0.41 has no text, and a misdated one would count as newer than
+-- every copy made until its time comes.
+local function sendable(copy)
+  return copy ~= nil and type(copy.text) == "string" and copy.text ~= "" and not misdated(copy)
+end
+
+-- Whether a copy made at `at` is worth fetching at server time `today` for an addon that holds `mine`: newer (a misdated one of ours
+-- counts from when it was pasted), or the same one when ours has no text. Never one dated in the future.
+local function wanted(at, mine, today)
+  if type(at) ~= "number" or ns.Night.ahead(at, today) then return false end
   if not mine then return true end
+  if misdated(mine) then return at > mine.importedAt end
   return at > mine.at or (at == mine.at and not sendable(mine))
 end
 
@@ -99,6 +108,7 @@ local function backoff(n) return math.min(PrioSync.ASK_AGAIN * 2 ^ (n - 1), Prio
 
 function PrioSync.new(context)
   local now = context.now or GetTime
+  local serverTime = context.serverTime or function() return GetServerTime() end
   local after = context.after or function(seconds, fn) C_Timer.After(seconds, fn) end
   local random = context.random or math.random
   local out = context.out or print
@@ -137,7 +147,7 @@ function PrioSync.new(context)
 
   -- Whether copy `id` made at `at` is worth fetching for an addon that holds `mine` (wanted), and one this addon takes at all.
   local function wants(id, at, mine)
-    return wanted(at, mine) and (context.accept == nil or context.accept(id, at) == true)
+    return wanted(at, mine, serverTime()) and (context.accept == nil or context.accept(id, at) == true)
   end
 
   -- The sync test's: the real syncs send or take in now, and go first.
@@ -270,6 +280,10 @@ function PrioSync.new(context)
   local retrying = false -- one retry at a time, whatever came in meanwhile
   local function tryImport()
     if not waiting then return end
+    if not wants(waiting.result.model.id, waiting.result.model.at, held()) then
+      waiting = nil -- (the player pasted a newer one meanwhile)
+      return
+    end
     local result = context.import and context.import(waiting.text, waiting.result, waiting.from) or { ok = false }
     if result and result.ok then
       local from = waiting.from
@@ -540,7 +554,9 @@ function PrioSync.new(context)
     if copy then
       local age = nowServer and ns.Night and ns.Night.ago(math.max(0, nowServer - copy.at)) or nil
       lines[#lines + 1] = "Your copy of the priorities: " .. copy.id .. (age and (", copied " .. age) or "") .. "."
-      if not sendable(copy) and amOfficer() then
+      if misdated(copy) then
+        lines[#lines + 1] = "It was made on a computer whose clock is ahead, so it is not passed on: set the clock and copy again."
+      elseif not sendable(copy) and amOfficer() then
         lines[#lines + 1] = "It was imported with a build before 0.0.41, so it cannot be passed on: import it again."
       end
     else

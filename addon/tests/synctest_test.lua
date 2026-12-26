@@ -74,10 +74,10 @@ local function guild(options)
       held = function()
         local night = mine.db.night
         if not night then return nil end
-        return { id = night.id, at = night.at, text = night.text }
+        return { id = night.id, at = night.at, text = night.text, importedAt = night.importedAt }
       end,
       import = function(text, result)
-        local answer = mine.exchange.importNight(result)
+        local answer = mine.exchange.importNight(result, true)
         if answer.ok then
           mine.db.night.text = text
           mine.test.realImported()
@@ -375,9 +375,10 @@ test("a test copy that comes by the real priority sync is refused when read, and
   local bram = scene.add("Bram Tollet")
   local tobin = scene.add("Tobin Ashvale")
   scene.world.advance(70)
-  -- Bram's night is a test copy (what an older build's import of a test copy's text leaves), made to look 6 hours newer
+  -- Bram's night is a test copy (what an older build's import of a test copy's text leaves), dated 4 minutes ahead
+  -- (a copy further ahead than 5 minutes is not even asked for: prio_sync_test)
   local Night, sample = bram.ns.Night, bram.ns.UI.Sample.prioritiesNight()
-  local future = scene.server() + 6 * 3600
+  local future = scene.server() + 4 * 60
   local text = Night.encode({ schema = 1, id = "n-tpu9zz-k3p9", at = future, by = "IntrepidManager/0.0.49 test", phase = 1,
     roster = sample.roster, bosses = sample.bosses, zones = sample.zones, priorities = sample.priorities })
   bram.db.night = { id = "n-tpu9zz-k3p9", at = future, text = text }

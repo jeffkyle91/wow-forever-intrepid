@@ -1,7 +1,7 @@
 import { HttpsError } from 'firebase-functions/v2/https'
 import { id } from './access.js'
 import {
-  awardDeletionBlock, planningDeletionBlock, priorityDeletionBlock, raidDeletionBlock, requestDeletionBlock,
+  attendanceDeletionBlock, awardDeletionBlock, planningDeletionBlock, priorityDeletionBlock, raidDeletionBlock, requestDeletionBlock,
   signupDeletionBlock, snapshotDeletionBlock,
 } from './rosterDeletionReferences.js'
 import { standingDefinitions } from './standingTeams.js'
@@ -47,6 +47,13 @@ export async function scanRosterDeletionReferences(tx, guild, characterId, detac
   check('Loot priorities', priorities, priorityDeletionBlock)
   const awards = await collection(guild.collection('awards'))
   check('Loot awards', awards, awardDeletionBlock)
+  const attendance = await collection(guild.collection('attendance'))
+  for (const candidateId of raidCharacterIds) {
+    for (const record of attendance) {
+      const reason = attendanceDeletionBlock(record.data(), candidateId)
+      if (reason) blocked('Raid attendance', reason)
+    }
+  }
   const requests = await collection(guild.collection('characterRequests'))
   check('Character requests', requests, requestDeletionBlock)
   for (const definition of standingDefinitions) {

@@ -29,6 +29,16 @@ export function awardDeletionBlock(award, characterId) {
   return candidateReferences(award.prioritySnapshot, award.prioritySnapshotIds, characterId)
 }
 
+// A recorded raid's attendance (RAID-005): a row names the character played, and an unlinked person's key is their main.
+export function attendanceDeletionBlock(record, characterId) {
+  if (!object(record) || !object(record.people) || !validId(characterId)) return 'unreadable'
+  for (const [key, row] of Object.entries(record.people)) {
+    if (!object(row) || !validId(row.characterId)) return 'unreadable'
+    if (row.characterId === characterId || key === `char:${characterId}`) return 'referenced'
+  }
+  return null
+}
+
 // Historical records remain immutable. A malformed record is not proof that it is unrelated.
 export function raidDeletionBlock(raid) {
   const fields = ['date', 'name', 'size', 'createdBy', 'createdAt', 'rev', 'updatedBy', 'updatedAt', 'status', 'cancelReason', 'description', 'time', 'zones', 'startsAt']

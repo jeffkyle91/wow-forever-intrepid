@@ -118,7 +118,7 @@ function rowProblem(key: string, row: unknown, savedLate: boolean): string | nul
 }
 
 /**
- * Every reason a whole `people` map cannot be saved (none when it can). For a correction, `stored` is the record's rows as read: a Late row still at the
+ * Every reason a whole `people` map cannot be saved (none when it can). A character is listed once: two rows for it are one person under two keys. For a correction, `stored` is the record's rows as read: a Late row still at the
  * step it was saved with keeps the credit it was saved with, even when the late steps have changed since. Every other row must earn what it earns now.
  */
 export function attendancePeopleProblems(people: unknown, stored?: Readonly<AttendancePeople>): string[] {
@@ -126,11 +126,16 @@ export function attendancePeopleProblems(people: unknown, stored?: Readonly<Atte
   const entries = Object.entries(people)
   const problems: string[] = []
   if (entries.length > MAX_ATTENDANCE_PEOPLE) problems.push(`A raid can list at most ${MAX_ATTENDANCE_PEOPLE} people; this one lists ${entries.length}.`)
+  const playedBy = new Map<string, string>()
   for (const [key, row] of entries) {
     const saved = stored && Object.hasOwn(stored, key) ? stored[key] : undefined
     const keepsSavedLate = isRecord(row) && row.category === 'late' && saved?.category === 'late' && row.lateStep === saved.lateStep && row.credit === saved.credit
     const problem = rowProblem(key, row, keepsSavedLate)
-    if (problem) problems.push(problem)
+    if (problem) { problems.push(problem); continue }
+    const { characterId, characterName, name } = row as AttendanceRow
+    const other = playedBy.get(characterId)
+    if (other !== undefined) problems.push(`${characterName} is listed twice, for ${other} and ${name}: take one off the list.`)
+    else playedBy.set(characterId, name)
   }
   return problems
 }

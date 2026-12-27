@@ -1,12 +1,14 @@
 -- Intrepid Manager: Test mode, the group loot test from buttons (ADDON-005 as proposed; the loot owner asked for it on 2026-12-26). The
 -- leader turns it on: the leader's addon then rolls Need on every roll that can be traded afterwards, and a small window opens for everyone else, whose one button
--- makes their own addon pass. The leader turns it off: it stops for everyone, and each addon says so back. A tool of the test builds:
--- take it out (this file, ui/TestPanel.lua and what names them) before the first real raid.
+-- makes their own addon pass. The leader turns it off: it stops for everyone, and each addon says so back. It stays in the addon to try
+-- new features with (the loot owner, 2026-12-27).
 --
 -- What must hold:
 --   * Nobody's addon passes before that player pressed the button for this test. A message can only ask, and stop.
 --   * Only the group's leader can ask, and only one of the guild rank Officer Alt or higher.
---   * When the leader's own Need stops (a loading screen, a new leader, somebody joins, /im rolltest off), it goes off for everyone:
+--   * Everyone in the group is in this player's guild (since 0.0.60): the leader cannot turn it on, and no player's addon passes, while
+--     one member is not. So no addon ever rolls Need on everything, or passes, in a pickup group. Somebody who joins stops it.
+--   * When the leader's own Need stops (a loading screen, a new leader, somebody joins), it goes off for everyone:
 --     it must not go on with everybody passing and nobody rolling.
 --   * A player who hears nothing from the leader for 10 minutes stops by themselves (RollTest's arm, renewed by every hello). The arm's
 --     own checks (game/RollTest.lua) hold for everyone.
@@ -22,7 +24,8 @@
 --   S~1~<id>~<P or N>~<sent>~<open>~<bad>  a player, whispered to the leader: passing or not, and RollTest's counts. The answer to every N
 --                                  and F, and at every change.
 --
---   local mode = ns.Game.TestMode.new({ rolls = rollTest, members = fn, officer = fn, amOfficer = fn, db = db, out = print })
+--   local mode = ns.Game.TestMode.new({ rolls = rollTest, members = fn, officer = fn, amOfficer = fn, guildmate = fn, db = db,
+--     out = print })
 --   mode.listen(); mode.turnOn(); mode.turnOff(); mode.pass(); mode.stop(); mode.model()
 --   mode.onOpen()    a leader turned it on: open the window; mode.onClose(): it is over for this player; mode.onChange(): paint again
 
@@ -98,6 +101,20 @@ function TestMode.new(context)
     return nil
   end
 
+  -- Why this is no group for Test mode, or nil: somebody in it is not in this player's guild, or the game cannot say.
+  local function outsider()
+    local list = members()
+    local unread = #list < GetNumGroupMembers()
+    for _, member in ipairs(list) do
+      if not member.me then
+        local ok, inside = pcall(context.guildmate, member.name)
+        if ok and inside == false then return member.name .. " is not in your guild." end
+        if not ok or inside ~= true then unread = true end
+      end
+    end
+    return unread and "The game has not listed your guild yet. Try again in a moment." or nil
+  end
+
   local function changed()
     if self.onChange then pcall(self.onChange) end
   end
@@ -125,7 +142,7 @@ function TestMode.new(context)
     if not IsInGroup() then return "You are not in a group." end
     if not leads("player") then return "Only the group leader can turn it on." end
     if not context.amOfficer() then return "Only Officer Alt and higher can turn it on." end
-    return nil
+    return outsider()
   end
 
   local function hello(mine)
@@ -144,7 +161,7 @@ function TestMode.new(context)
       local id = string.format("%x", (math.floor(now() * 1000) + math.random(0, 65535)) % 1048576) .. counter
       local mine = { id = id, since = now() }
       lead = mine -- (before the arm: RollTest tells about it)
-      local ok, why = rolls.arm("need", TestMode.DELAY, false, true)
+      local ok, why = rolls.arm("need", TestMode.DELAY, true)
       if not ok then
         lead = nil
         note = why == "you are not inside a dungeon or raid" and "Go into the dungeon first." or "It cannot start: " .. tostring(why) .. "."
@@ -197,7 +214,8 @@ function TestMode.new(context)
   -- The button: this player's addon passes from now on, until the test is off or Stop passing.
   function self.pass()
     if not heard or heard.passing then return end
-    local ok, why = rolls.arm("pass", TestMode.DELAY_PASS, false, true)
+    if outsider() then return changed() end -- (the window says why)
+    local ok, why = rolls.arm("pass", TestMode.DELAY_PASS, true)
     heard.passing = ok == true
     if ok then
       note = nil
@@ -301,10 +319,10 @@ function TestMode.new(context)
     if what == "left" and lead and type(why) == "number" then
       send(message("H", lead.id, string.format("%d", why)))
     elseif what == "stopped" and lead then
-      return self.turnOff(why or "you typed /im rolltest off")
+      return self.turnOff(why or "it was stopped")
     elseif what == "stopped" and heard and heard.passing then
       heard.passing = false
-      note = "It stopped: " .. (why or "you typed /im rolltest off") .. "."
+      note = why and ("It stopped: " .. why .. ".") or nil
     end
     report()
     changed()
@@ -316,6 +334,8 @@ function TestMode.new(context)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" then
       checkHeard()
       changed()
+    elseif event == "GUILD_ROSTER_UPDATE" then
+      changed() -- (the game listed the guild: the button may work now)
     elseif event == "PLAYER_ENTERING_WORLD" then
       -- A /reload (or a new login) while this player led a test: the Need stopped with it, so it goes off for everyone.
       after(TestMode.SETTLE, function()
@@ -340,6 +360,7 @@ function TestMode.new(context)
     frame:RegisterEvent("CHAT_MSG_ADDON")
     frame:RegisterEvent("GROUP_ROSTER_UPDATE")
     frame:RegisterEvent("PARTY_LEADER_CHANGED")
+    frame:RegisterEvent("GUILD_ROSTER_UPDATE")
     frame:RegisterEvent("PLAYER_ENTERING_WORLD")
     frame:SetScript("OnEvent", function(_, event, ...)
       -- Never let an error here reach the player mid-raid: count it and keep the last text.
@@ -405,8 +426,9 @@ function TestMode.new(context)
           enabled = true, rows = {}, officer = officer, asked = true }
       end
       local member = memberOf(heard.by)
-      return { title = (member and member.name or heard.by) .. " turned on test mode.", tone = "text", note = problem or note,
-        action = "pass", enabled = true, rows = {}, officer = officer, asked = true }
+      local why = outsider()
+      return { title = (member and member.name or heard.by) .. " turned on test mode.", tone = "text", note = problem or why or note,
+        action = "pass", enabled = why == nil, rows = {}, officer = officer, asked = true }
     end
     local rows, waiting = {}, 0
     if lead or over then
@@ -423,7 +445,7 @@ function TestMode.new(context)
     local title = waiting > 0 and ("Test mode is off. " .. waiting .. " still passing.") or "Test mode is off."
     local why = cannot()
     return { title = title, tone = waiting > 0 and "warn" or "text", action = officer and "on" or nil, enabled = why == nil,
-      note = note or (officer and why) or nil, rows = rows, officer = officer }
+      note = (officer and why) or note, rows = rows, officer = officer }
   end
 
   self.onEvent = onEvent -- for the tests

@@ -59,6 +59,11 @@
 -- awards as before, the top roll or anyone else, now or later from the loot history. An award keeps its winner's roll in the loot
 -- history (game/Exchange's `roll`, core/Seen's for the raiders); the export to the Raid Desk leaves it out.
 --
+-- Whose sessions a player sees (the loot owner's decision of 2026-12-27; since 0.0.60): only those of a loot master in the player's own
+-- guild. In a pickup group a stranger's session opens no window and keeps nothing; the chat says once who offers loot, so the player
+-- can tell them. While the game has not listed the guild yet (just after a login or a /reload), what comes waits and goes on in its
+-- order once it has. A session of our own takes answers from everyone in the group, as before.
+--
 -- What the loot master wins goes on the list by itself (the loot owner's request of 2026-12-26; self.wonItem, told by the roll test's
 -- record of the game's rolls): an item this player won by a roll, once it is in the bags and can still be traded, while they lead the
 -- group and have the council's rank, unless "Add what I win" is off (IntrepidManagerDB.settings.addWon == false). Nothing starts by
@@ -131,6 +136,10 @@ local MAX_VERSION_WARNINGS = 3 -- chat lines "has a newer version" in one login,
 local MAX_PRINTED_ANSWERS = 30 -- answers printed to the chat while a session runs; /im session results shows all
 local LIVE_SCHEMA = 1 -- the layout of IntrepidManagerDB.live (above); another number is dropped at login
 local KEEP_LIVE = 12 * 3600 -- seconds a saved session waits without a change before it is dropped at login
+local HELD_KEEP = 300 -- seconds a session waits for the game to say that its loot master is a guildmate
+local HELD_SESSIONS, HELD_MESSAGES = 5, 300 -- the most of them kept at once, and the most messages of each
+local OUTSIDER_WAIT = 3 -- seconds until the chat names a loot master outside the guild
+local OUTSIDER_TRIES = 5 -- how often it asks for the guild while the game has not listed it
 local RESEND_GAP = 10 -- seconds in which the same raider is not whispered the open offers again
 
 CouncilSession.HELLO_TIME = 5 -- seconds after the start in which an addon that is there has said hello
@@ -372,6 +381,127 @@ function CouncilSession.new(context)
   local function fromMaster(sid, sender)
     local master = masterOf(sid)
     return master == nil or playerKey(master) == playerKey(sender)
+  end
+
+  -- Is `name` in this player's guild? true, false, or nil while the game has not told (a moment after a login or a /reload).
+  function self.guildmate(name)
+    local key = playerKey(name)
+    if not key or key == "" then return false end
+    local ok, guild = pcall(GetGuildInfo, "player")
+    if not ok or type(guild) ~= "string" or guild == "" then
+      local told, inGuild = pcall(IsInGuild)
+      if told and not inGuild then return false end
+      return nil
+    end
+    local unit = unitFor(name)
+    if unit then
+      local okTheirs, same = pcall(function()
+        local theirs = GetGuildInfo(unit)
+        if type(theirs) == "string" and theirs ~= "" then return theirs == guild end
+        return nil
+      end)
+      if okTheirs and same ~= nil then return same end
+    end
+    -- (the game names the guild of a member who is near; the roster has the others)
+    local listed = false
+    for i = 1, 1000 do
+      local okRow, member = pcall(GetGuildRosterInfo, i)
+      if not okRow or type(member) ~= "string" then break end
+      if playerKey(member) == key then return true end
+      listed = true
+    end
+    if listed then return false end
+    return nil
+  end
+
+  -- Loot masters outside the guild (see the top of the file). In one table, `gate`: this function is close to Lua's 200 local names.
+  --   gate.holds(head, sender, chat)   does this message wait, because its session is not one of a guildmate?
+  --   gate.release()                   the guild may be known now: what waited for a guildmate's session goes on
+  --   gate.forget()                    the group is left
+  --   gate.dispatch(head, sender, chat)  what a message does (set below, with the handlers)
+  --   gate.noteError(problem)          counts an error that must not reach the player mid-raid
+  local gate = {}
+  do
+    -- The sessions of loot masters who are not (or not yet known to be) in the guild: id -> { sender, at, messages = { { head, sender, chat,
+    -- at }, ... }, told }. What begins a session is C, T, L, B or I; what follows (answers, votes, awards) waits with it.
+    local BEGINS = { C = true, T = true, L = true, B = true, I = true }
+    local held = {}
+    function gate.noteError(problem)
+      local saved = store()
+      saved.errorCount = (saved.errorCount or 0) + 1
+      saved.lastError = string.sub(tostring(problem), 1, 120)
+    end
+
+    -- The guild may be known now: the messages of a guildmate's session go on in their order, its countdown shorter by what they waited.
+    function gate.release()
+      local now = GetTime()
+      for sid, entry in pairs(held) do
+        if now - entry.at > HELD_KEEP then
+          held[sid] = nil
+        elseif self.guildmate(entry.sender) then
+          held[sid] = nil
+          for _, message in ipairs(entry.messages) do
+            local head = message.head
+            if head.kind == "I" then head.timer = math.floor(head.timer - (now - message.at)) end
+            if head.kind ~= "I" or head.timer >= 1 then
+              local ok, problem = pcall(gate.dispatch, head, message.sender, message.chat)
+              if not ok then gate.noteError(problem) end
+            end
+          end
+        end
+      end
+    end
+
+    -- Once per session: who offers loot, when it is not shown here.
+    local function tellOutsider(sid, try)
+      C_Timer.After(OUTSIDER_WAIT, function()
+        gate.release()
+        local entry = held[sid]
+        if not entry then return end
+        local inside = self.guildmate(entry.sender)
+        if inside == nil and try < OUTSIDER_TRIES then
+          askRoster()
+          return tellOutsider(sid, try + 1)
+        end
+        say(entry.sender .. " offers loot, but " .. (inside == nil and "the game has not listed your guild yet" or "is not in your guild") .. ". Tell them what you want.")
+      end)
+    end
+
+    -- Does this message wait, because its session is not one of a guildmate? (See the top of the file.)
+    function gate.holds(head, sender, chat)
+      local sid = head.sid
+      if not sid or ownSession(sid) then return false end
+      local entry = held[sid]
+      if entry and head.kind == "X" and playerKey(sender) == playerKey(entry.sender) then
+        held[sid] = nil -- (over before it was ever shown)
+        return true
+      end
+      if not entry then
+        if not BEGINS[head.kind] or isMe(sender) or masterOf(sid) ~= nil then return false end
+        if chat == "WHISPER" and not unitFor(sender) then return false end -- (its handler drops it)
+        if self.guildmate(sender) then return false end
+        local count, oldest = 0, nil
+        for id, other in pairs(held) do
+          count = count + 1
+          if not oldest or other.at < held[oldest].at then oldest = id end
+        end
+        if count >= HELD_SESSIONS then held[oldest] = nil end
+        entry = { sender = sender, at = GetTime(), messages = {} }
+        held[sid] = entry
+        trace("outside", nil, nil)
+        askRoster()
+      end
+      if #entry.messages < HELD_MESSAGES then
+        entry.messages[#entry.messages + 1] = { head = head, sender = sender, chat = chat, at = GetTime() }
+      end
+      if head.kind == "I" and not entry.told then
+        entry.told = true
+        tellOutsider(sid, 1)
+      end
+      return true
+    end
+
+    function gate.forget() held = {} end
   end
 
   -- May votes on item n of session `sid` be taken now? While the answer timer runs (receiving: and its grace, as messages take time)
@@ -748,10 +878,7 @@ function CouncilSession.new(context)
     ensureOutbox().push(Wire.hello(head.sid, version, classToken()), "WHISPER", sender)
   end
 
-  local function onMessage(prefix, text, chat, sender)
-    if prefix ~= Wire.PREFIX or type(text) ~= "string" then return end
-    local head = Wire.decode(text)
-    if not head then return end
+  function gate.dispatch(head, sender, chat)
     -- A hello comes by whisper, an answer or a vote by either (the whisper to the loot master, the group chat's copy for the voting
     -- windows), an offer, the council, the end or an award by either (the group chat; a whisper to a raider who joined late or came
     -- back, since 0.0.31, and for an award since 0.0.32): anything else is not from our code.
@@ -786,6 +913,13 @@ function CouncilSession.new(context)
     end
   end
 
+  local function onMessage(prefix, text, chat, sender)
+    if prefix ~= Wire.PREFIX or type(text) ~= "string" then return end
+    local head = Wire.decode(text)
+    if not head or gate.holds(head, sender, chat) then return end
+    gate.dispatch(head, sender, chat)
+  end
+
   local function trading()
     if not tradeEngine then tradeEngine = ns.Game.Trade.new({ out = out, db = db }) end
     return tradeEngine
@@ -813,14 +947,11 @@ function CouncilSession.new(context)
         good, problem = pcall(self.rosterChanged)
       elseif event == "PLAYER_GUILD_UPDATE" or event == "GUILD_ROSTER_UPDATE" then
         good, problem = pcall(self.checkAudience)
+        gate.release()
       else
         return
       end
-      if not good then
-        local saved = store()
-        saved.errorCount = (saved.errorCount or 0) + 1
-        saved.lastError = string.sub(tostring(problem), 1, 120)
-      end
+      if not good then gate.noteError(problem) end
     end)
   end
 
@@ -860,6 +991,7 @@ function CouncilSession.new(context)
     if now and not inGroup then planAnnounce(ANNOUNCE_DELAY) end
     if inGroup and not now then
       seen, checkSid, checkAt = {}, nil, nil
+      gate.forget()
       announceToken = announceToken + 1
     end
     inGroup = now

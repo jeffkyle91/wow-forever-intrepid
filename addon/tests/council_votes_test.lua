@@ -301,7 +301,7 @@ test("not in a guild, or no rank of that name: only the loot master votes, /im c
   local scene = trio({ ranks = { [OFFICER] = { "Officer Alt", 2 } } })
   start(scene, 60, 101)
   is_true(said(scene.master, "only you vote: you are not in a guild."))
-  eq(scene.officer.council.votingModel().council, false)
+  eq(scene.officer.council.votingModel().state, "none") -- (a loot master outside the officer's guild: the session is not shown there)
   local other = trio({ ranks = { [MASTER] = { "Member", 4 }, [OFFICER] = { "Officer", 1 }, [RAIDER] = { "Veteran", 3 } } })
   other.master.council.councilCommand("")
   is_true(said(other.master,
@@ -342,6 +342,7 @@ end)
 
 test("a loot master of an older build sends no council: the answer goes by whisper, and there is no voting window", function()
   local scene = trio()
+  scene.world.roster = { { name = "Tavian Holt", rank = "Officer", index = 1 } }
   local env = scene.raider.game.env
   local sent, real = {}, env.C_ChatInfo.SendAddonMessage
   env.C_ChatInfo.SendAddonMessage = function(prefix, text, chat, target)

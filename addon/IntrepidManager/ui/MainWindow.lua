@@ -795,7 +795,7 @@ function MainWindow.new(kit, callbacks, options)
     local head = line(page, "COUNCIL", x, pad + 2, width, "gold")
     local rankLine = line(page, "", x, pad + header + gap + 2, width, "muted")
     local testWidth = roomy and 100 or 84
-    local testButton = kit.button(page, "Test mode", { width = testWidth }) -- (the test builds only, for officers: game/TestMode)
+    local testButton = kit.button(page, "Test mode", { width = testWidth }) -- (for officers: game/TestMode)
     testButton:SetPoint("TOPLEFT", x + width - testWidth, -pad)
     testButton:SetScript("OnClick", kit.safe(function() ask("testMode") end))
     local namesHead = line(page, "", x, pad + header * 2 + gap * 3, width, "muted")

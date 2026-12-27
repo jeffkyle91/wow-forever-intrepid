@@ -90,7 +90,6 @@ read_globals = {
   "C_Spell",
   "GetInstanceInfo",
   "GetLootRollItemInfo",
-  "GetActiveLootRollIDs",
   "GetLootRollItemLink",
   "GetLootSourceInfo",
   "GetSpellInfo",
@@ -98,13 +97,11 @@ read_globals = {
   "UnitClassification",
   "UnitGUID",
   "UpdateAddOnMemoryUsage", -- /im history stats, behind an existence check
-  -- the group loot test (game/RollTest.lua) and the guild run of the message test (net/MsgTest.lua)
+  -- the roll part of Test mode (game/RollTest.lua) and the guild run of the message test (net/MsgTest.lua)
   "C_Loot",
-  "ConfirmLootRoll",
   "GetOptOutOfLoot",
   "IsInGuild",
   "RollOnLoot",
-  "SetOptOutOfLoot",
   "UnitIsGroupLeader",
   -- the minimap button (ui/MinimapButton.lua)
   "Minimap",

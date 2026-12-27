@@ -1,6 +1,6 @@
 -- Test mode (IntrepidManager/game/TestMode.lua, ui/TestPanel.lua) with one officer who leads and four raiders, each a stand-in game with
--- the real roll test, talking through a fake server (tests/support/fake_chat.lua). How the real game takes the answers is what the
--- test build is for. Invented names only.
+-- the real roll code (game/RollTest), talking through a fake server (tests/support/fake_chat.lua). How the real game takes the answers, only the
+-- game shows. Invented names only.
 
 local UI = dofile("tests/support/strict_ui.lua")
 local StockTemplates = dofile("tests/support/stock_templates.lua")
@@ -10,10 +10,12 @@ local FILES = { "core/Names", "net/Outbox", "game/RollTest", "game/TestMode", "u
 local PEOPLE = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Wren Calloway" }
 local OFFICERS = { ["Jorren Ashvale"] = true }
 
+-- options: drop, officers; outsiders ({ [name] = true }: not in the guild; [name] = "unknown": the game has not listed them)
 local function party(options)
   options = options or {}
   local world = FakeChat.new({ drop = options.drop })
-  local scene = { world = world, players = {}, leader = PEOPLE[1], inside = true, method = 3, items = {}, officers = options.officers or OFFICERS }
+  local scene = { world = world, players = {}, leader = PEOPLE[1], inside = true, method = 3, items = {}, officers = options.officers or OFFICERS,
+    outsiders = options.outsiders or {} }
 
   local function build(player, game)
     local env, client = game.env, player.client
@@ -61,6 +63,10 @@ local function party(options)
       end,
       officer = function(name) return scene.officers[name] == true end,
       amOfficer = function() return scene.officers[player.name] == true end,
+      guildmate = function(name)
+        if scene.outsiders[name] == "unknown" then return nil end
+        return scene.outsiders[name] ~= true
+      end,
     })
     player.errors = {}
     local kit = ns.UI.Kit.new({ onError = function(err) player.errors[#player.errors + 1] = tostring(err) end })
@@ -204,8 +210,8 @@ test("a raider's loading screen stops only that raider, who can press again; a /
   scene.clean()
 end)
 
-test("when the leader's own Need stops, it goes off for everyone: a loading screen, a /reload, a typed off", function()
-  for _, how in ipairs({ "screen", "reload", "typed" }) do
+test("when the leader's own Need stops, it goes off for everyone: a loading screen, a /reload, the arm stopped", function()
+  for _, how in ipairs({ "screen", "reload", "stopped" }) do
     local scene = party()
     scene.start()
     if how == "screen" then
@@ -213,7 +219,7 @@ test("when the leader's own Need stops, it goes off for everyone: a loading scre
     elseif how == "reload" then
       scene.reload(scene.lead)
     else
-      scene.lead.rolls.command("off")
+      scene.lead.rolls.disarm()
     end
     scene.wait(5)
     scene.roll(101)
@@ -258,6 +264,50 @@ test("only the group's leader, and only an officer, can ask: a raider's or a non
   scene.players[2].game.env.C_ChatInfo.SendAddonMessage("IMMode1", "F~1~" .. id, "PARTY")
   scene.wait(1)
   is_true(scene.players[3].rolls.isArmed())
+  scene.clean()
+end)
+
+test("somebody in the group is not in the guild: the leader cannot turn it on, and no player's addon passes (since 0.0.60)", function()
+  local scene = party({ outsiders = { ["Ness Coyle"] = true } })
+  scene.lead.panel.show()
+  scene.press(scene.lead)
+  scene.lead.mode.turnOn() -- (not by its button either)
+  eq(scene.note(scene.lead), "Ness Coyle is not in your guild.")
+  scene.wait(1)
+  scene.roll(101)
+  scene.wait(2)
+  scene.each(function(player) eq(#player.sent, 0) eq(player.rolls.isArmed(), false) end)
+  scene.raiders(function(player) eq(player.panel.isShown(), false) end)
+  -- a leader whose addon does not check (an older build) asks: the window says why, and its button does nothing
+  scene.lead.game.env.C_ChatInfo.SendAddonMessage("IMMode1", "N~1~abc1", "PARTY")
+  scene.wait(1)
+  eq(scene.note(scene.players[2]), "Ness Coyle is not in your guild.")
+  scene.press(scene.players[2])
+  scene.players[2].mode.pass()
+  scene.roll(102)
+  scene.wait(2)
+  scene.each(function(player) eq(#player.sent, 0) eq(player.rolls.isArmed(), false) end)
+  -- once the outsider is gone (here: has joined the guild), the button works, and nothing is left of the note
+  scene.outsiders = {}
+  scene.lead.game.env.C_ChatInfo.SendAddonMessage("IMMode1", "N~1~abc2", "PARTY")
+  scene.wait(0.5)
+  scene.send("GROUP_ROSTER_UPDATE")
+  eq(scene.title(scene.players[2]), "Jorren Ashvale turned on test mode.")
+  eq(scene.note(scene.players[2]), "")
+  scene.press(scene.players[2])
+  is_true(scene.players[2].rolls.isArmed()) -- (it stops again: the leader's own addon has no such test on)
+  -- the game has not listed the guild yet: not now; once it has, the button works
+  scene = party({ outsiders = { ["Wren Calloway"] = "unknown" } })
+  scene.lead.panel.show()
+  scene.press(scene.lead)
+  eq(scene.note(scene.lead), "The game has not listed your guild yet. Try again in a moment.")
+  eq(scene.lead.rolls.isArmed(), false)
+  scene.outsiders = {}
+  scene.send("GUILD_ROSTER_UPDATE")
+  scene.start()
+  scene.roll(103)
+  scene.wait(2)
+  scene.each(function(player) eq(#player.sent, 1) end)
   scene.clean()
 end)
 

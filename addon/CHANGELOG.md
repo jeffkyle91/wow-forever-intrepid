@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Safe in groups outside the guild** (build 0.0.60, ADDON-005 as proposed; the loot owner's decisions of 2026-12-27, before the addon goes on CurseForge). For everyone who installs it. No new files, so `/reload` is enough after 0.0.59; coming from an older build, **restart the game**. Not tried in the game yet.
+  - **A loot session opens only when its loot master is in your guild.** In a pickup group a stranger's session opens no window and sends nothing back; the chat says once "Jorren Ashvale offers loot, but is not in your guild. Tell them what you want." A raider from outside the guild tells the loot master the same way. Just after a login, before the game has listed your guild, a session waits a moment and opens with the time that is left.
+  - **Test mode turns on only when everyone in the group is in your guild**; otherwise its window names who is not. No raider's addon passes in a mixed group either, whatever the leader's build. It stays in the addon for trying new features.
+  - **The typed `/im rolltest` commands are gone**, with the one that switched the game's own Pass on Loot and the one that changed the loot method. Nothing typed answers a roll any more; Test mode's buttons are the only way.
+
 - **Your own answer names, and Sync group** (build 0.0.59, ADDON-005 as proposed; asked for by the loot owner on 2026-12-27). One new file (`net/SettingsSync.lua`): **restart the game** after installing. Not tried in the game yet.
   - **For a loot master: Settings has ANSWERS**, the buttons a session gives the raiders. Type over a name (Need, Minor upgrade, Greed), move it Up or Down, x takes it out, Add answer adds one, Reset brings back the usual three. One to six answers, best first; Pass is always there and last. A change counts from the next Start.
   - **Everyone in the session gets its answers with the offers**, synced or not: the same buttons, the same names in the Loot session list, the votes window, the rolls, the chat and `/im respond`. **A raider on 0.0.58 or older keeps the usual four**; their answer is put with the one of the same rank, and the chat names them when you Start.

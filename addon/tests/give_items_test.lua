@@ -70,6 +70,7 @@ local function party(options)
     local game = UI.new()
     local client = { name = name, db = { settings = { decision = options.decision } } }
     client.joined = world.join(game, name)
+    client.joined.guild = { name = "Test Guild", rank = "Member", index = 4 }
     build(client, game)
     scene.clients[i] = client
   end

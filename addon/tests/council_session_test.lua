@@ -11,6 +11,7 @@ local function link(id, name) return "|cffa335ee|Hitem:" .. id .. "::::::::70:::
 local function client(world, name, extra)
   local game = UI.new()
   local joined = world.join(game, name)
+  joined.guild = { name = "Test Guild", rank = "Member", index = 4 } -- (a session opens only for guildmates)
   local env = game.env
   env.C_Item = {
     GetItemInfo = function(item)
@@ -570,6 +571,7 @@ end)
 
 test("an offer of another session still open keeps the windows open", function()
   local scene = pair()
+  scene.world.roster = { { name = "Tavian Holt", rank = "Officer", index = 1 }, { name = "Orla Finch", rank = "Officer", index = 1 } }
   local raider = scene.raider
   raider.game.send("CHAT_MSG_ADDON", "IMC1", "I~1~aaa1~1~1~600~4~item:5~First", "PARTY", "Tavian Holt")
   raider.game.send("CHAT_MSG_ADDON", "IMC1", "I~1~bbb1~1~1~10~4~item:6~Second", "PARTY", "Orla Finch")

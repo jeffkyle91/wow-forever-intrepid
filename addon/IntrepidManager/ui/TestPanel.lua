@@ -1,6 +1,6 @@
 -- Intrepid Manager: the Test mode window (game/TestMode.lua): one button that turns the group loot test on or off, or makes this
 -- player's addon pass; for the leader, who is passing; and the sync test's buttons. Frames only: it shows the model it is given and
--- calls the callbacks it was given. A tool of the test builds: it goes with game/TestMode.lua.
+-- calls the callbacks it was given. It goes with game/TestMode.lua.
 --
 --   local panel = ns.UI.TestPanel.new(kit, { model = fn, on = fn, off = fn, pass = fn, stop = fn, awards = fn, prio = fn, clear = fn,
 --     results = fn })

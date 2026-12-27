@@ -173,23 +173,23 @@ test("a client without the message API still loads and says why the message test
   is_true(string.find(game.output(), "error: ", 1, true) ~= nil)
 end)
 
-test("/im rolltest records rolls from the first moment and answers one only when typed, on the whole addon", function()
+test("rolls are recorded from the first moment, and no typed command answers one (/im rolltest is gone since 0.0.60), on the whole addon", function()
   local sent = {}
   local game = load({ prepare = function(g)
     g.env.GetLootRollItemLink = function() return "|cff1eff00|Hitem:101::::::::70:::::|h[Odd Ring]|h|r" end
     g.env.GetLootRollItemInfo = function() return 1, "Odd Ring", 1, 2, false, true, true, false, nil, nil, nil, 0, false end
     g.env.RollOnLoot = function(rollId, rollType) sent[#sent + 1] = { rollId, rollType } end
+    g.env.SetOptOutOfLoot = function() sent[#sent + 1] = "optout" end
   end })
   game.send("START_LOOT_ROLL", 31, 60000)
   game.advance(5)
-  eq(#sent, 0)
   eq(game.env.IntrepidManagerDB.rolltest.rolls[1].itemId, 101)
-  game.say("rolltest pass")
-  deep_eq(sent, { { 31, 0 } })
-  game.say("rolltest")
-  is_true(string.find(game.output(), "Roll test: not armed, 1 roll open, 1 recorded.", 1, true) ~= nil)
+  for _, words in ipairs({ "pass", "need", "greed", "arm pass 0", "optout on", "method master", "confirm", "" }) do game.say("rolltest " .. words) end
+  game.send("START_LOOT_ROLL", 32, 60000)
+  game.advance(5)
+  eq(#sent, 0)
   game.say("help")
-  is_true(string.find(game.output(), "/im rolltest [pass, need, arm, confirm, off, optout, method or report]", 1, true) ~= nil)
+  eq(string.find(game.output(), "rolltest", 1, true), nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
   eq(string.find(game.output(), "the roll test could not start listening", 1, true), nil)
 end)
@@ -2111,7 +2111,7 @@ test("Test mode on five whole addons: the only officer's button on the Group tab
   roll(8)
   deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
   press(lead, "My roll results")
-  is_true(string.find(lead.output(), "3 rolls seen; this client answered 0 typed and 1 armed", 1, true) ~= nil)
+  is_true(string.find(lead.output(), "3 rolls seen; Test mode answered 1;", 1, true) ~= nil)
   press(lead, "Send test awards")
   press(lead, "Clear test data")
   for i, game in ipairs(games) do

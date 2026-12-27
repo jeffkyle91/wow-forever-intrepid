@@ -80,8 +80,8 @@ local function getLoot()
   return loot
 end
 
--- /im rolltest: the group loot test (game/RollTest.lua). Every client records what the game does with Group Loot rolls; a roll is
--- answered only from a typed command or after a typed arm. A test build tool: nothing else uses it.
+-- The roll part of Test mode (game/RollTest.lua): it answers rolls only while Test mode's button is on, there is no typed command for it,
+-- and it tells the loot session what the player wins.
 local rollTest
 local function getRollTest()
   if not rollTest then
@@ -507,7 +507,7 @@ local function runSyncTest(word)
   for _, line in ipairs(lines) do out(line) end
 end
 
--- Test mode (game/TestMode.lua, ui/TestPanel.lua): the group loot test from buttons, for the test builds. Nil until the game is restarted
+-- Test mode (game/TestMode.lua, ui/TestPanel.lua): the group loot test from buttons, in a group of guildmates. Nil until the game is restarted
 -- after installing 0.0.53.
 local testMode, testPanel
 local getCouncilWindows
@@ -517,7 +517,7 @@ local function getTestMode()
     IntrepidManagerDB = IntrepidManagerDB or {}
     testMode = ns.Game.TestMode.new({
       out = out, db = IntrepidManagerDB, rolls = getRollTest(), members = getCouncil().groupMembers, officer = getCouncil().atCouncilRank,
-      amOfficer = function() return audience().byRank == true end,
+      amOfficer = function() return audience().byRank == true end, guildmate = getCouncil().guildmate,
     })
   end
   return testMode
@@ -1197,7 +1197,7 @@ local function runFacts(argument)
   IntrepidManagerDB.run = label ~= "" and { label = label } or nil
 end
 
--- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, rolltest, window, dj) are typed commands only; the rest
+-- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
 -- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
 -- a raider uses; the others still work.
 local function raiderHelpText()
@@ -1206,7 +1206,7 @@ end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send, group or undo], /im testmode"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send, group or undo], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -1271,8 +1271,6 @@ local function handle(input)
     getInspect().run()
   elseif command == "msgtest" then
     getMsgTest().command(argument)
-  elseif command == "rolltest" then
-    getRollTest().command(argument)
   elseif command == "testmode" then
     openTestPanel()
   elseif command == "sync" then

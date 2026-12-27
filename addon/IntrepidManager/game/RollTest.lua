@@ -1,48 +1,35 @@
--- Intrepid Manager: /im rolltest. The group loot test (ADDON-005; the loot owner's choice of 2026-11-18): before the addon passes
--- or rolls for anyone, a person finds out in the game what an addon may do with Group Loot rolls on this client. Nothing here acts by
--- itself: a roll is answered only from a typed command, or after a typed `arm` for the rolls that start in the next 10 minutes.
+-- Intrepid Manager: the roll part of Test mode (game/TestMode.lua; ADDON-005 as proposed). It answers the game's Group Loot rolls while
+-- the player has Test mode's button on, and keeps a record of the game's rolls. Nothing here acts by itself, and there is no typed
+-- command for any of it (the loot owner's decision of 2026-12-27, since 0.0.60; before, /im rolltest): a roll is answered only after
+-- test.arm, which only Test mode's two buttons call. It never presses OK on the game's question about a bind-on-pickup item, never
+-- touches the game's own Pass on Loot setting, and never changes the loot method.
 --
--- An arm never reaches loot outside the run it was typed for. It is taken only in a group, inside a dungeon or raid, and it keeps
+-- An arm never reaches loot outside the run it was made for. It is taken only in a group, inside a dungeon or raid, and it keeps
 -- the group's leader and members (by GUID, in memory only; never saved). It stops, and the answers it scheduled are not sent, at:
---   /im rolltest off; the end of the 10 minutes; a loading screen; leaving the group; leaving the dungeon or raid without a loading
+--   test.disarm; the end of its 10 minutes; a loading screen; leaving the group; leaving the dungeon or raid without a loading
 --   screen (ZONE_CHANGED_NEW_AREA); a new group leader; anyone joining who was not in the group at the arm; a group that can no
---   longer be read. Members leaving do not stop it. The same checks run again right before every armed answer and armed OK.
--- A typed answer (/im rolltest pass, need, ...) is the player's own key press and is never held back by them.
+--   longer be read. Members leaving do not stop it. The same checks run again right before every answer.
 --
 -- Every client with the build records what the game does with each roll, from the moment the addon loads: item ids, roll ids, roll
 -- types, the flags the game gives a roll, times, event names and the game's error texts. Never a player name. It reaches the disk at
--- the next /reload (IntrepidManagerDB.rolltest). The questions it answers:
---   1. May an addon answer a roll (RollOnLoot) from a typed command, and from a timer or the event itself with no key press?
---   2. Does the game ask before a Need on a bind-on-pickup item (CONFIRM_LOOT_ROLL), and may an addon press OK (ConfirmLootRoll)?
---   3. Does a roll start at the kill or when someone opens the corpse (the roll's time since combat ended and since this client last
---      opened a loot window)?
---   4. What becomes of an item everybody passed on (an item of an ended roll seen again in a loot window; the loot history's
---      allPassed)?
---   5. Can a won item still be traded, and for how long (the bag's trade line, read 2 seconds after LOOT_ITEM_ROLL_WON from every
---      slot that holds the item)?
---   6. What does the game's Pass on Loot (SetOptOutOfLoot) do, and does it last through /reload and a new login?
+-- the next /reload (IntrepidManagerDB.rolltest).
 --
 --   local test = ns.Game.RollTest.new({ out = print, db = IntrepidManagerDB })
 --   test.listen()                         -- once, at load
---   test.command("need")                  -- answer every open roll now: need (else transmog, else greed); also pass, greed, transmog
---   test.command("arm pass 0.1")          -- answer each roll that starts in the next 10 minutes, 0.1 s after it starts (0: at once);
---                                            refused solo and outside a dungeon or raid
---   test.command("arm need confirm")      -- also press OK on the game's bind-on-pickup question for those rolls
---   test.command("confirm")               -- press OK on the questions waiting now
---   test.command("off")                   -- disarm: answers the arm had scheduled are not sent either. The stops listed above
---                                            disarm the same way.
---   test.command("optout on")             -- the game's Pass on Loot: on, off, or nothing to see it
---   test.command("method group")          -- set the loot method: group or master (the group leader only)
---   test.command("report")                -- what was recorded, in the chat
---   test.command("clear")
+--   test.arm("pass", 1.5, true)           -- answer each roll that starts in the next 10 minutes, 1.5 s after it starts (0: at once), with
+--                                            need (else transmog, else greed), pass, greed or transmog; refused solo and outside a dungeon
+--                                            or raid. true, or false and why. The last one: say nothing in the chat
+--   test.renew()                          -- the arm's 10 minutes start again
+--   test.disarm(why, quiet)               -- answers the arm had scheduled are not sent either
+--   test.report()                         -- what was recorded, in the chat (Test mode's "My roll results")
+--   test.onChange(what, why)              -- hears "armed", "stopped" (why: nil for a plain disarm), "sent", "blocked", "left" (why: the
+--                                            item id) and "clicked"
+--   test.counts(since)                    -- counts what an arm sent
+--   test.onWin(itemId, name)              -- hears every roll this player wins
 --
--- Test mode (game/TestMode.lua) uses the same arm from buttons: test.arm(kind, delay, confirm, true) says nothing in the chat and
--- returns true, or false and why; test.renew() starts the arm's 10 minutes again; test.onChange(what, why) hears "armed", "stopped"
--- (why: nil for a typed off), "sent", "blocked", "left" (why: the item id) and "clicked"; test.counts(since) counts what an arm sent.
 -- An item that cannot be traded afterwards is never answered by an arm (0.0.54): one that binds and is no weapon or armor, one the
--- game asks "Looting it will bind it to you" about (unless the arm was typed with confirm), and one test.hold(itemId) was told of.
--- Nor is an item the player ignores (0.0.58): test.ignores(itemId), set by the main file, says so.
--- test.toClick() names the open ones. test.onWin(itemId, name) hears every roll this player wins.
+-- game asks "Looting it will bind it to you" about, and one test.hold(itemId) was told of. Nor is an item the player ignores (0.0.58):
+-- test.ignores(itemId), set by the main file, says so. test.toClick() names the open ones.
 
 local _, ns = ...
 
@@ -52,10 +39,8 @@ ns.Game.RollTest = RollTest
 
 RollTest.MAX_ROWS = 300 -- per list in the saved record
 RollTest.ARM_SECONDS = 600
-RollTest.DEFAULT_DELAY = 0.1
-RollTest.MAX_DELAY = 10
-RollTest.WATCH = 3 -- seconds after an action in which the game's error texts are kept with it
-RollTest.LOOK_AGAIN = 1 -- seconds after an action until the roll and the stock roll frame are looked at again
+RollTest.WATCH = 3 -- seconds after an answer in which the game's error texts are kept with it
+RollTest.LOOK_AGAIN = 1 -- seconds after an answer until the roll and the stock roll frame are looked at again
 RollTest.LOOK_LATE = 6 -- and once more: after a Need, the stock frame plays a 5-second roll animation before it closes
 RollTest.QUESTION_WINDOW = 1 -- seconds after this test's roll in which the game's bind-on-pickup question counts as answering it
 RollTest.BAG_WAIT = 2 -- seconds after a win until the bags are read
@@ -163,14 +148,13 @@ function RollTest.new(context)
   local self = {}
 
   local frame
-  local armed -- { kind, delay, confirm, untilAt, generation, leader, members }: leader and members are GUIDs, kept in memory only
+  local armed -- { kind, delay, untilAt, generation, leader, members }: leader and members are GUIDs, kept in memory only
   local generation = 0 -- raised by every arm and disarm: an answer an older arm scheduled is not sent
   local inCall -- the roll id while this test's RollOnLoot runs: a question the game asks inside the call is this test's
   local actions = {} -- rollId -> the record of this test's last answer to it, for the game's need roll that follows
   local open = {} -- rollId -> the roll's record, while the game shows the roll
   local links = {} -- rollId -> the item link, for the chat only (the record keeps the item id)
   local acted = {} -- rollId -> { type, t }: the roll type this test sent, and when
-  local waiting = {} -- rollId -> { rollType, record }: the game's bind-on-pickup question, not yet answered by this test
   local ended = {} -- { itemId, at }: rolls that ended, for the loot windows that follow
   local lastAction -- the record of the last thing this test did, for the error texts that follow it
   local combatEnded, lastOpened
@@ -187,8 +171,7 @@ function RollTest.new(context)
   local function store()
     if not db.rolltest then
       db.rolltest = {
-        schema = 1, rolls = {}, actions = {}, confirms = {}, chat = {}, drops = {}, blocked = {}, uiErrors = {}, optout = {},
-        methods = {}, won = {}, corpse = {}, needRolls = {}, completes = {}, logins = {},
+        schema = 1, rolls = {}, actions = {}, confirms = {}, chat = {}, drops = {}, blocked = {}, uiErrors = {}, won = {}, corpse = {}, needRolls = {}, completes = {}, logins = {},
       }
     end
     return db.rolltest
@@ -316,15 +299,15 @@ function RollTest.new(context)
     row[field .. "Frame"] = stockFrameShown(rollId)
   end
 
-  -- Answers one open roll with `kind`. how: "typed" (a key press) or "armed" (a timer or the event, no key press).
-  local function act(rollId, kind, how, delay)
+  -- Answers one open roll with `kind`, for the arm: from a timer or the event, no key press.
+  local function act(rollId, kind, delay)
     local roll = open[rollId]
     if not roll then
-      add("actions", { t = round(now()), rollId = rollId, kind = kind, how = how, result = "not open" })
+      add("actions", { t = round(now()), rollId = rollId, kind = kind, how = "armed", result = "not open" })
       return
     end
     local rollType = RollTest.choose(kind, roll)
-    local row = { t = round(now()), rollId = rollId, itemId = roll.itemId, kind = kind, how = how, delay = delay, sinceStart = round(now() - roll.t) }
+    local row = { t = round(now()), rollId = rollId, itemId = roll.itemId, kind = kind, how = "armed", delay = delay, sinceStart = round(now() - roll.t) }
     if rollType == nil then
       row.result = "not offered"
       add("actions", row)
@@ -332,7 +315,7 @@ function RollTest.new(context)
       return
     end
     row.type = rollType
-    acted[rollId] = { type = rollType, t = now(), how = how } -- before the call: the game may ask its bind-on-pickup question while the call runs
+    acted[rollId] = { type = rollType, t = now() } -- before the call: the game may ask its bind-on-pickup question while the call runs
     actions[rollId] = row
     inCall = rollId
     local ok, problem = call(RollOnLoot, rollId, rollType)
@@ -340,9 +323,8 @@ function RollTest.new(context)
     row.ok = ok
     if not ok then row.error = string.sub(tostring(problem), 1, 120) end
     roll.answered = TYPE_NAMES[rollType]
-    roll.answeredHow = how
     lastAction = add("actions", row)
-    say(linkText(rollId, roll) .. ": sent " .. TYPE_NAMES[rollType] .. " (" .. how .. ")" .. (ok and "" or (": the game raised an error: " .. row.error)))
+    say(linkText(rollId, roll) .. ": sent " .. TYPE_NAMES[rollType] .. (ok and "" or (": the game raised an error: " .. row.error)))
     -- stillOpen and frameShown: a second later; lateOpen and lateFrame: after the stock frame's need animation would be over.
     after(RollTest.LOOK_AGAIN, function()
       row.stillOpen = open[rollId] ~= nil
@@ -353,31 +335,6 @@ function RollTest.new(context)
       changed("sent")
     end)
     changed("sent")
-  end
-
-  -- Presses OK on the game's question about a roll (ConfirmLootRoll).
-  local function confirm(rollId, how)
-    local question = waiting[rollId]
-    if not question then return false end
-    waiting[rollId] = nil
-    local row = { t = round(now()), rollId = rollId, type = question.rollType, how = how, sinceQuestion = round(now() - question.t) }
-    local ok, problem = call(ConfirmLootRoll, rollId, question.rollType)
-    row.ok = ok
-    if not ok then row.error = string.sub(tostring(problem), 1, 120) end
-    question.record.confirmed = how
-    row.kind = "confirm"
-    lastAction = add("actions", row)
-    say(linkText(rollId, open[rollId]) .. ": pressed OK on the game's question (" .. how .. ")" .. (ok and "" or (": the game raised an error: " .. row.error)))
-    after(RollTest.LOOK_AGAIN, function()
-      local finder = _G.StaticPopup_FindVisible
-      if type(finder) == "function" then
-        local okFind, shown = pcall(finder, "CONFIRM_LOOT_ROLL", rollId)
-        if okFind then row.questionShown = shown ~= nil end
-      end
-      row.stillOpen = open[rollId] ~= nil
-    end)
-    after(RollTest.LOOK_LATE, function() lookAgain(row, rollId, "late") end)
-    return true
   end
 
   ---------------------------------------------------------------------------------------------------------------
@@ -493,19 +450,19 @@ function RollTest.new(context)
     if ignored(roll) then return leave(rollId, roll, "ignored") end
     if held[roll.itemId or 0] and now() - held[roll.itemId] <= RollTest.HOLD then return leave(rollId, roll, "held") end
     if delay <= 0 then
-      act(rollId, kind, "armed", 0)
+      act(rollId, kind, 0)
       return
     end
     after(delay, function()
-      -- Only for the arm that scheduled it, while it lasts, when nothing answered the roll meanwhile (a typed command), and while
-      -- the arm's checks still hold right now (a change the game sent no event for stops the arm here).
+      -- Only for the arm that scheduled it, while it lasts, and while the arm's checks still hold right now (a change the game sent
+      -- no event for stops the arm here).
       local why, stop
       if not (armed and armed.generation == mine) then
         why = armed and "armed again" or "disarmed"
       elseif not armActive() then
         why = "ran out"
       elseif acted[rollId] ~= nil then
-        why = "answered"
+        why = "answered" -- (the game announced the roll twice)
       elseif roll.left then
         why = "left to the player"
       else
@@ -517,31 +474,14 @@ function RollTest.new(context)
         if stop then self.disarm(STOPPED[stop]) end
         return
       end
-      act(rollId, kind, "armed", delay)
+      act(rollId, kind, delay)
     end)
-  end
-
-  -- The rolls the game has open, after a /reload or a loading screen: kept as open (not recorded again), so a typed command finds them.
-  local function rebuildOpen()
-    local ok, ids = call(GetActiveLootRollIDs)
-    if not ok or type(ids) ~= "table" then return end
-    for _, rollId in ipairs(ids) do
-      if type(rollId) == "number" and not open[rollId] then
-        local roll = describe(rollId)
-        roll.rebuilt = true
-        open[rollId] = roll
-      end
-    end
   end
 
   local function onCancel(rollId)
     local roll = open[rollId]
-    if not roll then
-      waiting[rollId] = nil
-      return
-    end
+    if not roll then return end
     open[rollId] = nil
-    waiting[rollId] = nil
     roll.ended = round(now() - roll.t)
     if roll.left then changed("clicked") end
     if roll.itemId then
@@ -564,16 +504,7 @@ function RollTest.new(context)
     row.sync = inCall == rollId
     row.ours = row.sync or (mine ~= nil and mine.type == rollType and now() - mine.t <= RollTest.QUESTION_WINDOW)
     add("confirms", row)
-    waiting[rollId] = { rollType = rollType, t = now(), record = row }
-    if armActive() and armed.confirm and row.ours then
-      -- The arm's checks again: an OK pressed by the arm is an answer too. A stopped arm leaves the question to the player.
-      local problem = guardProblem()
-      if problem then
-        self.disarm(STOPPED[problem])
-      else
-        confirm(rollId, "armed")
-      end
-    elseif armActive() and row.ours and mine and mine.how == "armed" and roll then
+    if armActive() and row.ours and roll then
       -- The game asks "Looting it will bind it to you" only about items that cannot be traded afterwards (the loot owner's records of
       -- 2026-12-26: none of the 23 items it asked about had a trade time once won, and none of the 63 with one was asked about). So
       -- the arm presses no OK, and the roll and the game's question are the player's.
@@ -696,7 +627,6 @@ function RollTest.new(context)
       local ids = {}
       for rollId in pairs(open) do ids[#ids + 1] = rollId end
       for _, rollId in ipairs(ids) do onCancel(rollId) end
-      waiting = {}
       add("completes", { t = round(now()), all = true })
     elseif event == "CONFIRM_LOOT_ROLL" then
       onQuestion(...)
@@ -740,7 +670,6 @@ function RollTest.new(context)
       local login, reload = ...
       add("logins", { t = round(now()), login = plain(login), reload = plain(reload), optout = optout() })
       if armed then self.disarm("a loading screen") end
-      rebuildOpen()
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" then
       -- The arm's checks: leaving the group, a new leader, someone new, or a zone outside a dungeon or raid stops it.
       local problem = guardProblem()
@@ -785,39 +714,14 @@ function RollTest.new(context)
         saved.lastError = string.sub(tostring(problem), 1, 120)
       end
     end)
-    rebuildOpen()
   end
 
   ---------------------------------------------------------------------------------------------------------------
-  -- Commands
+  -- The arm, for Test mode's buttons
   ---------------------------------------------------------------------------------------------------------------
-
-  local function openIds()
-    local ids = {}
-    for rollId in pairs(open) do ids[#ids + 1] = rollId end
-    table.sort(ids)
-    return ids
-  end
-
-  function self.answer(kind)
-    local ids = openIds()
-    if #ids == 0 then
-      say("no roll is open. Answer one while the game's roll window shows it.")
-      return
-    end
-    for _, rollId in ipairs(ids) do act(rollId, kind, "typed") end
-  end
-
-  function self.confirmAll()
-    local any = false
-    for rollId in pairs(waiting) do
-      if confirm(rollId, "typed") then any = true end
-    end
-    if not any then say("the game is not asking about any roll now.") end
-  end
 
   -- quiet: the caller says what happened itself. Returns true, or false and why (words of REFUSED).
-  function self.arm(kind, delay, withConfirm, quiet)
+  function self.arm(kind, delay, quiet)
     -- Taken only in a group, inside a dungeon or raid, so that it never answers the rolls of a group joined later or elsewhere.
     local group, problem = readGroup()
     if group and not insideRun() then group, problem = nil, "outside" end
@@ -830,18 +734,16 @@ function RollTest.new(context)
     generation = generation + 1
     local mine = generation
     armed = {
-      kind = kind, delay = delay, confirm = withConfirm, untilAt = now() + RollTest.ARM_SECONDS, generation = mine,
+      kind = kind, delay = delay, untilAt = now() + RollTest.ARM_SECONDS, generation = mine,
       leader = group.leader, members = group.members,
     }
     expireLater(mine, RollTest.ARM_SECONDS)
-    add("actions", { t = round(now()), kind = "arm", arm = kind, delay = delay, confirm = withConfirm or nil, members = group.count, instance = instanceKind() })
+    add("actions", { t = round(now()), kind = "arm", arm = kind, delay = delay, members = group.count, instance = instanceKind() })
     changed("armed")
     if quiet then return true end
     say("armed: every roll that starts in the next " .. math.floor(RollTest.ARM_SECONDS / 60) .. " minutes gets " .. kind
       .. (delay > 0 and (" " .. delay .. " s after it starts") or " the moment it starts")
-      .. (withConfirm and ", and OK on the game's bind-on-pickup question" or "")
-      .. ". Don't click the roll window. It stops if you leave the group or the instance, the leader changes or someone joins;"
-      .. " /im rolltest off stops it too.")
+      .. ". Don't click the roll window. It stops if you leave the group or the instance, the leader changes or someone joins.")
     return true
   end
 
@@ -857,7 +759,7 @@ function RollTest.new(context)
     local saved = store()
     for _, row in ipairs(saved.actions) do
       if row.t >= since and row.how == "armed" and row.type ~= nil and row.result == nil then
-        if row.kind ~= "confirm" and not row.left then
+        if not row.left then
           counts.sent = counts.sent + 1
           if row.lateOpen then counts.open = counts.open + 1 end
         end
@@ -878,7 +780,7 @@ function RollTest.new(context)
     return method == (methods.Group or 3) or method == (methods.Needbeforegreed or 4)
   end
 
-  -- why: nil for a typed off, else what disarmed it ("a loading screen", "you left the group"). quiet: the caller says it.
+  -- why: nil for a plain stop, else what disarmed it ("a loading screen", "you left the group"). quiet: the caller says it.
   function self.disarm(why, quiet)
     if not armed then
       if not why and not quiet then say("nothing is armed.") end
@@ -891,45 +793,10 @@ function RollTest.new(context)
     changed("stopped", why)
   end
 
-  function self.optout(word)
-    if word == "on" or word == "off" then
-      local wanted = word == "on"
-      local ok, problem = call(SetOptOutOfLoot, wanted)
-      local row = add("optout", { t = round(now()), set = wanted, ok = ok, error = not ok and string.sub(tostring(problem), 1, 120) or nil })
-      lastAction = row
-      row.after = optout()
-      say("Pass on Loot " .. (ok and ("set " .. word) or ("not set: " .. tostring(row.error))) .. "; the game now says " .. tostring(row.after) .. ".")
-      return
-    end
-    local state = optout()
-    add("optout", { t = round(now()), read = state })
-    say("the game's Pass on Loot is " .. (state == true and "on" or state == false and "off" or tostring(state)) .. ".")
-  end
-
-  function self.method(word)
-    if word ~= "group" and word ~= "master" then
-      say("use /im rolltest method group, or /im rolltest method master (you become the master looter).")
-      return
-    end
-    local lootMethods = Enum and Enum.LootMethod or {}
-    local method = word == "group" and (lootMethods.Group or 3) or (lootMethods.Masterlooter or 2)
-    local master = word == "master" and UnitName("player") or nil
-    local row = { t = round(now()), word = word, before = lootMethod() }
-    local ok, result = call(C_PartyInfo and C_PartyInfo.SetLootMethod, method, master)
-    row.ok, row.result = ok, ok and plain(result) or nil
-    if not ok then row.error = string.sub(tostring(result), 1, 120) end
-    lastAction = add("methods", row)
-    say("asked the game for " .. word .. " loot" .. (ok and "" or (": it raised an error: " .. row.error)) .. ".")
-    after(2, function()
-      row.after = lootMethod()
-      say("the loot method is now " .. tostring(row.after) .. ".")
-    end)
-  end
-
   local function rollLine(roll)
     local parts = { linkText(roll.rollId, roll) }
     if roll.bop then parts[#parts + 1] = "bind on pickup" end
-    if roll.answered then parts[#parts + 1] = roll.answered .. " (" .. tostring(roll.answeredHow) .. ")" end
+    if roll.answered then parts[#parts + 1] = roll.answered end
     if roll.asked then parts[#parts + 1] = "the game asked" end
     if roll.ended then parts[#parts + 1] = "ended after " .. roll.ended .. " s" elseif open[roll.rollId] then parts[#parts + 1] = "open" end
     return table.concat(parts, ", ")
@@ -937,15 +804,13 @@ function RollTest.new(context)
 
   function self.report()
     local saved = store()
-    local typed, armedCount, failed = 0, 0, 0
+    local sent, failed = 0, 0
     for _, row in ipairs(saved.actions) do
       -- Only answers that were sent: a row with a roll type and no result (not offered, not open, not sent).
-      if row.type ~= nil and row.result == nil and row.kind ~= "confirm" then
-        if row.how == "typed" then typed = typed + 1 elseif row.how == "armed" then armedCount = armedCount + 1 end
-      end
+      if row.type ~= nil and row.result == nil and row.how == "armed" and row.kind ~= "confirm" then sent = sent + 1 end
       if row.ok == false then failed = failed + 1 end
     end
-    say(#saved.rolls .. " rolls seen; this client answered " .. typed .. " typed and " .. armedCount .. " armed; " .. failed .. " calls raised an error; "
+    say(#saved.rolls .. " rolls seen; Test mode answered " .. sent .. "; " .. failed .. " calls raised an error; "
       .. #saved.blocked .. " blocked by the game; " .. #saved.confirms .. " bind-on-pickup questions; " .. #saved.won .. " won.")
     local first = math.max(1, #saved.rolls - RollTest.REPORT_ROLLS + 1)
     for index = first, #saved.rolls do say(rollLine(saved.rolls[index])) end
@@ -958,59 +823,6 @@ function RollTest.new(context)
     end
     if seen > 0 then say(seen .. " items of ended rolls were seen again in a loot window.") end
     say("Pass on Loot is " .. tostring(optout()) .. (armActive() and ("; armed: " .. armed.kind) or "") .. ". Type /reload to save the record to a file.")
-  end
-
-  function self.clear()
-    db.rolltest = nil
-    store()
-    say("records cleared.")
-  end
-
-  function self.status()
-    local ids = openIds()
-    local text = (armActive() and ("armed: " .. armed.kind .. (armed.confirm and " with OK" or "")) or "not armed") .. ", " .. #ids .. (#ids == 1 and " roll open" or " rolls open")
-      .. ", " .. #store().rolls .. " recorded"
-    say(text .. ". Commands: /im rolltest pass, need, greed or transmog (answer the open rolls now); confirm; arm <pass, need, greed or transmog> [seconds] [confirm]; off; optout [on or off]; method group or master; report; clear.")
-    for _, rollId in ipairs(ids) do say("open: " .. linkText(rollId, open[rollId])) end
-  end
-
-  -- What follows /im rolltest.
-  function self.command(argument)
-    local words = {}
-    for word in string.gmatch(string.lower(argument or ""), "%S+") do words[#words + 1] = word end
-    local word = words[1] or ""
-    if RollTest.TYPES[word] then
-      self.answer(word)
-    elseif word == "confirm" or word == "ok" then
-      self.confirmAll()
-    elseif word == "arm" then
-      local kind = words[2]
-      if not RollTest.TYPES[kind or ""] then
-        say("use /im rolltest arm <pass, need, greed or transmog> [seconds] [confirm].")
-        return
-      end
-      local delay, withConfirm = RollTest.DEFAULT_DELAY, false
-      for index = 3, #words do
-        if words[index] == "confirm" then
-          withConfirm = true
-        elseif tonumber(words[index]) then
-          delay = math.max(0, math.min(RollTest.MAX_DELAY, tonumber(words[index])))
-        end
-      end
-      self.arm(kind, delay, withConfirm)
-    elseif word == "off" or word == "stop" or word == "disarm" then
-      self.disarm()
-    elseif word == "optout" then
-      self.optout(words[2])
-    elseif word == "method" then
-      self.method(words[2])
-    elseif word == "report" then
-      self.report()
-    elseif word == "clear" then
-      self.clear()
-    else
-      self.status()
-    end
   end
 
   self.onEvent = onEvent -- for the tests

@@ -1,4 +1,4 @@
--- Test mode's window (ui/TestPanel.lua; the test builds): the leader's and a raider's. The window is the addon's real code; names invented.
+-- Test mode's window (ui/TestPanel.lua): the leader's and a raider's. The window is the addon's real code; names invented.
 
 return function(story)
   story.describe("Test mode",
@@ -21,6 +21,8 @@ return function(story)
   }
   open({ title = "Test mode is off.", tone = "text", action = "on", enabled = true, rows = {}, officer = true })
   story.snap("The leader, before the test")
+  open({ title = "Test mode is off.", tone = "text", action = "on", enabled = false, rows = {}, officer = true, note = "Ness Coyle is not in your guild." })
+  story.snap("The leader, with somebody from outside the guild in the group")
   open({ title = "Test mode is on.", tone = "good", action = "off", enabled = true, rows = rows, officer = true })
   story.snap("The leader, while it is on: who is passing")
   open({ title = "Jorren Ashvale turned on test mode.", tone = "text", action = "pass", enabled = true, rows = {}, officer = false, asked = true })

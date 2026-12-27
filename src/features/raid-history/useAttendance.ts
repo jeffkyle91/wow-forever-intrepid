@@ -17,17 +17,17 @@ export function readErrorMessage(error: unknown, fallback: string) {
 
 const EMPTY = new Map<string, AttendanceRecord>()
 
-/** The records of raids dated `since` or later, by raid id, for the Recorded and Not recorded marks. */
+/** The records of raids dated `since` or later, by raid id, for the Recorded and Not recorded marks and the grid; `unreadable` counts those that could not be read. */
 export function useAttendanceIndex(since: string | null) {
-  const [state, setState] = useState<{ since: string | null; records: Map<string, AttendanceRecord>; error: string }>({ since: null, records: EMPTY, error: '' })
+  const [state, setState] = useState<{ since: string | null; records: Map<string, AttendanceRecord>; unreadable: number; error: string }>({ since: null, records: EMPTY, unreadable: 0, error: '' })
   useEffect(() => {
     if (since === null) return
     return subscribeAttendanceSince(since,
-      (records) => setState({ since, records, error: '' }),
-      (error) => setState({ since, records: EMPTY, error: readErrorMessage(error, 'Could not check which raids are recorded.') }))
+      (records, unreadable) => setState({ since, records, unreadable, error: '' }),
+      (error) => setState({ since, records: EMPTY, unreadable: 0, error: readErrorMessage(error, 'Could not check which raids are recorded.') }))
   }, [since])
   const current = state.since === since
-  return { records: current ? state.records : EMPTY, loaded: since === null || current, error: current ? state.error : '' }
+  return { records: current ? state.records : EMPTY, unreadable: current ? state.unreadable : 0, loaded: since === null || current, error: current ? state.error : '' }
 }
 
 /** The opened raid's record, live: null until it is recorded. */

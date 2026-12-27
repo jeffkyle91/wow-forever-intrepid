@@ -1,6 +1,8 @@
 /* RAID-005: Raid History's Attendance section (leaders only). Every class starts with raid-attendance-. A category's color always comes with its words
    (the select, the chip or the count says it), and each pair of text and background is readable in both themes. */
-.raid-attendance { display: grid; gap: 12px; min-width: 0; }
+.raid-attendance, .raid-attendance-view { display: grid; gap: 12px; min-width: 0; }
+.raid-attendance-view[hidden] { display: none; }
+.raid-attendance-views { justify-self: start; }
 .raid-attendance-intro { margin: 0; color: #647268; font-size: 11px; line-height: 1.5; }
 .raid-attendance-browser { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 18px; align-items: start; }
 .raid-attendance-list, .raid-attendance-detail { display: grid; gap: 10px; min-width: 0; }

@@ -294,6 +294,83 @@
     "envelopes": 2
   },
   {
+    "file": "cases/invites-bad-altered.txt",
+    "box": "invites",
+    "expect": "E_CHECKSUM"
+  },
+  {
+    "file": "cases/invites-bad-blank-team.txt",
+    "box": "invites",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/invites-bad-missing-raid.txt",
+    "box": "invites",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/invites-bad-newer-schema.txt",
+    "box": "invites",
+    "expect": "E_SCHEMA"
+  },
+  {
+    "file": "cases/invites-bad-no-players.txt",
+    "box": "invites",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/invites-bad-nul-in-by.txt",
+    "box": "invites",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/invites-bad-raid-size.txt",
+    "box": "invites",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/invites-bad-truncated.txt",
+    "box": "invites",
+    "expect": "E_TRUNCATED"
+  },
+  {
+    "file": "cases/invites-bad-two-strings.txt",
+    "box": "invites",
+    "expect": "E_MULTIPLE"
+  },
+  {
+    "file": "cases/invites-bad-wrong-kind.txt",
+    "box": "invites",
+    "expect": "E_KIND"
+  },
+  {
+    "file": "cases/invites-ok-no-bench.txt",
+    "box": "invites",
+    "expect": "OK"
+  },
+  {
+    "file": "cases/invites-ok-row-errors.txt",
+    "box": "invites",
+    "expect": "OK",
+    "rowErrors": [
+      "bench:2",
+      "bench:3",
+      "player:2",
+      "player:6"
+    ]
+  },
+  {
+    "file": "cases/invites-ok-wrapped.txt",
+    "box": "invites",
+    "expect": "OK",
+    "sameAs": "invites-small"
+  },
+  {
     "file": "cases/night-bad-altered.txt",
     "box": "night",
     "expect": "E_CHECKSUM"
@@ -322,6 +399,11 @@
     "file": "cases/night-bad-header-short.txt",
     "box": "night",
     "expect": "E_MALFORMED"
+  },
+  {
+    "file": "cases/night-bad-invites-string.txt",
+    "box": "night",
+    "expect": "E_KIND"
   },
   {
     "file": "cases/night-bad-kind-before-encoding.txt",

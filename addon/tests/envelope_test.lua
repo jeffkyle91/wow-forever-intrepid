@@ -47,8 +47,9 @@ test("there are shared cases for both boxes", function()
   is_true(boxes.night and boxes.awards)
 end)
 
+-- (the invites box, spec section 15, is read by the addon once it has its Invites tab, ADDON-006: until then its cases are the site's and the tool's)
 for _, case in ipairs(cases) do
-  test("shared case " .. case.file, function()
+  if CHECKS[case.box] then test("shared case " .. case.file, function()
     local text = read_file(FIXTURES .. case.file)
     -- the addon's box takes one string; the app's importer takes all it finds
     local result
@@ -86,7 +87,7 @@ for _, case in ipairs(cases) do
       eq(result.code, case.expect)
       is_true(#result.message > 10)
     end
-  end)
+  end) end
 end
 
 test("the shared cases between them reach every error code", function()

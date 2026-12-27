@@ -331,3 +331,10 @@ test("the rolls go in as few messages as fit, an item's list carried on in the n
     eq(Wire.decode(bad), nil)
   end
 end)
+
+test("the test mark (since 0.0.57): the session's id, and nothing else reads as one", function()
+  local Wire = load()
+  eq(Wire.test("ab1"), "T~1~ab1")
+  deep_eq(Wire.decode("T~1~ab1"), { kind = "T", sid = "ab1" })
+  for _, text in ipairs({ "T~1~", "T~1~ab1~x", "T~1~abcdefghijklm", "T~2~ab1" }) do eq(Wire.decode(text), nil) end
+end)

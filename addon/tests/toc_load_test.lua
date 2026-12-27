@@ -2218,3 +2218,116 @@ test("A boss on five whole addons with buttons only: Test mode collects what can
     deep_eq(game.audit(), {})
   end
 end)
+
+-------------------------------------------------------------------------------------------------------------
+-- A test session on the whole addon (build 0.0.57, the box Test session)
+-------------------------------------------------------------------------------------------------------------
+
+test("on the whole addon, a test session: TEST in both histories, out of the usual export and the receipts, its own export marks every award", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local officer = load({ chat = world, prepare = prepare })
+  local master = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = prepare })
+  world.advance(100)
+  local function run(item, ready)
+    master.say("session add |cffa335ee|Hitem:" .. item .. "::::::::70:::::|h[Crown " .. item .. "]|h|r")
+    if ready then ready() end
+    master.say("session start 60 custom Practice Hall")
+    world.advance(2)
+    master.say("award 1 Jorren Ashvale")
+    world.advance(2)
+    master.say("session end")
+    world.advance(120)
+    master.say("session new")
+    master.say("session new") -- (the award is not given yet: the second press drops it)
+  end
+  local function exported(game)
+    for _, frame in ipairs(game.frames) do
+      local text = game.state(frame).text
+      if type(text) == "string" and string.find(text, "^IM1:awards:") then return game.ns.Envelope.read(text, "awards").model end
+    end
+  end
+  run(401) -- a real one
+  -- the box in the Loot session tab, ticked with the item queued
+  run(402, function()
+    master.say("session")
+    local box
+    for _, widget in ipairs(master.frames) do
+      local mine = master.state(widget)
+      if mine.kind == "CheckButton" and widget.label and widget.label:GetText() == "Test session" then box = widget end
+    end
+    is_true(master.visible(box))
+    eq(box:GetChecked(), false)
+    box:SetChecked(true)
+    master.fire(box, "OnClick", "LeftButton")
+    eq(box:GetChecked(), true)
+  end)
+  is_true(string.find(master.output(), "a test session: its loot stays out of the usual export.", 1, true) ~= nil)
+  -- kept apart: the awards log and the officer's receipts have the real one only
+  local db, theirs = master.env.IntrepidManagerDB, officer.env.IntrepidManagerDB
+  deep_eq({ #db.awards.log, db.awards.log[1].item, #db.practice.log, db.practice.log[1].item, db.practice.log[1].trial },
+    { 1, "Crown 401", 1, "Crown 402", true })
+  local receipts = {}
+  for _, award in pairs(theirs.collected.awards) do receipts[#receipts + 1] = award.item end
+  deep_eq(receipts, { "Crown 401" })
+  deep_eq({ #theirs.seen.log, theirs.seen.log[1].trial, theirs.seen.log[2].trial }, { 2, nil, true })
+  -- the usual export, everything ticked or not, never has it
+  master.say("export")
+  local model = exported(master)
+  deep_eq({ #model.awards, model.awards[1].item, model.awards[1].test }, { 1, "Crown 401", nil })
+  -- the history: its own TEST night on both
+  officer.say("history")
+  is_true(string.find(table.concat(shownTexts(officer, officer.named.IntrepidManagerMain), "|"), "|TEST, ", 1, true) ~= nil)
+  master.say("session add |cffa335ee|Hitem:403::::::::70:::::|h[Crown 403]|h|r") -- (below Officer Alt, Export shows with a session)
+  master.say("history")
+  is_true(string.find(table.concat(shownTexts(master, master.named.IntrepidManagerMain), "|"), "TEST - Practice Hall", 1, true) ~= nil)
+  -- picked, then Export night: that award alone, marked as a test, and the addon's own reader takes the string
+  local picked
+  for _, widget in ipairs(master.frames) do
+    if master.state(widget).kind == "Button" and master.visible(widget) then
+      for _, region in ipairs(master.state(widget).regions) do
+        local mine = master.state(region)
+        if mine.kind == "FontString" and type(mine.text) == "string" and string.find(mine.text, "^TEST %- Practice Hall") then picked = widget end
+      end
+    end
+  end
+  is_true(picked ~= nil)
+  master.fire(picked, "OnClick", "LeftButton")
+  master.fire(buttonWith(master, "Export night"), "OnClick", "LeftButton")
+  model = exported(master)
+  deep_eq({ #model.awards, model.awards[1].item, model.awards[1].to, model.awards[1].test, model.awards[1].label, model.awards[1].master },
+    { 1, "Crown 402", "Jorren Ashvale", true, "Practice Hall", "Mirelle Dunmore" })
+  eq(#master.ns.Awards.check(model).rowErrors, 0)
+  is_true(string.find(table.concat(shownTexts(master, master.named.IntrepidManagerExport), "|"), "1 test award of TEST - Practice Hall", 1, true) ~= nil)
+  -- a right click on it: Delete this session, a yes, and nothing of the test is left; the real award stays
+  master.say("history")
+  master.fire(picked, "OnClick", "RightButton")
+  eq(buttonWith(master, "Rename"), nil)
+  local delete
+  for _, widget in ipairs(master.frames) do
+    if master.state(widget).kind == "Button" and master.visible(widget) then
+      for _, region in ipairs(master.state(widget).regions) do
+        if master.state(region).text == "Delete this session" then delete = widget end
+      end
+    end
+  end
+  master.fire(delete, "OnClick", "LeftButton")
+  master.fire(buttonWith(master, "Delete 1 award"), "OnClick", "LeftButton")
+  deep_eq({ #db.practice.log, #db.awards.log }, { 0, 1 })
+  for _, game in ipairs({ officer, master }) do
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)

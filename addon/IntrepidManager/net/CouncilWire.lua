@@ -21,6 +21,8 @@
 --   D~1~sid~n=name:code:roll,...~n=...   the loot master's rolls (since 0.0.38, Decided by Roll): for each item n, every raider who did
 --                                       not pass, their answer's code and roll (1 to 100); as many messages as it takes, an item's list
 --                                       carried on in the next one when it is long (group chat, after the end). Older builds ignore it.
+--   T~1~sid                             the session is a test (since 0.0.57, the box Test session), sent before the offers wherever the
+--                                       council is: its awards go in a TEST night of the loot history. Older builds ignore it.
 --
 --   sid is the session id, quality 0 to 5, item an item string ("item:12345:..."), name the item's name (it is the loot master's
 --   link that has it; a raider's game may not know the item yet), class the class token ("WARRIOR", may be left out), code one of
@@ -154,6 +156,9 @@ end
 
 function Wire.finish(sid) return join("X", Wire.PROTO, sid) end
 
+-- The session is a test.
+function Wire.test(sid) return join("T", Wire.PROTO, sid) end
+
 -- The council of a session as messages: the names (cleaned by Votes.cleanName, the empty ones left out) joined by "," in as many
 -- messages as it takes to keep each one within Wire.MAX. Returns a list of texts (one with no names for an empty council).
 function Wire.council(sid, names)
@@ -264,10 +269,10 @@ function Wire.decode(text)
       kind = "R", sid = sid, n = n, code = code, gear1 = gear1 ~= "" and gear1 or nil, gear2 = gear2 ~= "" and gear2 or nil,
       note = Wire.cleanNote(note),
     }
-  elseif kind == "X" then
-    local sid = string.match(text, "^X~%d+~(%w+)$")
-    if not sid or #sid > 12 then return nil, "bad end" end
-    return { kind = "X", sid = sid }
+  elseif kind == "X" or kind == "T" then
+    local sid = string.match(text, "^%a~%d+~(%w+)$")
+    if not sid or #sid > 12 then return nil, kind == "X" and "bad end" or "bad test mark" end
+    return { kind = kind, sid = sid }
   elseif kind == "C" then
     local sid, list = string.match(text, "^C~%d+~(%w+)~(.*)$")
     if not sid or #sid > 12 then return nil, "bad council" end

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Test session: loot that stays out of the real loot** (build 0.0.57, ADDON-005 as proposed; the addon's half of LOOT-016, issue 259, asked for by the loot owner on 2026-12-26). For a loot master trying the addon before the real raids. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
+  - **Tick Test session next to Add what I win before Start.** The session runs as any other (answers, rolls, Give items). The box stays ticked for the next ones, and turns itself off after 12 hours so it can't mark a later raid. `/im session test on` and `off` do the same.
+  - **Its loot is kept apart**: a TEST night in the History tab, never in Export awards, the officers' receipts or the counts. Raiders on this build see it under TEST too; an older build lists it as any other session.
+  - **Pick the TEST night, then Export night**: a string with every award marked as a test. The Raid Desk skips such awards until issue 259 is built, so none can become a real award.
+  - **Right-click the TEST night, Delete this session**: it is gone after one yes. A test award can't be turned into a real one.
+
 - **See when everyone has answered** (build 0.0.56, ADDON-005 as proposed; asked for by the loot owner in the second dungeon, 2026-12-26). For the loot master, who can then press End session early. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
   - **The box left of the status line turns green and says ALL ANSWERED**, the line says "Everyone answered - 38 s left", and the chat says "everyone answered." once. Until then the line names who is missing: "waiting for Bram Tollet, Ness Coyle". An item everybody answered has its count in green.
   - A raider without the addon, offline or gone from the group holds nobody up. Nothing ends by itself.

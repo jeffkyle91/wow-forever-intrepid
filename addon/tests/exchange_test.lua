@@ -1240,3 +1240,49 @@ test("a pasted copy dated in the future says so", function()
   answer = exchange.importNight(copyFor("n-near", clock.t + 300, OTHER))
   eq(string.find(answer.message, "clock", 1, true), nil)
 end)
+
+test("a test session's awards are filed as real ones but kept apart: corrected and given, never logged, and exported only when asked for", function()
+  local exchange, db, clock, result = imported()
+  local _, player = someone(result)
+  exchange.beginSession("ab1", false, true)
+  exchange.awarded("ab1", entry(1, 101, "Thing 101"), fullName(player), nil, exchange.fileUnder("night"), "roll", 88)
+  exchange.awarded("ab1", entry(2, 102, "Thing 102"), "Bram Tollet", nil, exchange.fileUnder("night"), "roll", 12)
+  exchange.given("ab1", entry(1, 101, "Thing 101"), "trade")
+  eq(#exchange.log(), 0)
+  local kept = exchange.practiceLog()
+  deep_eq({ #kept, kept[1].trial, kept[1].practice, kept[1].toId, kept[1].phase, kept[1].delivery.state },
+    { 2, true, nil, player.id, db.night.phase, "received" })
+  -- a new winner stays a test award, matched to the roster
+  local made = exchange.reassign(kept[2].id, fullName(player))
+  deep_eq({ made.trial, made.toId, #exchange.log() }, { true, player.id, 0 })
+  -- Log it never makes one real
+  eq(exchange.logPractice(kept[1].session, exchange.fileUnder("night")), 0)
+  deep_eq({ #exchange.log(), #exchange.practiceLog() }, { 0, 3 })
+  -- a rename is a new revision, as for a real award
+  local rev = kept[1].rev
+  exchange.rename({ kept[1].id }, "Practice Hall")
+  is_true(kept[1].rev > rev)
+  -- no usual export has it, not even one asked for by its id
+  eq(exchange.exportModel(true).count, 0)
+  local ids = {}
+  for _, record in ipairs(exchange.practiceLog()) do ids[record.id] = true end
+  eq(exchange.exportModel(false, { ids = ids, label = "x" }).count, 0)
+  local vm = exchange.exportModel(false, { ids = ids, label = "TEST - Practice Hall", test = true })
+  deep_eq({ vm.count, vm.test, vm.session }, { 3, true, "TEST - Practice Hall" })
+  local model = Envelope.read(vm.text, "awards").model
+  for _, award in ipairs(model.awards) do deep_eq({ award.test, award.trial, award.roll }, { true, nil, nil }) end
+  local count, errors = exchange.verify(vm.text)
+  deep_eq({ count, #errors }, { 3, 0 })
+  -- a real award with the field, or a practice, is never in a test string; the field in a usual one is refused
+  clock.t = clock.t + 60
+  exchange.beginSession("ab2", true, true)
+  exchange.awarded("ab2", entry(1, 103, "Thing 103"), "Bram Tollet", nil, nil, "roll")
+  local last = exchange.practiceLog()[4]
+  deep_eq({ last.practice, last.trial }, { true, nil })
+  ids[last.id] = true
+  eq(exchange.exportModel(false, { ids = ids, test = true }).count, 3)
+  eq(pcall(Awards.encode, { schema = 1, id = "a-test", at = 1, by = "Test/1", awards = { model.awards[1] } }), false)
+  -- deleted: no tombstone goes to the officers
+  eq(exchange.deleteAwards({ kept[1].id }), 1)
+  eq(#exchange.tombstones(), 0)
+end)

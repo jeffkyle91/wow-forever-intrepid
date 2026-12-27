@@ -35,6 +35,8 @@
 --   History.winners(history)                     -- every winner once, with their awards' count: the raider filter
 --   History.periods(history)                     -- the choices of the date filter
 --   History.idsOf(history, "night", key)          -- the award ids of a night or a raid: what its Export holds
+--   History.trials(list, clock)                  -- the awards of test sessions (trial = true) as a history of their own: TEST nights
+--   History.join(a, b)                           -- two such histories as one: a's rows, raids and nights, then b's
 --   History.tests(list, clock)                   -- the sync test's awards as a history of their own: TEST nights, rows and raids
 --
 -- A search is words. A row matches when every word starts a word of the row: the winner, the item, the place, or the date (written
@@ -198,11 +200,12 @@ end
 
 -- The awards log, the awards seen (core/Seen), the practice awards and the receipts (core/Collected) as one list for History.build
 -- (build puts them in time order). An award seen that a receipt is (see the top of the file) is left out; each receipt is a copy
--- with collected = true. An award with test = true (the sync test's, never in any of these) is left out all the same.
+-- with collected = true. An award with test = true (the sync test's, never in any of these) is left out all the same, and so is a test
+-- session's (trial = true): those are History.trials'.
 local function real(list)
   local out = {}
   for _, award in ipairs(list or {}) do
-    if not (type(award) == "table" and award.test ~= nil) then out[#out + 1] = award end
+    if not (type(award) == "table" and (award.test ~= nil or award.trial ~= nil)) then out[#out + 1] = award end
   end
   return out
 end
@@ -343,6 +346,44 @@ function History.tests(list, clock)
     end
   end
   return built
+end
+
+-- The awards of test sessions (the box Test session in the Loot session tab, since 0.0.57: trial = true; any other is left out) as a
+-- history of their own: every row, raid and night with test = true and trial = true, a key of its own ("trial:...") and the place
+-- "TEST - Scholomance" (the session's name or the place it was in). A row keeps its state (Awarded, Given, Taken back).
+function History.trials(list, clock)
+  local copies = {}
+  for _, award in ipairs(list or {}) do
+    if type(award) == "table" and award.trial == true then
+      local copy = {}
+      for key, value in pairs(award) do copy[key] = value end
+      local where = filled(award.label) or filled(award.place)
+      copy.label = History.TEST .. (where and (" - " .. where) or "")
+      copies[#copies + 1] = copy
+    end
+  end
+  local built = History.build(copies, clock)
+  for _, row in ipairs(built.rows) do row.test, row.trial = true, true end
+  for _, groups in ipairs({ built.raids, built.nights }) do
+    for _, group in ipairs(groups) do
+      group.test, group.trial = true, true
+      group.key = "trial:" .. group.key
+    end
+  end
+  return built
+end
+
+-- Two histories as one, for the window: the rows, raids and nights of `a`, then those of `b` (either may be nil).
+function History.join(a, b)
+  if not (a and b) then return a or b end
+  local both = {}
+  for _, name in ipairs({ "rows", "raids", "nights" }) do
+    both[name] = {}
+    for _, from in ipairs({ a, b }) do
+      for _, entry in ipairs(from[name]) do table.insert(both[name], entry) end
+    end
+  end
+  return both
 end
 
 -- Does the row have every word of the search (as the start of one of its words)?

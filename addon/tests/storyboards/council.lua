@@ -76,6 +76,12 @@ return function(story)
   panel(full, { [1] = everyone })
   story.snap("Everyone answered with time left: green, so End session can be pressed at once")
 
+  -- a test session (the box Test session), ready and then over
+  local trial = { state = "building", timer = 60, items = { item(1, "Fixture Bracers of Spirit", 4), item(2, "Crown of the Lorem Ones", 4) },
+    group = 5, hellos = 0, filed = groupModel.filed, test = true }
+  panel(trial, {})
+  story.snap("Test session ticked before Start: its loot is kept apart from the real loot")
+
   local dateModel = {}
   for key, value in pairs(groupModel) do dateModel[key] = value end
   dateModel.filed = { before = "Filed under: no raid, only the date (chosen at Start)", after = "" }

@@ -1227,3 +1227,56 @@ test("with only test awards, All raids says there are no awards yet and where th
   eq(text(scene, scene.parts.emptyLine), "")
   deep_eq(scene.errors, {})
 end)
+
+-- A test session's awards (build 0.0.57), as History.trials builds them.
+local function trialAward(n, options)
+  local made = award(n, options)
+  made.id, made.session, made.trial = "s-tpt9aa-zzzz-" .. n, "s-tpt9aa-zzzz", true
+  return made
+end
+
+test("a test session's awards: TEST nights before the sync test's, with a menu, their own Export and Delete; the real history is as before", function()
+  local scene = setup()
+  local W, History = scene.ns.UI.HistoryWindow, scene.ns.History
+  local trials = { trialAward(21, { at = WED + 30 * 60, item = "Trial Sword" }), trialAward(22, { at = WED + 31 * 60, item = "Trial Shield" }),
+    seenAward(23, { at = WED + 26 * 3600, item = "Seen Trial" }) }
+  trials[3].trial = true
+  local log = twoRaids()
+  log[#log + 1] = trials[1] -- (one that strays in a real list is left out of it)
+  local model = vm(scene, History.merge(log, trials, trials))
+  model.history.tests = History.join(History.trials(trials, clock), History.tests({ testAward(1, { at = WED + 30 * 60 }) }, clock))
+  scene.window.open(model)
+  eq(text(scene, scene.parts.count), "5 awards")
+  local left = raidLines(scene)
+  eq(#left, 6)
+  is_true(string.find(left[4], "TEST - Molten Test Core", 1, true) ~= nil)
+  is_true(string.find(left[5], "TEST - Molten Test Core", 1, true) ~= nil)
+  is_true(string.find(left[6], "/ TEST, 8:35 PM / 1", 1, true) ~= nil)
+  -- the loot master's own: Export on, the menus there, Test in the tooltip
+  press(scene, scene.parts.raidList.lines[5].frame)
+  eq(text(scene, scene.parts.count), "2 test awards")
+  eq(scene.game.state(scene.parts.exportButton).enabled, true)
+  press(scene, scene.parts.exportButton)
+  local pick = scene.calls[#scene.calls]
+  deep_eq({ pick.kind, pick.test }, { "night", true })
+  local ids = History.idsOf(model.history.tests, pick.kind, pick.key)
+  deep_eq({ ids[trials[1].id], ids[trials[2].id], ids[trials[3].id] }, { true, true, nil })
+  local rows = scene.window.shown()
+  is_true(string.find(W.stateText(rows[1]), "^Test: ") ~= nil)
+  local words = {}
+  for _, line in ipairs(W.menu(rows[1], 2)) do words[#words + 1] = line.text end
+  deep_eq(words, { "Change winner", "Decided by", "Council", "Roll", "Other", "Take back", "Delete", "Delete this test (2)" })
+  rightClickLeft(scene, 5)
+  deep_eq(menuLines(scene), { "Delete this session" })
+  press(scene, scene.parts.menuLines[1].frame)
+  local action, group = scene.groups[1][1], scene.groups[1][2]
+  deep_eq({ action, group.count, group.test, group.others }, { "deleteGroup", 2, true, 0 })
+  -- one only seen: nothing to export; the sync test's: no menu
+  press(scene, scene.parts.raidList.lines[4].frame)
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  press(scene, scene.parts.raidList.lines[6].frame)
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  rightClickLeft(scene, 6)
+  eq(shown(scene, scene.parts.menu), false)
+  deep_eq(scene.errors, {})
+end)

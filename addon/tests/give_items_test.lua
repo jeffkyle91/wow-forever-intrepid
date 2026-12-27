@@ -55,7 +55,7 @@ local function party(options)
     client.game, client.said = game, client.said or {}
     local at = 0
     client.council = ns.Game.CouncilSession.new({
-      out = function(text) client.said[#client.said + 1] = text end, db = client.db, version = "0.0.56",
+      out = function(text) client.said[#client.said + 1] = text end, db = client.db, version = "0.0.57",
       sid = first and not client.council and "ml" or nil,
       random = function(low, high)
         at = at + 1

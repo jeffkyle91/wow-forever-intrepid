@@ -98,6 +98,9 @@ function HistoryWindow.countText(shown, total)
   return number(shown) .. " of " .. awards(total)
 end
 
+-- A test session's awards (the box Test session, since 0.0.57; History.trials) are in TEST nights too, marked trial: Export copies
+-- those the loot master made, in a string of their own, and Delete this session deletes them.
+
 -- The count at the top right while a TEST night or raid is picked: "3 test awards".
 function HistoryWindow.testCountText(shown)
   return shown == 1 and "1 test award" or (number(shown) .. " test awards")
@@ -111,7 +114,7 @@ end
 -- Where an award stands, in full: "Given in a trade, 9:47 PM", "Awarded, not given yet" or "Taken back"; a practice award's begins
 -- "Practice: ". An award this client only saw is "Awarded" (whether it was given, only the loot master knows).
 function HistoryWindow.stateText(row)
-  if row.test then return row.state end
+  if row.test and not row.trial then return row.state end
   if row.removed then return "Taken back" end
   if row.seen then return "Awarded" end
   local text
@@ -122,7 +125,7 @@ function HistoryWindow.stateText(row)
     if row.givenHow then text = text .. " " .. row.givenHow end
     if row.givenWhen then text = text .. ", " .. row.givenWhen end
   end
-  return row.practice and ("Practice: " .. text) or text
+  return row.practice and ("Practice: " .. text) or row.trial and ("Test: " .. text) or text
 end
 
 -- The color of an award's state: taken back red, practice orange, given green, else muted.
@@ -138,7 +141,7 @@ HistoryWindow.DECISIONS = { { "council", "Council" }, { "roll", "Roll" }, { "oth
 -- back unless it is a practice award (which can still be deleted). `count`: how many awards its practice has. Each entry is { id,
 -- text, value, checked } or { heading = true, text }.
 function HistoryWindow.menu(row, count)
-  if row.seen or row.collected or row.test then return nil end
+  if row.seen or row.collected or (row.test and not row.trial) then return nil end
   local entries = {}
   local function add(entry) entries[#entries + 1] = entry end
   if not row.removed then
@@ -150,21 +153,23 @@ function HistoryWindow.menu(row, count)
     end
     if not row.practice then add({ id = "takeback", text = "Take back" }) end
   end
-  if row.practice then
+  if row.practice or row.trial then
     add({ id = "delete", text = "Delete" })
-    if (count or 0) > 1 then add({ id = "deleteAll", text = "Delete this practice (" .. string.format("%.0f", count) .. ")" }) end
+    if (count or 0) > 1 then
+      add({ id = "deleteAll", text = "Delete this " .. (row.trial and "test" or "practice") .. " (" .. string.format("%.0f", count) .. ")" })
+    end
   end
   return #entries > 0 and entries or nil
 end
 
 -- The menu of an entry of the list on the left ({ night = n } or { raid = r }, as HistoryWindow.entries makes them), or nil (All
--- raids, a night or raid of receipts only: `receiptsOnly`, or a TEST night or raid): Rename for a raid or a night of one raid (its
--- raid), then Delete this session.
+-- raids, a night or raid of receipts only: `receiptsOnly`, or a TEST night or raid of the sync test): Rename for a raid or a night of
+-- one raid (its raid; not a test's), then Delete this session.
 function HistoryWindow.groupMenu(entry, receiptsOnly)
   local group = entry and (entry.raid or entry.night)
-  if not group or receiptsOnly or group.test then return nil end
+  if not group or receiptsOnly or (group.test and not group.trial) then return nil end
   local entries = {}
-  if HistoryWindow.renamed(entry) then entries[#entries + 1] = { id = "rename", text = "Rename" } end
+  if not group.trial and HistoryWindow.renamed(entry) then entries[#entries + 1] = { id = "rename", text = "Rename" } end
   entries[#entries + 1] = { id = "deleteGroup", text = "Delete this session" }
   return entries
 end
@@ -285,7 +290,9 @@ end
 -- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master and logged, or a receipt, not only
 -- awards it saw or practice awards? Export copies only those.
 function HistoryWindow.hasOwn(history, entry)
-  for _, row in ipairs(history.rows or {}) do
+  local from = entry.test and (history.tests or {}) or history
+  if entry.test and not entry.trial then return false end
+  for _, row in ipairs(from.rows or {}) do
     if (row.night == entry or row.raid == entry) and not row.seen and not row.practice then return true end
   end
   return false
@@ -690,15 +697,18 @@ function HistoryWindow.new(kit, callbacks, options)
     menuFrame:Show()
   end
 
+  -- The history a row, a night or a raid is in: the real one, or the TEST nights' (history.tests).
+  local function listsOf(entry) return entry.test and (current.history.tests or {}) or current.history end
+
   -- Open the menu of `row` at `anchor` (the line right-clicked, the `index`th on screen), and mark the row. Nothing for an award
   -- with no menu.
   function menu.open(row, anchor, index)
     closeDropdowns()
     unmark()
     local inPractice = 0
-    if row.practice then
-      for _, other in ipairs(current.history.rows or {}) do
-        if other.practice and other.session == row.session then inPractice = inPractice + 1 end
+    if row.practice or row.trial then
+      for _, other in ipairs(listsOf(row).rows or {}) do
+        if (other.practice or other.trial) and other.session == row.session then inPractice = inPractice + 1 end
       end
     end
     local entries = HistoryWindow.menu(row, inPractice)
@@ -715,7 +725,7 @@ function HistoryWindow.new(kit, callbacks, options)
     closeDropdowns()
     unmark()
     local group, receiptsOnly = entry.raid or entry.night, true
-    for _, row in ipairs(current.history.rows or {}) do
+    for _, row in ipairs(listsOf(group).rows or {}) do
       if (row.raid == group or row.night == group) and not row.collected then receiptsOnly = false end
     end
     local entries = HistoryWindow.groupMenu(entry, receiptsOnly)
@@ -727,7 +737,8 @@ function HistoryWindow.new(kit, callbacks, options)
   -- The night or the raid `group` is in the history on screen now (the history may have been built again since the menu opened: a new
   -- award, a raider's, a repaint), found by its key, or a raid renamed by the award it begins with; nil when it is gone.
   local function groupNow(group)
-    local list = (group.kind == "night" and current.history.nights or current.history.raids) or {}
+    local from = listsOf(group)
+    local list = (group.kind == "night" and from.nights or from.raids) or {}
     for _, each in ipairs(list) do
       if each.key == group.key then return each end
     end
@@ -742,13 +753,14 @@ function HistoryWindow.new(kit, callbacks, options)
     if not group then return nil end
     entry = group.kind == "raid" and { raid = group } or { night = group }
     local ids, others = {}, 0
-    for _, row in ipairs(current.history.rows or {}) do
+    for _, row in ipairs(listsOf(group).rows or {}) do
       if row.raid == group or row.night == group then
         if row.collected then others = others + 1 else ids[#ids + 1] = row.id end
       end
     end
     local raid = HistoryWindow.renamed(entry)
-    return { kind = group.kind, key = group.key, name = raid and raid.placeText or group.label, ids = ids, count = #ids, others = others }
+    return { kind = group.kind, key = group.key, name = raid and raid.placeText or group.label, ids = ids, count = #ids, others = others,
+      test = group.trial }
   end
 
   function menu.pick(entry)
@@ -988,7 +1000,7 @@ function HistoryWindow.new(kit, callbacks, options)
   exportButton:SetScript("OnClick", kit.safe(function()
     if not selected or not current.exporter then return end
     closeDropdowns()
-    call("export", { kind = selected.kind, key = selected.key, label = selected.label })
+    call("export", { kind = selected.kind, key = selected.key, label = selected.label, test = selected.trial })
   end))
 
   -- Show this history. The search text and the filters stay, and so does the night or raid picked when the new history still has it.

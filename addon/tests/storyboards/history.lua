@@ -103,6 +103,7 @@ return function(story)
     window.kit, window.ns = kit, ns
     local history = ns.History.build(log, clock)
     if options and options.tests then history.tests = ns.History.tests(options.tests, clock) end
+    if options and options.trials then history.tests = ns.History.join(ns.History.trials(options.trials, clock), history.tests) end
     window.open({
       history = history, year = 2026, limit = 10000, search = search, today = ns.History.dayNumber(2027, 1, 2),
     })
@@ -199,6 +200,18 @@ return function(story)
   game.fire(window.parts.raidList.lines[6].frame, "OnClick", "LeftButton")
   story.snap("The TEST night picked: the three test awards, Test in orange, the count says test awards; no menu, and Export is "
     .. "off (no export ever holds a test award)")
+
+  -- a test session (build 0.0.57)
+  local trials = {}
+  for k, made in ipairs(syncTests()) do
+    made.test, made.label, made.trial, made.place, made.decision = nil, nil, true, "Practice Hall", "roll"
+    made.id, made.session, made.roll = "s-tpu9b0-k3p9-" .. k, "s-tpu9b0-k3p9", 90 - k * 9
+    made.delivery = { state = k == 1 and "received" or "assigned", at = made.at + 60, how = "trade" }
+    trials[k] = made
+  end
+  window, game = open({ trials = trials }, lastWeek())
+  game.fire(window.parts.raidList.lines[6].frame, "OnClick", "LeftButton")
+  story.snap("A test session's night picked (the box Test session): its awards in orange, and Export night copies them as test loot")
 
   open({ tests = syncTests() }, {})
   story.snap("Test awards and no real award yet (the live sync test, before any raid): the line on the right says where the "

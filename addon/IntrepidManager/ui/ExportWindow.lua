@@ -17,6 +17,7 @@
 --     left        = 0,                    -- awards that did not fit in this string (100,000 characters): Next shows the next string
 --     part        = 1,                    -- optional: which string of this export it is (Next counts them), 1 when not given
 --     session     = "Molten Core - ...",   -- optional: the string holds this night or raid of the loot history, all its awards
+--     test        = true,                 -- optional: that night or raid is a test session's
 --   }
 --
 -- The callbacks (each in pcall):
@@ -55,6 +56,7 @@ function ExportWindow.summary(vm)
   local count = vm.count or 0
   if count == 0 or not vm.text or vm.text == "" then return EMPTY, false end
   local awards = awardsText(count)
+  if vm.test then awards = string.gsub(awards, "award", "test award") end
   if vm.session then return awards .. " of " .. vm.session .. ".", true end
   if vm.everything then return awards .. " (everything, not only what is new).", true end
   if not vm.hasNight then return awards .. " from the last 14 days (no night is loaded).", true end

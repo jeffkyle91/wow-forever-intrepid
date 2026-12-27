@@ -231,6 +231,14 @@ local function historyModel(search)
     return test and ns.History.tests(test.list(), clock) or nil
   end)
   if okTests then history.tests = tests end
+  -- the awards of test sessions, our own and those seen, in TEST nights before the sync test's
+  local trials = {}
+  for _, from in ipairs({ getExchange().practiceLog(), seenLog }) do
+    for _, award in ipairs(from) do
+      if type(award) == "table" and award.trial then trials[#trials + 1] = award end
+    end
+  end
+  if #trials > 0 then history.tests = ns.History.join(ns.History.trials(trials, clock), history.tests) end
   return {
     history = history,
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
@@ -246,8 +254,9 @@ local function exportModel()
   if not exportPick then
     vm = getExchange().exportModel(exportEverything, nil, exportShown)
   else
-    local ids = ns.History.idsOf(historyModel().history, exportPick.kind, exportPick.key)
-    vm = getExchange().exportModel(false, { ids = ids, label = exportPick.label }, exportShown)
+    local history = historyModel().history
+    local ids = ns.History.idsOf(exportPick.test and (history.tests or { rows = {} }) or history, exportPick.kind, exportPick.key)
+    vm = getExchange().exportModel(false, { ids = ids, label = exportPick.label, test = exportPick.test }, exportShown)
   end
   exportCurrent, vm.part = vm.shown, exportPart
   return vm
@@ -528,15 +537,16 @@ local function historyEdit(windows, action, row, value, done)
     windows.choice.ask({ title = "Take back this award?", lines = { what }, choices = { { id = "yes", label = "Take back" } } },
       function() session.editAward(row.id, "takeback") end, done)
   elseif action == "delete" then
-    windows.choice.ask({ title = "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
+    windows.choice.ask({ title = row.trial and "Delete this test award?" or "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
       function() session.editAward(row.id, "delete") end, done)
   elseif action == "deleteAll" then
     local count = 0
-    for _, other in ipairs(historyModel().history.rows) do
-      if other.practice and other.session == row.session then count = count + 1 end
+    local history = historyModel().history
+    for _, other in ipairs(row.trial and history.tests and history.tests.rows or history.rows) do
+      if (other.practice or other.trial) and other.session == row.session then count = count + 1 end
     end
     local awards = awardsText(count)
-    windows.choice.ask({ title = "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
+    windows.choice.ask({ title = row.trial and "Delete this test?" or "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
       function() session.deletePractice(row.session) end, done)
   elseif action == "log" then
     local named = false -- (Custom asks the name next: the mark stays until that closes)
@@ -570,6 +580,9 @@ local function historyGroup(windows, action, pick, done)
     windows.text.ask({ title = "Rename", lines = { awardsText(pick.count), others }, text = pick.name or "",
       maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = "Rename" },
       function(name) session.renameGroup(pick.ids, name) end, done)
+  elseif action == "deleteGroup" and pick.test then
+    windows.choice.ask({ title = "Delete this test session?", lines = { tostring(pick.name) },
+      choices = { { id = "yes", label = "Delete " .. awardsText(pick.count) } } }, function() session.deleteGroup(pick.ids) end, done)
   elseif action == "deleteGroup" then
     windows.text.ask({
       title = "Delete this session?", warnings = { tostring(pick.name) .. ": " .. awardsText(pick.count) },
@@ -676,7 +689,7 @@ function getCouncilWindows()
     bags = function() windows.picker.show() end,
     remove = session.removeItem, start = function(seconds) session.start(tostring(seconds)) end,
     finish = session.finish, reset = session.reset, award = session.award, unaward = session.unaward, trade = session.trade,
-    give = session.giveItems, addWon = session.setAddWon,
+    give = session.giveItems, addWon = session.setAddWon, test = session.setTests,
     decide = session.decide,
     versions = session.versions, vote = function(n, who) session.vote(n, who, nil, true) end,
     importNight = function() windows.import.open(importModel()) end,

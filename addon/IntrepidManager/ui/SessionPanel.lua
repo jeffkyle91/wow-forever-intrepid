@@ -23,6 +23,7 @@
 --     filed = { before, name, after } (what the awards are filed under, game/Exchange's filedParts: "Filed under: " "Molten Core"
 --             ", Wed, Dec 9 (night copied 2 hours ago)"; name, the raid's, is cut first when the line is too long) or nil (no line),
 --     filedWarn = true (before the start: no night or an old one, so Start asks first; the line is in the warning color),
+--     test = true (before the start: "Test session" is ticked; after it: the session is a test),
 --     addWon = true ("Add what I win" is ticked), wonWaiting = 2 (won meanwhile: they go on the next list), canGive = true (Give items
 --             shows), giving = "what Give items does now" (or nil: off), giveByHand = true (each trade wants a press),
 --     decision = "council" | "roll" | "other" (the "Decided by" setting: how every award from now on is recorded as decided),
@@ -45,6 +46,7 @@
 --   trade(who)            the Trade button of the winner: trade this raider everything that is awarded to them
 --   give()                the Give items button (Stop giving, or Next trade, while it is on)
 --   addWon(on)            the "Add what I win" box was clicked
+--   test(on)              the "Test session" box was clicked (it can be until the session starts)
 --   versions()            the Versions button: ask the group which version of the addon each has, and show the answers
 --   importNight()         the Import night button: open the window that takes the night string of the Raid Desk
 --   exportAwards()        the Export awards button: open the window with the awards string for the Raid Desk
@@ -114,10 +116,10 @@ function SessionPanel.stillText(model)
 end
 
 -- "Running - 42 s left - 7/24 responses logged - waiting for Bram Tollet - 5 of 8 have the addon" (the last part unless all have it),
--- then "Everyone answered - 21 s left"; a practice session (started outside a group) begins with "Practice - ".
+-- then "Everyone answered - 21 s left"; a practice session (started outside a group) begins with "Practice - ", a test with "Test - ".
 function SessionPanel.statusText(model)
   local items = #(model.items or {})
-  local practice = model.practice and "Practice - " or ""
+  local practice = model.practice and "Practice - " or model.test and "Test - " or ""
   if model.state == "running" then
     local left = string.format("%.0f", model.remaining or 0) .. " s left"
     local text = practice .. (model.allAnswered and ("Everyone answered - " .. left)
@@ -134,7 +136,7 @@ function SessionPanel.statusText(model)
     return text .. SessionPanel.waitingText(model)
   end
   if items == 0 then return "Nothing queued yet." .. SessionPanel.lateText(model) end
-  return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds." .. SessionPanel.lateText(model)
+  return practice .. items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds." .. SessionPanel.lateText(model)
 end
 
 -- The pill left of the status line: "progress" while the session runs (orange), "answered" when everybody has answered before the time
@@ -288,6 +290,8 @@ function SessionPanel.new(kit, callbacks, options)
   end
   local addWonBox = kit.check(body, "Add what I win")
   addWonBox:SetPoint("TOPLEFT", rightX + rightWidth - 122, -decidedTop) -- (apart from the "Decided by" boxes, under Hide no response)
+  local testBox = kit.check(body, "Test session")
+  testBox:SetPoint("TOPRIGHT", addWonBox, "TOPLEFT", -104, 0)
   local countsLine = kit.label(body, "", { width = rightWidth })
   countsLine:SetPoint("TOPLEFT", rightX, -countsTop)
   local headWho = kit.label(body, "RAIDER", { color = colors.muted, width = whoWidth })
@@ -585,6 +589,10 @@ function SessionPanel.new(kit, callbacks, options)
     filedLine:SetTextColor(filedShade[1], filedShade[2], filedShade[3])
     for _, box in ipairs(decisionBoxes) do box:SetChecked(box.value == (current.decision or "council")) end
     addWonBox:SetChecked(current.addWon ~= false)
+    testBox:SetChecked(current.test == true)
+    testBox:SetEnabled(building)
+    local testShade = current.test and colors.warn or building and colors.text or colors.muted
+    testBox.label:SetTextColor(testShade[1], testShade[2], testShade[3])
     giveButton:SetShown(current.canGive == true)
     giveButton:SetText(current.giving and (current.giveByHand and "Next trade" or "Stop giving") or "Give items")
     startButton:SetShown(building)
@@ -600,6 +608,11 @@ function SessionPanel.new(kit, callbacks, options)
 
   addButton:SetScript("OnClick", kit.safe(function() call("bags") end))
   addWonBox:SetScript("OnClick", kit.safe(function() call("addWon", addWonBox:GetChecked() == true) end))
+  testBox:SetScript("OnClick", kit.safe(function()
+    call("test", testBox:GetChecked() == true)
+    local fresh = call("model")
+    if fresh then self.update(fresh) end
+  end))
   giveButton:SetScript("OnClick", kit.safe(function()
     call("give")
     local fresh = call("model")
@@ -663,7 +676,7 @@ function SessionPanel.new(kit, callbacks, options)
   self.frame = window.frame
   self.parts = {
     headRoll = headRoll, window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing, pill = pill, leftWell = leftWell, rightWell = rightWell,
-    add = addButton, addWon = addWonBox, give = giveButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
+    add = addButton, addWon = addWonBox, test = testBox, give = giveButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }
   self.metrics = { width = width, height = height, itemRow = itemRow, rowHeight = rowHeight, visible = VISIBLE }

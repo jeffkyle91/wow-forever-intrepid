@@ -11,7 +11,7 @@
 // the join-request flow) have their own files. This one is about roles.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { addDoc, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, collection, type Firestore } from 'firebase/firestore'
+import { addDoc, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, collection, type Firestore } from 'firebase/firestore'
 import {
   ANY_ROLE,
   APPLICANT,
@@ -185,6 +185,26 @@ defineMatrix('raids', [
   { op: 'delete', what: 'delete a raid', allow: 'nobody', run: (db) => deleteDoc(guildDoc(db, 'raids/raid-1')) },
 ])
 
+// match /testAwards/{awardId}  (LOOT-016)
+// Test loot from the addon's test sessions, for Guild and Raid Leaders only: they save it, change it from a later copy and delete it (test-awards.test.ts).
+// It is no award: the rows of `awards` above are the same with it.
+const TEST_ID = 'addon-s-tpt2u0-q4tz-1'
+const testAward = (overrides: Record<string, unknown> = {}) => ({
+  test: true, item: 'Example Blade', encounter: '', recipient: rosterDoc(2).name, recipientId: PLAYER_2, awardedAt: '2026-12-09', awardNote: '', decision: 'roll', phaseNo: 0,
+  sourceKind: 'addon', sourceId: TEST_ID, sourceRev: 1796866530, itemId: 900010, rev: 1, ...overrides,
+})
+const savedTest = () => asAdmin((db) => setDoc(guildDoc(db, `testAwards/${TEST_ID}`), testAward({ createdBy: UID.raidLeader, createdAt: new Date() })))
+defineMatrix('testAwards', [
+  { op: 'get', what: 'read a test award', allow: RAID_STAFF, arrange: savedTest, run: (db) => getDoc(guildDoc(db, `testAwards/${TEST_ID}`)) },
+  { op: 'list', what: 'list the test loot', allow: RAID_STAFF, arrange: savedTest, run: (db) => getDocs(guildCollection(db, 'testAwards')) },
+  { op: 'create', what: 'save a test award', allow: RAID_STAFF, run: (db, who) => setDoc(guildDoc(db, `testAwards/${TEST_ID}`), testAward({ createdBy: uidOf(who), createdAt: serverTimestamp() })) },
+  {
+    op: 'update', what: 'change a test award from a later copy', allow: RAID_STAFF, arrange: savedTest,
+    run: (db, who) => updateDoc(guildDoc(db, `testAwards/${TEST_ID}`), { decision: 'council', sourceRev: 1796866531, changeReason: 'Changed by an import from the addon', rev: 2, updatedBy: uidOf(who), updatedAt: serverTimestamp() }),
+  },
+  { op: 'delete', what: 'delete a test award', allow: RAID_STAFF, arrange: savedTest, run: (db) => deleteDoc(guildDoc(db, `testAwards/${TEST_ID}`)) },
+])
+
 // match /attendance/{raidId} and /attendanceLog/{entryId}  (RAID-005)
 // Only Guild and Raid Leaders can read a raid's attendance or its history: a record holds everyone's. They record a started raid and correct it, each
 // time with its entry in the same batch (attendance.test.ts). Nobody deletes a record, and nobody changes or deletes an entry.
@@ -284,10 +304,14 @@ describe('what each persona is granted', () => {
     ])
   })
 
-  test('a Raid Leader writes what a Member does, plus teams, priorities, awards, raids and attendance; never roster, members or requests', () => {
+  test('a Raid Leader writes what a Member does, plus teams, priorities, awards, test loot, raids and attendance; never roster, members or requests', () => {
     const extra = grantedTo('raidLeader', WRITES).filter((entry) => !grantedTo('member', WRITES).includes(entry))
     const collections = new Set(extra.map((entry) => entry.split('.')[0]))
-    assert.deepEqual([...collections].sort(), ['attendance', 'attendanceLog', 'awards', 'lootPriorities', 'raids', 'teamAssignments'])
+    assert.deepEqual([...collections].sort(), ['attendance', 'attendanceLog', 'awards', 'lootPriorities', 'raids', 'teamAssignments', 'testAwards'])
+  })
+
+  test('a Member reads no test loot (LOOT-016)', () => {
+    assert.deepEqual(grantedTo('member', READS).filter((entry) => entry.startsWith('testAwards')), [])
   })
 
   test('a Member reads no attendance (RAID-005: their own figures will come from the server, never from these collections)', () => {

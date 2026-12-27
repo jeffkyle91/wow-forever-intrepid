@@ -235,6 +235,7 @@ function Trade.new(context)
     if #saved.runs < MAX_RECORDS then saved.runs[#saved.runs + 1] = current.record end
     say(words)
     if current.onResult then current.onResult(result) end
+    if current.onEnd then current.onEnd(result, current.lastError) end
   end
 
   local function firstEmptySlot()
@@ -420,7 +421,8 @@ function Trade.new(context)
   -- Give items: an item string or a list of them (six at most go into one window). options.unit (a unit token: "target", "party2",
   -- "raid7"), options.label (who, for the chat), options.onResult(result, count) (called with "placed" when the items are in the
   -- window, "partial" when only some are, or with the reason none is), options.onCompleted(given) when the trade went through, with
-  -- the list of the item strings that left. Returns true when it started.
+  -- the list of the item strings that left, options.onEnd(result, error) once when the run is over ("completed", "cancelled", "no
+  -- window" and the other reasons; error: the game's own error text, when it gave one). Returns true when it started.
   function self.give(items, options)
     options = options or {}
     if type(items) == "string" then items = { items } end
@@ -482,7 +484,7 @@ function Trade.new(context)
     local record = { at = round(GetTime()), item = ns.Council.itemId(entries[1].item), count = #entries, steps = {}, events = {}, windowWasOpen = open }
     run = {
       entries = entries, index = 1, placedList = {}, used = used, before = before, record = record, started = GetTime(),
-      label = options.label, unit = options.unit, onResult = options.onResult, onCompleted = options.onCompleted,
+      label = options.label, unit = options.unit, onResult = options.onResult, onCompleted = options.onCompleted, onEnd = options.onEnd,
     }
     if carried then
       for _, entry in ipairs(carried.placedList) do run.placedList[#run.placedList + 1] = entry end
@@ -537,6 +539,15 @@ function Trade.new(context)
   end
 
   function self.isOpen() return open end
+
+  -- Which of these players the open window is with ({ { name, unit }, ... }), or nil: only when the game says so itself.
+  function self.openWith(players)
+    if not open then return nil end
+    for _, player in ipairs(players) do
+      if partner(player.name, player.unit) == "same" then return player end
+    end
+    return nil
+  end
   function self.running() return run ~= nil end
 
   -- Is this item string part of the trade under way (on its way into the window, or in it)?

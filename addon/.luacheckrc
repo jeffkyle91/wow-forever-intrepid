@@ -82,6 +82,7 @@ read_globals = {
   "GetUnitName",
   "InitiateTrade",
   "UnitExists",
+  "CheckInteractDistance",
   "UnitIsConnected",
   "UnitName",
   -- the drop log (game/DropWatch.lua)

@@ -676,6 +676,7 @@ function getCouncilWindows()
     bags = function() windows.picker.show() end,
     remove = session.removeItem, start = function(seconds) session.start(tostring(seconds)) end,
     finish = session.finish, reset = session.reset, award = session.award, unaward = session.unaward, trade = session.trade,
+    give = session.giveItems, addWon = session.setAddWon,
     decide = session.decide,
     versions = session.versions, vote = function(n, who) session.vote(n, who, nil, true) end,
     importNight = function() windows.import.open(importModel()) end,
@@ -1121,7 +1122,7 @@ end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send], /im testmode"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -1287,7 +1288,10 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     local dropsOk, dropsErr = pcall(function() getDropWatch().listen() end)
     if not dropsOk then out("the drop log could not start listening: " .. tostring(dropsErr)) end
     -- (after the drop log: it reads each roll's item before this test may answer the roll)
-    local rollOk, rollErr = pcall(function() getRollTest().listen() end)
+    local rollOk, rollErr = pcall(function()
+      getRollTest().onWin = function(itemId) getCouncil().wonItem(itemId) end -- (what the loot master wins goes on the list)
+      getRollTest().listen()
+    end)
     if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end
     if not testModeLoaded() then
       out(RESTART_MODE)

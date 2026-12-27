@@ -22,6 +22,8 @@
 --     filed = { before, name, after } (what the awards are filed under, game/Exchange's filedParts: "Filed under: " "Molten Core"
 --             ", Wed, Dec 9 (night copied 2 hours ago)"; name, the raid's, is cut first when the line is too long) or nil (no line),
 --     filedWarn = true (before the start: no night or an old one, so Start asks first; the line is in the warning color),
+--     addWon = true ("Add what I win" is ticked), wonWaiting = 2 (won meanwhile: they go on the next list), canGive = true (Give items
+--             shows), giving = "what Give items does now" (or nil: off), giveByHand = true (each trade wants a press),
 --     decision = "council" | "roll" | "other" (the "Decided by" setting: how every award from now on is recorded as decided),
 --   }
 --
@@ -40,6 +42,8 @@
 --   award(n, who)         the Award button of an answer: item n goes to this raider (nothing is traded yet)
 --   unaward(n)            the x next to the winner: take the award of item n back
 --   trade(who)            the Trade button of the winner: trade this raider everything that is awarded to them
+--   give()                the Give items button (Stop giving, or Next trade, while it is on)
+--   addWon(on)            the "Add what I win" box was clicked
 --   versions()            the Versions button: ask the group which version of the addon each has, and show the answers
 --   importNight()         the Import night button: open the window that takes the night string of the Raid Desk
 --   exportAwards()        the Export awards button: open the window with the awards string for the Raid Desk
@@ -86,6 +90,12 @@ function SessionPanel.loggedText(model)
   return (model.responders or 0) .. " answered"
 end
 
+-- " - 2 for the next list": won while this session was on; "" without any.
+function SessionPanel.waitingText(model)
+  if (model.wonWaiting or 0) == 0 then return "" end
+  return " - " .. model.wonWaiting .. " for the next list"
+end
+
 -- "Running - 42 s left - 7/24 responses logged - 5 of 8 have the addon"; a practice session (started outside a group) begins with
 -- "Practice - ".
 function SessionPanel.statusText(model)
@@ -97,12 +107,12 @@ function SessionPanel.statusText(model)
       text = text .. " - " .. (model.hellos or 0) .. " of " .. model.group .. " have the addon"
     end
     if (model.pending or 0) > 0 then text = text .. " - " .. model.pending .. " awarded" end
-    return text
+    return text .. SessionPanel.waitingText(model)
   end
   if model.state == "closed" then
     local text = practice .. "Over - " .. SessionPanel.loggedText(model)
     if (model.pending or 0) > 0 then text = text .. " - " .. model.pending .. " to trade" end
-    return text
+    return text .. SessionPanel.waitingText(model)
   end
   if items == 0 then return "Nothing queued yet." end
   return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds."
@@ -256,6 +266,8 @@ function SessionPanel.new(kit, callbacks, options)
     decisionX = decisionX + m.check + 2 + choice[3] + gap * 2
     decisionBoxes[#decisionBoxes + 1] = box
   end
+  local addWonBox = kit.check(body, "Add what I win")
+  addWonBox:SetPoint("TOPLEFT", rightX + rightWidth - 122, -decidedTop) -- (apart from the "Decided by" boxes, under Hide no response)
   local countsLine = kit.label(body, "", { width = rightWidth })
   countsLine:SetPoint("TOPLEFT", rightX, -countsTop)
   local headWho = kit.label(body, "RAIDER", { color = colors.muted, width = whoWidth })
@@ -298,6 +310,9 @@ function SessionPanel.new(kit, callbacks, options)
   endButton:SetPoint("TOPRIGHT", -pad, -barTop)
   local newButton = kit.button(body, "New session", { primary = true, width = 110 })
   newButton:SetPoint("TOPRIGHT", -pad, -barTop)
+
+  local giveButton = kit.button(body, "Give items", { primary = true, width = 100 })
+  giveButton:SetPoint("TOPRIGHT", -(pad + 110 + gap), -barTop)
 
   local leftRows, rightRows = {}, {}
   local current = { state = "none", items = {} }
@@ -532,6 +547,7 @@ function SessionPanel.new(kit, callbacks, options)
     local state = current.state
     local building = state == "none" or state == "building"
     local words = SessionPanel.statusText(current)
+    if current.giving then words = current.giving end
     if current.notice then words = current.notice end
     pill.set(SessionPanel.pillState(current))
     local statusX = pill.state and (pad + pill.width + gap * 2) or pad
@@ -547,6 +563,9 @@ function SessionPanel.new(kit, callbacks, options)
     local filedShade = current.filedWarn and colors.warn or colors.muted
     filedLine:SetTextColor(filedShade[1], filedShade[2], filedShade[3])
     for _, box in ipairs(decisionBoxes) do box:SetChecked(box.value == (current.decision or "council")) end
+    addWonBox:SetChecked(current.addWon ~= false)
+    giveButton:SetShown(current.canGive == true)
+    giveButton:SetText(current.giving and (current.giveByHand and "Next trade" or "Stop giving") or "Give items")
     startButton:SetShown(building)
     startButton:SetEnabled(#current.items > 0)
     endButton:SetShown(state == "running")
@@ -559,6 +578,12 @@ function SessionPanel.new(kit, callbacks, options)
   end
 
   addButton:SetScript("OnClick", kit.safe(function() call("bags") end))
+  addWonBox:SetScript("OnClick", kit.safe(function() call("addWon", addWonBox:GetChecked() == true) end))
+  giveButton:SetScript("OnClick", kit.safe(function()
+    call("give")
+    local fresh = call("model")
+    if fresh then self.update(fresh) end
+  end))
   versionsButton:SetScript("OnClick", kit.safe(function() call("versions") end))
   hideMissing:SetScript("OnClick", kit.safe(function() self.paintRight() end))
   importButton:SetScript("OnClick", kit.safe(function() call("importNight") end))
@@ -617,7 +642,7 @@ function SessionPanel.new(kit, callbacks, options)
   self.frame = window.frame
   self.parts = {
     headRoll = headRoll, window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing, pill = pill, leftWell = leftWell, rightWell = rightWell,
-    add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
+    add = addButton, addWon = addWonBox, give = giveButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }
   self.metrics = { width = width, height = height, itemRow = itemRow, rowHeight = rowHeight, visible = VISIBLE }

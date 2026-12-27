@@ -38,7 +38,10 @@
 --
 -- Test mode (game/TestMode.lua) uses the same arm from buttons: test.arm(kind, delay, confirm, true) says nothing in the chat and
 -- returns true, or false and why; test.renew() starts the arm's 10 minutes again; test.onChange(what, why) hears "armed", "stopped"
--- (why: nil for a typed off), "sent" and "blocked"; test.counts(since) counts what an arm sent.
+-- (why: nil for a typed off), "sent", "blocked", "left" (why: the item id) and "clicked"; test.counts(since) counts what an arm sent.
+-- An item that cannot be traded afterwards is never answered by an arm (0.0.54): one that binds and is no weapon or armor, one the
+-- game asks "Looting it will bind it to you" about (unless the arm was typed with confirm), and one test.hold(itemId) was told of.
+-- test.toClick() names the open ones. test.onWin(itemId) hears every roll this player wins.
 
 local _, ns = ...
 
@@ -57,6 +60,7 @@ RollTest.QUESTION_WINDOW = 1 -- seconds after this test's roll in which the game
 RollTest.BAG_WAIT = 2 -- seconds after a win until the bags are read
 RollTest.CORPSE_WINDOW = 900 -- seconds after a roll ended in which its item seen in a loot window is noted
 RollTest.REPORT_ROLLS = 6
+RollTest.HOLD = 15 -- seconds in which a roll on an item another client says cannot be traded later is left to the player
 
 -- The game's roll types (RollOnLoot, LOOT_ITEM_ROLL_WON, CONFIRM_LOOT_ROLL). Disenchant is never sent by this test.
 RollTest.TYPES = { pass = 0, need = 1, greed = 2, transmog = 4 }
@@ -192,9 +196,10 @@ function RollTest.new(context)
   local function add(name, row)
     local saved = store()
     saved[name] = saved[name] or {}
-    if #saved[name] >= RollTest.MAX_ROWS then
+    -- (full: the oldest goes. Until 0.0.53 the newest was not kept, and the loot owner's file had stopped taking rolls weeks before)
+    while #saved[name] >= RollTest.MAX_ROWS do
+      table.remove(saved[name], 1)
       saved.dropped = (saved.dropped or 0) + 1
-      return row
     end
     saved[name][#saved[name] + 1] = row
     return row
@@ -271,6 +276,16 @@ function RollTest.new(context)
     return false
   end
 
+  -- An item that binds to whoever wins it and is neither a weapon nor armor (Corruptor's Scourgestone, a quest item, a key): it can
+  -- never be handed on, so no arm answers it and everyone clicks for themselves. Every client goes by the same rule, so nobody's
+  -- addon passes on what nobody's addon needs. An item the game does not know counts as gear (the game's question still catches it).
+  local function boundForGood(roll)
+    if roll.bop ~= true or not roll.itemId then return false end
+    local ok, known, _, _, _, _, class = call(C_Item and C_Item.GetItemInfoInstant, roll.itemId)
+    if not ok or known == nil or type(class) ~= "number" then return false end
+    return class ~= 2 and class ~= 4
+  end
+
   local function linkText(rollId, record)
     return links[rollId] or ("item " .. tostring(record and record.itemId))
   end
@@ -316,7 +331,7 @@ function RollTest.new(context)
       return
     end
     row.type = rollType
-    acted[rollId] = { type = rollType, t = now() } -- before the call: the game may ask its bind-on-pickup question while the call runs
+    acted[rollId] = { type = rollType, t = now(), how = how } -- before the call: the game may ask its bind-on-pickup question while the call runs
     actions[rollId] = row
     inCall = rollId
     local ok, problem = call(RollOnLoot, rollId, rollType)
@@ -418,6 +433,38 @@ function RollTest.new(context)
     end)
   end
 
+  -- A roll no arm answers: the player clicks it. Said once, and kept in the record.
+  local function leave(rollId, roll, why)
+    if roll.left then return end
+    roll.left = why
+    say(linkText(rollId, roll) .. " cannot be traded later. Click its roll yourself.")
+    changed("left", roll.itemId)
+  end
+
+  -- Another client saw the game ask about this item (it cannot be traded later): this client's arm leaves its open rolls to the
+  -- player, and the ones that start in the next seconds.
+  local held = {} -- itemId -> when
+  function self.hold(itemId)
+    held[itemId] = now()
+    for rollId, roll in pairs(open) do
+      if roll.itemId == itemId and roll.armed and acted[rollId] == nil then leave(rollId, roll, "held") end
+    end
+  end
+
+  -- The open rolls that wait for the player's own click, by name: { "Corruptor's Scourgestone", ... }.
+  function self.toClick()
+    local names, seen = {}, {}
+    for _, roll in pairs(open) do
+      local name = roll.name or ("item " .. tostring(roll.itemId))
+      if roll.left and not seen[name] then
+        seen[name] = true
+        names[#names + 1] = name
+      end
+    end
+    table.sort(names)
+    return names
+  end
+
   local function onStart(rollId, rollTime, handle)
     if type(rollId) ~= "number" then return end
     local roll = describe(rollId, rollTime, handle)
@@ -434,6 +481,8 @@ function RollTest.new(context)
       return
     end
     roll.armed = kind
+    if boundForGood(roll) then return leave(rollId, roll, "bound") end
+    if held[roll.itemId or 0] and now() - held[roll.itemId] <= RollTest.HOLD then return leave(rollId, roll, "held") end
     if delay <= 0 then
       act(rollId, kind, "armed", 0)
       return
@@ -448,6 +497,8 @@ function RollTest.new(context)
         why = "ran out"
       elseif acted[rollId] ~= nil then
         why = "answered"
+      elseif roll.left then
+        why = "left to the player"
       else
         stop = guardProblem()
         if stop then why = STOPPED[stop] end
@@ -483,6 +534,7 @@ function RollTest.new(context)
     open[rollId] = nil
     waiting[rollId] = nil
     roll.ended = round(now() - roll.t)
+    if roll.left then changed("clicked") end
     if roll.itemId then
       ended[#ended + 1] = { itemId = roll.itemId, at = now() }
       while #ended > 50 do table.remove(ended, 1) end
@@ -512,6 +564,12 @@ function RollTest.new(context)
       else
         confirm(rollId, "armed")
       end
+    elseif armActive() and row.ours and mine and mine.how == "armed" and roll then
+      -- The game asks "Looting it will bind it to you" only about items that cannot be traded afterwards (the loot owner's records of
+      -- 2026-12-26: none of the 23 items it asked about had a trade time once won, and none of the 63 with one was asked about). So
+      -- the arm presses no OK, and the roll and the game's question are the player's.
+      if actions[rollId] then actions[rollId].left = true end
+      leave(rollId, roll, "asked")
     end
   end
 
@@ -521,6 +579,7 @@ function RollTest.new(context)
       upgraded = plain(upgraded),
     })
     if not row.itemId then return end
+    if self.onWin then pcall(self.onWin, row.itemId) end
     -- Every slot that holds the item (Bags.find: no quality filter, no row limit); the first is one with a trade line, when any.
     after(RollTest.BAG_WAIT, function()
       local Bags = context.bags or (ns.Game and ns.Game.Bags)
@@ -651,8 +710,13 @@ function RollTest.new(context)
       onChat(...)
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
       local addon, fn = ...
-      add("blocked", { t = round(now()), e = event, ours = addon == "IntrepidManager" or nil, fn = plain(fn) })
-      if addon == "IntrepidManager" then changed("blocked") end
+      if addon == "IntrepidManager" then
+        add("blocked", { t = round(now()), e = event, ours = true, fn = plain(fn) })
+        changed("blocked")
+      else -- (other addons' are only counted: they had filled the list)
+        local saved = store()
+        saved.blockedOthers = (saved.blockedOthers or 0) + 1
+      end
     elseif event == "UI_ERROR_MESSAGE" then
       if lastAction and now() - lastAction.t <= RollTest.WATCH then
         -- The error's type only: its text could name a player.
@@ -784,7 +848,7 @@ function RollTest.new(context)
     local saved = store()
     for _, row in ipairs(saved.actions) do
       if row.t >= since and row.how == "armed" and row.type ~= nil and row.result == nil then
-        if row.kind ~= "confirm" then
+        if row.kind ~= "confirm" and not row.left then
           counts.sent = counts.sent + 1
           if row.lateOpen then counts.open = counts.open + 1 end
         end

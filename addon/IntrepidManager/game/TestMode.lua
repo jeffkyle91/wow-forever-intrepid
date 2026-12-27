@@ -1,5 +1,5 @@
 -- Intrepid Manager: Test mode, the group loot test from buttons (ADDON-005 as proposed; the loot owner asked for it on 2026-12-26). The
--- leader turns it on: the leader's addon then rolls Need on every roll, and a small window opens for everyone else, whose one button
+-- leader turns it on: the leader's addon then rolls Need on every roll that can be traded afterwards, and a small window opens for everyone else, whose one button
 -- makes their own addon pass. The leader turns it off: it stops for everyone, and each addon says so back. A tool of the test builds:
 -- take it out (this file, ui/TestPanel.lua and what names them) before the first real raid.
 --
@@ -10,10 +10,14 @@
 --     it must not go on with everybody passing and nobody rolling.
 --   * A player who hears nothing from the leader for 10 minutes stops by themselves (RollTest's arm, renewed by every hello). The arm's
 --     own checks (game/RollTest.lua) hold for everyone.
+--   * An item that cannot be traded afterwards (Corruptor's Scourgestone; the loot owner, 2026-12-26) is nobody's to collect: no addon
+--     answers its roll, everyone clicks it. Every client knows most of them by itself (it binds and is no weapon or armor); for the rest
+--     the game asks the leader's addon, which tells the others, so they pass only DELAY_PASS seconds after a roll starts.
 --
 -- The messages (prefix IMMode1; fields split by "~"):
 --   N~1~<id>                       the leader, to the group: test <id> is on. At the start and every 30 seconds.
 --   F~1~<id>                       the leader, to the group (or to one player who still passes): it is off.
+--   H~1~<id>~<item id>            the leader, to the group: this item cannot be traded later, leave its roll to the player.
 --   S~1~<id>~<P or N>~<sent>~<open>~<bad>  a player, whispered to the leader: passing or not, and RollTest's counts. The answer to every N
 --                                  and F, and at every change.
 --
@@ -30,7 +34,8 @@ ns.Game.TestMode = TestMode
 TestMode.PREFIX = "IMMode1"
 TestMode.VERSION = "1"
 TestMode.EVERY = 30 -- seconds between the leader's hellos
-TestMode.DELAY = 0.1 -- seconds after a roll starts until it is answered
+TestMode.DELAY = 0.1 -- seconds after a roll starts until the leader's addon answers it
+TestMode.DELAY_PASS = 1.5 -- and until the others' do: the leader's word that an item cannot be traded comes first
 TestMode.SETTLE = 3 -- seconds after a loading screen until the group is read
 TestMode.OFF_AGAIN = 5 -- seconds between two "it is off" to the same player
 
@@ -138,14 +143,14 @@ function TestMode.new(context)
       local id = string.format("%x", (math.floor(now() * 1000) + math.random(0, 65535)) % 1048576) .. counter
       local mine = { id = id, since = now() }
       lead = mine -- (before the arm: RollTest tells about it)
-      local ok, why = rolls.arm("need", TestMode.DELAY, true, true)
+      local ok, why = rolls.arm("need", TestMode.DELAY, false, true)
       if not ok then
         lead = nil
         note = why == "you are not inside a dungeon or raid" and "Go into the dungeon first." or "It cannot start: " .. tostring(why) .. "."
       else
         over, answers, toldOff, heard = nil, {}, {}, nil
         db.testMode = { id = id } -- (a /reload forgets the rest: the next load turns it off for everyone)
-        say("on. You roll Need on everything; the others are asked to pass.")
+        say("on. You roll Need on everything that can be traded; the others are asked to pass.")
         hello(mine)
       end
     end
@@ -191,7 +196,7 @@ function TestMode.new(context)
   -- The button: this player's addon passes from now on, until the test is off or Stop passing.
   function self.pass()
     if not heard or heard.passing then return end
-    local ok, why = rolls.arm("pass", TestMode.DELAY, false, true)
+    local ok, why = rolls.arm("pass", TestMode.DELAY_PASS, false, true)
     heard.passing = ok == true
     if ok then
       note = nil
@@ -278,6 +283,9 @@ function TestMode.new(context)
       onHello(id, sender)
     elseif kind == "F" and (toGroup or chat == "WHISPER") then
       if heard and heard.id == id and keyOf(heard.by) == keyOf(sender) then finish("the leader turned it off") end
+    elseif kind == "H" and toGroup then
+      local itemId = tonumber(fields[4])
+      if heard and heard.id == id and keyOf(heard.by) == keyOf(sender) and itemId then rolls.hold(itemId) end
     elseif kind == "S" and chat == "WHISPER" then
       onState(fields, sender)
     end
@@ -289,7 +297,9 @@ function TestMode.new(context)
 
   -- What the arm did (RollTest.onChange).
   local function onRolls(what, why)
-    if what == "stopped" and lead then
+    if what == "left" and lead and type(why) == "number" then
+      send(message("H", lead.id, string.format("%d", why)))
+    elseif what == "stopped" and lead then
       return self.turnOff(why or "you typed /im rolltest off")
     elseif what == "stopped" and heard and heard.passing then
       heard.passing = false
@@ -377,6 +387,12 @@ function TestMode.new(context)
     return row
   end
 
+  -- What this player must click by hand now, or nil.
+  local function toClick()
+    local names = rolls.toClick()
+    return #names > 0 and ("Click yourself: " .. table.concat(names, ", ") .. ".") or nil
+  end
+
   -- { title, tone, note, action = "on", "off", "pass", "stop" or nil, enabled, rows, officer, asked = true (somebody else leads it) }
   function self.model()
     local officer = context.amOfficer() == true
@@ -384,7 +400,7 @@ function TestMode.new(context)
       local counts = rolls.counts(heard.since)
       local problem = counts.bad > 0 and "The game blocked it. Click Pass yourself." or nil
       if heard.passing then
-        return { title = "Passing on every roll. Don't click the roll windows.", tone = "good", note = problem or note, action = "stop",
+        return { title = "Passing on every roll. Don't click the roll windows.", tone = "good", note = problem or toClick() or note, action = "stop",
           enabled = true, rows = {}, officer = officer, asked = true }
       end
       local member = memberOf(heard.by)
@@ -401,7 +417,7 @@ function TestMode.new(context)
     end
     if lead then
       return { title = "Test mode is on.", tone = "good", action = "off", enabled = true, rows = rows, officer = officer,
-        note = rolls.rolls() == false and "The loot method is not Group Loot: nobody rolls." or nil }
+        note = rolls.rolls() == false and "The loot method is not Group Loot: nobody rolls." or toClick() }
     end
     local title = waiting > 0 and ("Test mode is off. " .. waiting .. " still passing.") or "Test mode is off."
     local why = cannot()

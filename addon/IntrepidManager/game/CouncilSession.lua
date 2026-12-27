@@ -56,6 +56,16 @@
 -- awards as before, the top roll or anyone else, now or later from the loot history. An award keeps its winner's roll in the loot
 -- history (game/Exchange's `roll`, core/Seen's for the raiders); the export to the Raid Desk leaves it out.
 --
+-- What the loot master wins goes on the list by itself (the loot owner's request of 2026-12-26; self.wonItem, told by the roll test's
+-- record of the game's rolls): an item this player won by a roll, once it is in the bags and can still be traded, while they lead the
+-- group and have the council's rank, unless "Add what I win" is off (IntrepidManagerDB.settings.addWon == false). Nothing starts by
+-- itself. While a session runs or is over, new wins wait (db.council.won: item ids and times) and go on the next list; a /reload
+-- keeps them too.
+--
+-- Give items (same request; self.giveItems): the winners get their items one after another. Decided by Roll, the top roll of every
+-- item not awarded yet wins it first. The addon opens the trade with the next winner in reach and puts their items in; a winner who
+-- opens the trade gets theirs the same way. Both players press the game's own Trade button: accepting is theirs, the addon never does.
+--
 -- A session survives a /reload, a disconnect or a logout (the loot owner's decisions 2a to 5a of 2026-11-15). The game writes
 -- IntrepidManagerDB only at /reload, logout or exit, so the session lives in its tables as it changes (a game crash still loses what
 -- happened since the last write), and self.restore() (at login) brings it back:
@@ -115,6 +125,11 @@ local LIVE_SCHEMA = 1 -- the layout of IntrepidManagerDB.live (above); another n
 local KEEP_LIVE = 12 * 3600 -- seconds a saved session waits without a change before it is dropped at login
 local RESEND_GAP = 10 -- seconds in which the same raider is not whispered the open offers again
 
+CouncilSession.WON_KEEP = 4 * 3600 -- seconds a win waits for a list (the game's trade time, seen as 239 minutes)
+CouncilSession.WON_LOOKS = { 2, 5, 12 } -- seconds after a win when the bags are looked at
+CouncilSession.GIVE_AGAIN = 15 -- seconds until Give items tries the same winner again after a trade that came to nothing
+CouncilSession.GIVE_TRIES = 2 -- after so many, the winner opens the trade
+
 local function plural(n, one, many) return n == 1 and one or many end
 
 -- options: out (function), db (table), version (the addon version, told in the hello), sid (a session id, for the tests), exchange
@@ -168,6 +183,7 @@ function CouncilSession.new(context)
   local sentTo, endSentTo, lockedAwards = {}, {}, {}
   -- (defined below, used before)
   local keepOffers, touched, dropMaster, offerAgainTo, resendSoon, unitFor, rollItems
+  local giving -- Give items is on: { id (the session), now, tries, again, byHand } (see self.giveItems)
 
   local function say(text) out("Session: " .. text) end
 
@@ -188,7 +204,7 @@ function CouncilSession.new(context)
   local MAX_LOG = 400
   local function trace(kind, n, extra)
     local log = store().log
-    if #log >= MAX_LOG then return end
+    if #log >= MAX_LOG then table.remove(log, 1) end -- (the newest are kept; until 0.0.53 a full one took no more)
     log[#log + 1] = { t = math.floor(GetTime() * 100 + 0.5) / 100, e = kind, n = n, c = extra }
   end
 
@@ -1202,6 +1218,14 @@ function CouncilSession.new(context)
     return session
   end
 
+  -- One of this player's wins (db.council.won) of the item id is dealt with: started with, or taken off the list.
+  local function forgetWon(itemId)
+    local won = store().won or {}
+    for i, entry in ipairs(won) do
+      if entry.id == itemId then return table.remove(won, i) end
+    end
+  end
+
   local function queueLine(entry)
     return entry.n .. ". " .. itemText(entry.item, entry.name)
   end
@@ -1294,10 +1318,84 @@ function CouncilSession.new(context)
     self.addRows(chosen)
   end
 
+  -- "Add what I win": on until it is turned off.
+  function self.addsWon() return not (type(db.settings) == "table" and db.settings.addWon == false) end
+  function self.setAddWon(on)
+    if type(db.settings) ~= "table" then db.settings = {} end
+    db.settings.addWon = on == true
+    fire("onQueueChanged")
+  end
+
+  -- The wins that are not on a list yet go on it (see the top of the file). Returns how many were added.
+  function self.listWon()
+    local saved = store()
+    local won, now, added = saved.won or {}, GetServerTime(), 0
+    for i = #won, 1, -1 do
+      if type(won[i]) ~= "table" or type(won[i].id) ~= "number" or now - (won[i].at or 0) > CouncilSession.WON_KEEP then table.remove(won, i) end
+    end
+    if session and session.state ~= "building" then
+      if #won > 0 then fire("onQueueChanged") end
+      return 0
+    end
+    local index = 1
+    while won[index] do
+      local entry, gone = won[index], false
+      if not (session and entry.sid == session.id) then
+        local ok, slots = pcall(Bags.find, entry.id)
+        local free, queued, listed = {}, 0, 0
+        for _, slot in ipairs(ok and slots or {}) do
+          if slot.item and (slot.tradeLine or not slot.bound) then free[#free + 1] = slot end
+        end
+        for _, item in ipairs(session and session.items() or {}) do
+          if Council.itemId(item.item) == entry.id then queued = queued + 1 end
+        end
+        for _, other in ipairs(won) do
+          if session and other.id == entry.id and other.sid == session.id then listed = listed + 1 end
+        end
+        if #free > queued then
+          if not session then
+            session = Council.newSession({ now = GetTime, id = newId() })
+            answersPrinted, acks = 0, {}
+          end
+          local slot = free[queued + 1]
+          if session.add(slot.item, { name = slot.name, quality = slot.quality or qualityOf(slot.item) }) then
+            entry.sid = session.id
+            added = added + 1
+            say("added " .. itemText(slot.item, slot.name) .. ".")
+          end
+        elseif queued > listed then
+          entry.sid = session.id -- (added by hand meanwhile)
+        elseif ok and #slots > 0 and #free == 0 then
+          table.remove(won, index) -- bound for good: nothing to offer
+          gone = true
+        end
+      end
+      if not gone then index = index + 1 end
+    end
+    if added > 0 then
+      say(session.count() .. plural(session.count(), " item is", " items are") .. " on the list.")
+      fire("onQueueChanged")
+    end
+    return added
+  end
+
+  -- This player won an item by a roll. It is in the bags a moment later.
+  function self.wonItem(itemId)
+    if type(itemId) ~= "number" or not self.addsWon() or not IsInGroup() or not self.audience().byRank then return end
+    local ok, leads = pcall(UnitIsGroupLeader, "player")
+    if not ok or leads ~= true then return end
+    local saved = store()
+    saved.won = saved.won or {}
+    saved.won[#saved.won + 1] = { id = itemId, at = GetServerTime() }
+    for _, delay in ipairs(CouncilSession.WON_LOOKS) do C_Timer.After(delay, self.listWon) end
+  end
+
   function self.removeItem(n)
     if not session then return say("the queue is empty.") end
+    local entry = session.item(n)
     local ok, why = session.remove(n)
     if not ok then return say(why) end
+    forgetWon(Council.itemId(entry.item))
     say("removed item " .. n .. ".")
     fire("onQueueChanged")
   end
@@ -1432,10 +1530,12 @@ function CouncilSession.new(context)
     end
     resetWarnedAt = nil
     session = nil
+    giving = nil
     dropMaster()
     acks = {}
     answersPrinted = 0
     fire("onQueueChanged")
+    self.listWon() -- (what was won meanwhile starts the next list)
   end
 
   -- The council and the offers of session `current` (running), to the group chat or by whisper to `target`. Each offer carries the
@@ -1601,6 +1701,7 @@ function CouncilSession.new(context)
     end
     local current = session
     current.filed = filed
+    for _, entry in ipairs(current.items()) do forgetWon(Council.itemId(entry.item)) end
     if practice then practiceIds[current.id] = true end
     if solo then soloIds[current.id] = true end
     -- who is asked: the group as it is now (the loot master as SELF), or the loot master alone outside a group
@@ -1748,7 +1849,7 @@ function CouncilSession.new(context)
     tellAward(n, realName(name))
     local pseudo = name == PSEUDO_LABEL["disenchant"] or name == PSEUDO_LABEL["guild bank"]
     say("item " .. n .. " (" .. itemText(entry.item, entry.name) .. ") is awarded to " .. name
-      .. (name == SELF and ". Press Trade next to your name when you have it."
+      .. (giving and "." or name == SELF and ". Press Trade next to your name when you have it."
         or (pseudo and ". Press Trade next to it once you have handed the item over."
           or (". Press Trade next to their name, or type /im trade " .. name .. "."))))
     fire("onAwarded", n, name)
@@ -2031,7 +2132,8 @@ function CouncilSession.new(context)
 
   -- Give the raider `who` everything that is awarded to them and not given yet: the window is opened with them and the items are put in
   -- by game/Trade (six at most); the loot master and the raider press Trade. When "Trade complete." comes those items show as given.
-  function self.trade(who)
+  -- onEnd (optional) hears how the trade ended (game/Trade's onEnd). Returns true when a trade was started.
+  function self.trade(who, onEnd)
     local current = session
     if not current then return say("there is no session to give items from.") end
     if type(who) == "string" and isMe(who) then who = SELF end -- (/im trade with one's own name: the items awarded to (you))
@@ -2066,8 +2168,8 @@ function CouncilSession.new(context)
     end
     local unit = unitFor(name)
     if not unit then return say(name .. " is not in your group: there is nobody to trade with.") end
-    trading().give(items, {
-      unit = unit, label = name,
+    return trading().give(items, {
+      unit = unit, label = name, onEnd = onEnd,
       onCompleted = function(left)
         local waiting = {}
         for _, w in ipairs(won) do waiting[#waiting + 1] = w end
@@ -2092,13 +2194,155 @@ function CouncilSession.new(context)
     })
   end
 
-  -- What follows /im trade: the name of a player who won something; or stop; nothing lists who has won what.
+  -- The players with awarded items not given yet, in the order of the items: { { name, key, unit }, ... }. Not the loot master's own
+  -- (they stay) and not Disenchant or the Guild bank (handed over by hand).
+  local function owedTo()
+    local list, known = {}, {}
+    for _, entry in ipairs(session and session.items() or {}) do
+      local key = entry.winner and not entry.given and playerKey(entry.winner)
+      if key and entry.winner ~= SELF and not PSEUDO_LABEL[ns.Names.key(entry.winner)] and not known[key] then
+        known[key] = true
+        list[#list + 1] = { name = entry.winner, key = key, unit = unitFor(entry.winner) }
+      end
+    end
+    return list
+  end
+
+  -- The items the top roll wins when Give items is pressed: Decided by Roll, the session over, rolled, and nobody awarded.
+  local function rolledFree()
+    local list = {}
+    if session and session.state == "closed" and decision() == "roll" then
+      for _, entry in ipairs(session.items()) do
+        if not entry.winner and session.rolled(entry.n) then
+          for _, row in ipairs(session.rows(entry.n)) do -- (best answer first, then the highest roll: the marked one)
+            if row.roll then
+              list[#list + 1] = { n = entry.n, who = row.who }
+              break
+            end
+          end
+        end
+      end
+    end
+    return list
+  end
+
+  -- Near enough to trade (the game's own check, which it does not allow in combat). A client without it: yes, and the game says no.
+  local function inReach(unit)
+    if type(CheckInteractDistance) ~= "function" then return true end
+    local ok, answer = pcall(CheckInteractDistance, unit, 2) -- 2: the distance of a trade
+    if not ok then return true end
+    return answer == true or answer == 1
+  end
+
+  local function stopGiving(why)
+    if not giving then return end
+    giving = nil
+    say(why)
+    fire("onQueueChanged")
+  end
+
+  local function giveTo(winner)
+    local mine, key, ended = giving, winner.key, false
+    mine.now = winner.name
+    local function over(result, problem)
+      ended = true
+      mine.now = nil
+      if result == "completed" then
+        mine.tries[key], mine.again[key] = nil, nil
+      else
+        mine.tries[key] = (mine.tries[key] or 0) + 1
+        mine.again[key] = GetTime() + CouncilSession.GIVE_AGAIN
+        -- (blocked, or nothing at all happened: this client may want a key press for every trade)
+        if result == "blocked" or result == "raised" or (result == "no window" and not problem) then mine.byHand = true end
+      end
+      if giving == mine then fire("onQueueChanged") end
+    end
+    local started = self.trade(winner.name, over)
+    if not started and not ended then over("not started") end
+    fire("onQueueChanged")
+  end
+
+  -- One look at who is next. pressed: the loot master pressed the button for this one.
+  local function giveStep(pressed)
+    if not session or session.id ~= giving.id then
+      giving = nil
+      return
+    end
+    local list = owedTo()
+    if #list == 0 then return stopGiving("every item is given.") end
+    local engine = trading()
+    if engine.running() then return end -- (its end leads to the next one)
+    if engine.isOpen() then
+      -- a winner opened the trade (or a window is still open): their items go in, two tries at most in one window
+      local with = engine.openWith(list)
+      if with and giving.loads < 2 then
+        giving.loads = giving.loads + 1
+        giveTo(with)
+      end
+      return
+    end
+    giving.loads = 0
+    if InCombatLockdown() or IsEncounterInProgress() or (giving.byHand and not pressed) then return end
+    local best
+    for _, winner in ipairs(list) do
+      local tries = giving.tries[winner.key] or 0
+      if winner.unit and (pressed or (tries < CouncilSession.GIVE_TRIES and GetTime() >= (giving.again[winner.key] or 0)))
+        and (not best or tries < (giving.tries[best.key] or 0)) and inReach(winner.unit) then
+        best = winner
+      end
+    end
+    if best then giveTo(best) end
+  end
+
+  local function giveTick(mine)
+    if giving ~= mine then return end
+    giveStep()
+    if giving == mine then C_Timer.After(1, function() giveTick(mine) end) end
+  end
+
+  -- The Give items button: starts it, or stops it (the next trade, while this client wants a press for each).
+  function self.giveItems()
+    if giving then
+      if giving.byHand then return giveStep(true) end
+      return stopGiving("Give items is off.")
+    end
+    if not session or session.state == "building" then return say("there is no session to give items from.") end
+    local mine = { id = session.id, tries = {}, again = {}, loads = 0 }
+    giving = mine
+    for _, item in ipairs(rolledFree()) do self.award(item.n, item.who) end
+    if #session.wonBy(SELF) > 0 then self.trade(SELF) end
+    if #owedTo() == 0 then return stopGiving("nobody waits for an item.") end
+    trading().listen()
+    giveTick(mine)
+    fire("onQueueChanged")
+  end
+
+  -- What Give items does now, for the status line; nil when it is off.
+  local function givingText()
+    if not giving then return nil end
+    if giving.now then return "Giving to " .. giving.now .. ". Both of you press Trade." end
+    if giving.byHand then return "Press Next trade." end
+    if InCombatLockdown() or IsEncounterInProgress() then return "Giving goes on after the fight." end
+    local far, ask = {}, {}
+    for _, winner in ipairs(owedTo()) do
+      local names = (giving.tries[winner.key] or 0) >= CouncilSession.GIVE_TRIES and ask or far
+      names[#names + 1] = winner.name
+    end
+    if #far > 0 then return "Come close to trade: " .. table.concat(far, ", ") .. "." end
+    return "Ask them to open a trade with you: " .. table.concat(ask, ", ") .. "."
+  end
+
+  -- What follows /im trade: the name of a player who won something; or all (Give items); or stop; nothing lists who has won what.
   function self.tradeCommand(argument)
     argument = string.gsub(argument or "", "^%s+", "")
     argument = string.gsub(argument, "%s+$", "")
     if argument == "" then return self.owed() end
     local word = string.lower(string.match(argument, "^%S+"))
-    if word == "stop" then return trading().stop() end
+    if word == "stop" then
+      if giving then stopGiving("Give items is off.") end
+      return trading().stop()
+    end
+    if word == "all" then return self.giveItems() end
     if tonumber(word) then
       return say("items are traded to the player who won them. Award the item first: /im award " .. word .. " <name>, then /im trade <name>.")
     end
@@ -2970,6 +3214,7 @@ function CouncilSession.new(context)
   -- the timeline, so a result file shows the game told it.
   function self.entered(initialLogin, reloading)
     trace("entered", nil, initialLogin and "login" or (reloading and "reload" or "other"))
+    if #(store().won or {}) > 0 then C_Timer.After(5, self.listWon) end -- (a list that was not started yet, after a /reload)
     if initialLogin and type(db.settings) == "table" and db.settings.quickSession ~= nil then
       db.settings.quickSession = nil
       fire("onQuickChanged")
@@ -3105,7 +3350,12 @@ function CouncilSession.new(context)
     }
     model.filed, model.filedWarn = filedLine()
     model.decision = decision()
+    model.addWon = self.addsWon()
+    if session and session.state ~= "building" then model.wonWaiting = #(store().won or {}) end
     if session then
+      model.giving = givingText()
+      model.giveByHand = giving and giving.byHand or nil
+      model.canGive = giving ~= nil or (session.state ~= "building" and (#owedTo() > 0 or #rolledFree() > 0))
       for _, entry in ipairs(session.items()) do
         model.items[#model.items + 1] = {
           n = entry.n, item = entry.item, name = entry.name or ("item " .. tostring(Council.itemId(entry.item))), quality = entry.quality or 1,

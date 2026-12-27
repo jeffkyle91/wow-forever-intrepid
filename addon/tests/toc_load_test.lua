@@ -572,7 +572,7 @@ test("/im award and /im trade answer on the whole addon: no session yet, and the
   game.say("trade stop")
   is_true(string.find(game.output(), "Trade: nothing is running.", 1, true) ~= nil)
   game.say("help")
-  is_true(string.find(game.output(), "/im award <item> <name>, /im trade <name>", 1, true) ~= nil)
+  is_true(string.find(game.output(), "/im award <item> <name>, /im trade <name or all>", 1, true) ~= nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
 end)
 
@@ -2120,4 +2120,101 @@ test("Test mode on five whole addons: the only officer's button on the Group tab
   is_true(string.find(old.printed[#old.printed], "(Test mode waits until then)", 1, true) ~= nil)
   old.say("")
   eq(string.find(old.output(), "error", 1, true), nil)
+end)
+
+test("A boss on five whole addons with buttons only: Test mode collects what can be traded, it lists itself, the top rolls get it by Give items, and it is logged", function()
+  local names = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Wren Calloway" }
+  local world = FakeChat.new()
+  local games, sent, trade = {}, {}, nil
+  local drops = {
+    [1] = { id = 25, name = "Worn Helm", bop = true, class = 4 }, [2] = { id = 26, name = "Bound Stone", bop = true, class = 12 },
+    [3] = { id = 27, name = "Plain Belt", class = 4 },
+  }
+  local bags = { [0] = {} }
+  local function linkOf(drop) return FakeTrade.link(drop.id, drop.name) end
+  for i, name in ipairs(names) do
+    sent[i] = {}
+    games[i] = load({ chat = world, name = name, raider = i > 1, prepare = function(g)
+      local env = g.env
+      if i == 1 then
+        trade = FakeTrade.install(g, { bags = bags })
+        local open = env.InitiateTrade
+        env.InitiateTrade = function(unit) trade.partner = env.GetUnitName(unit) return open(unit) end
+        env.C_TooltipInfo = { GetBagItem = function() return { lines = { { leftText = "You may trade this item with players for the next 3 hrs 59 min" } } } end }
+      end
+      env.UnitClass = function() return "Mage", "MAGE" end
+      env.UnitGUID = function(unit) local who = env.GetUnitName(unit) return who and ("Player-1-" .. string.byte(who, 1) .. #who) end
+      env.UnitIsGroupLeader = function(unit) return env.GetUnitName(unit) == names[1] end
+      env.IsInInstance = function() return true, "party" end
+      env.GetInstanceInfo = function() return "Test Mines", "party", 1, "Normal", 5, 0, false, 36, 5 end
+      env.GetLootRollItemLink = function(id) return linkOf(drops[id]) end
+      env.GetLootRollItemInfo = function(id) return 1, drops[id].name, 1, 2, drops[id].bop == true, true, true, false end
+      env.C_Item = env.C_Item or {}
+      env.C_Item.GetItemInfoInstant = function(id)
+        for _, drop in ipairs(drops) do if drop.id == id then return id, "Type", "Kind", "", 1, drop.class, 0 end end
+      end
+      env.RollOnLoot = function(id, kind)
+        sent[i][#sent[i] + 1] = id .. ":" .. kind
+        g.send("CANCEL_LOOT_ROLL", id)
+        if kind == 1 then
+          bags[0][id] = { id = drops[id].id, name = drops[id].name }
+          g.send("LOOT_ITEM_ROLL_WON", linkOf(drops[id]), 1, 1, 90, false)
+        end
+      end
+    end })
+  end
+  local lead = games[1]
+  local function press(game, label)
+    local button = buttonWith(game, label)
+    if not button then error("no button " .. label, 2) end
+    game.fire(button, "OnClick", "LeftButton")
+  end
+  lead.say("")
+  lead.say("session decided roll")
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  press(lead, "Test mode")
+  press(lead, "Turn on test mode")
+  world.advance(1)
+  for i = 2, 5 do press(games[i], "Pass on my rolls") end
+  world.advance(1)
+  for id = 1, 3 do for _, game in ipairs(games) do game.send("START_LOOT_ROLL", id, 60000, id) end end
+  world.advance(8)
+  deep_eq(sent, { { "1:1", "3:1" }, { "1:0", "3:0" }, { "1:0", "3:0" }, { "1:0", "3:0" }, { "1:0", "3:0" } })
+  -- both are on the list without a press, the stone is not
+  lead.fire(tabButton(lead, "Loot session"), "OnClick", "LeftButton")
+  world.advance(1)
+  local shown = table.concat(shownTexts(lead, lead.named.IntrepidManagerMain or lead.named.IntrepidManagerLootSession), "|")
+  is_true(string.find(shown, "1. Worn Helm", 1, true) ~= nil)
+  is_true(string.find(shown, "2. Plain Belt", 1, true) ~= nil)
+  eq(string.find(shown, "Bound Stone", 1, true), nil)
+  lead.say("session start 30 custom Test run")
+  world.advance(3)
+  games[2].say("respond 1 bis")
+  games[2].say("respond 2 pass")
+  games[3].say("respond 1 pass")
+  games[3].say("respond 2 up")
+  world.advance(2)
+  press(lead, "End session")
+  world.advance(3)
+  press(lead, "Give items")
+  world.advance(3)
+  is_true(trade.slots[1] ~= nil and string.find(trade.slots[1], "item:25:", 1, true) ~= nil)
+  eq(trade.partner, names[2])
+  trade.accept()
+  world.advance(5)
+  eq(trade.partner, names[3])
+  is_true(string.find(trade.slots[1], "item:27:", 1, true) ~= nil)
+  trade.accept()
+  world.advance(5)
+  local log = lead.env.IntrepidManagerDB.awards.log
+  eq(#log, 2)
+  deep_eq({ log[1].itemId, log[2].itemId }, { 25, 27 })
+  eq(buttonWith(lead, "Stop giving"), nil)
+  is_true(string.find(lead.output(), "every item is given.", 1, true) ~= nil)
+  for _, game in ipairs(games) do
+    eq(string.find(string.gsub(game.output(), "calls raised an error", ""), "error", 1, true), nil)
+    eq(game.env.IntrepidManagerDB.testModeErrors, nil)
+    eq((game.env.IntrepidManagerDB.rolltest or {}).errorCount, nil)
+    deep_eq(game.audit(), {})
+  end
 end)

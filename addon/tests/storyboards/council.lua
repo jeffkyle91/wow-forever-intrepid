@@ -70,6 +70,28 @@ return function(story)
   window.parts.hideMissing:GetScript("OnClick")(window.parts.hideMissing)
   story.snap("Hide no response ticked: only the answers")
 
+  -- Give items: rolled, then on its way
+  local rolledItems = {
+    item(1, "Fixture Bracers of Spirit", 4, { counts = { b = 2, u = 0, o = 0, p = 3, total = 5 }, asked = 5 }),
+    item(2, "Crown of the Lorem Ones", 4, { counts = { b = 0, u = 2, o = 0, p = 3, total = 5 }, asked = 5 }),
+  }
+  local rolled = {
+    { who = "Mirelle Dunmore", code = "b", label = "Best in slot", class = "PRIEST", note = "", roll = 88, topRoll = true },
+    { who = "Tavian Holt", code = "b", label = "Best in slot", class = "WARRIOR", note = "", roll = 41 },
+    { who = "Orla Fenwick", code = "p", label = "Pass", class = "MAGE", note = "" },
+  }
+  local over = { state = "closed", timer = 60, answers = 10, expected = 10, responders = 5, hellos = 5, group = 5, items = rolledItems, decision = "roll",
+    canGive = true, wonWaiting = 2, filed = groupModel.filed }
+  panel(over, { [1] = rolled })
+  story.snap("Decided by Roll, over: Give items gives each item to its top roll; two items won meanwhile wait for the next list")
+  over.giving, over.pending = "Giving to Mirelle Dunmore. Both of you press Trade.", 2
+  rolled[1].winner = true
+  panel(over, { [1] = rolled })
+  story.snap("Give items on: the status line says who is next")
+  over.giving, over.giveByHand, over.addWon = "Press Next trade.", true, false
+  panel(over, { [1] = rolled })
+  story.snap("A client that wants a press for each trade; Add what I win off")
+
   -- the answer window
   local function offers(rows, options)
     local game = story.reset({})

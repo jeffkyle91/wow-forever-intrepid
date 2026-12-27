@@ -13,7 +13,7 @@ local OFFICERS = { ["Jorren Ashvale"] = true }
 local function party(options)
   options = options or {}
   local world = FakeChat.new({ drop = options.drop })
-  local scene = { world = world, players = {}, leader = PEOPLE[1], inside = true, method = 3, officers = options.officers or OFFICERS }
+  local scene = { world = world, players = {}, leader = PEOPLE[1], inside = true, method = 3, items = {}, officers = options.officers or OFFICERS }
 
   local function build(player, game)
     local env, client = game.env, player.client
@@ -22,7 +22,17 @@ local function party(options)
     env.UnitIsGroupLeader = function(unit) return client.inGroup and nameOf(unit) == scene.leader end
     env.IsInInstance = function() return scene.inside, scene.inside and "party" or "none" end
     env.GetLootRollItemLink = function(id) return "|cff1eff00|Hitem:" .. id .. "::::::::70:::::|h[Thing]|h|r" end
-    env.GetLootRollItemInfo = function() return 1, "Thing", 1, 2, false, true, true, false end
+    -- scene.items[roll id] = { bop, class (the game's item class: 4 armor), asks (it asks before a Need: not tradable later) }
+    env.GetLootRollItemInfo = function(id)
+      local item = scene.items[id] or {}
+      return 1, item.name or "Thing", 1, 2, item.bop == true, true, true, false
+    end
+    env.C_Item = env.C_Item or {}
+    env.C_Item.GetItemInfoInstant = function(id)
+      local item = scene.items[id] or {}
+      if item.unknown then return nil end
+      return id, "Type", "Kind", "", 1, item.class or 4, 0
+    end
     env.GetActiveLootRollIDs = function() return {} end
     env.GetLootThreshold = function() return 2 end
     env.Enum.LootMethod = { Group = 3, Needbeforegreed = 4, Masterlooter = 2 }
@@ -30,6 +40,7 @@ local function party(options)
     env.RollOnLoot = function(id, kind)
       if player.blocked then return game.send("ADDON_ACTION_BLOCKED", "IntrepidManager", "RollOnLoot()") end
       player.sent[#player.sent + 1] = { id, kind }
+      if scene.items[id] and scene.items[id].asks and kind ~= 0 then return game.send("CONFIRM_LOOT_ROLL", id, kind, "Looting it will bind it to you.") end
       if not player.stuck then game.send("CANCEL_LOOT_ROLL", id) end
     end
     local ns = {}
@@ -123,7 +134,7 @@ test("one press by the officer opens a window for the four raiders; nobody passe
   scene.raiders(scene.press)
   scene.wait(1)
   scene.roll(102)
-  scene.wait(1)
+  scene.wait(2)
   scene.raiders(function(player)
     deep_eq(player.sent, { { 102, 0 } })
     eq(scene.label(player), "Stop passing")
@@ -151,13 +162,13 @@ test("it stays on past the arm's ten minutes while the leader's addon says so, a
   scene.start()
   scene.wait(1900)
   scene.roll(101)
-  scene.wait(1)
+  scene.wait(2)
   scene.each(function(player) eq(#player.sent, 1) end)
   scene.press(scene.lead)
   scene.wait(1)
   scene.start()
   scene.roll(102)
-  scene.wait(1)
+  scene.wait(2)
   scene.each(function(player) eq(#player.sent, 2) end)
   scene.clean()
 end)
@@ -168,7 +179,7 @@ test("a raider who presses Stop passing rolls as usual, alone, and the leader se
   scene.press(scene.players[3])
   scene.wait(1)
   scene.roll(101)
-  scene.wait(1)
+  scene.wait(2)
   eq(#scene.players[3].sent, 0)
   eq(#scene.players[2].sent, 1)
   eq(rowText(scene, 3), "not passing")
@@ -286,7 +297,7 @@ test("turned off in a boss fight: it goes out when the fight ends; a player who 
   scene.wait(1)
   is_true(scene.players[2].rolls.isArmed())
   scene.roll(101) -- (their addon tells of the pass: the leader's answers that it is off)
-  scene.wait(2)
+  scene.wait(4)
   scene.raiders(function(player) eq(player.rolls.isArmed(), false) end)
   scene.clean()
 end)
@@ -330,5 +341,60 @@ test("a raider's window has no list and no button for the priorities; the office
   eq(raider.game.visible(raider.panel.parts.main), false)
   eq(scene.title(raider), "Test mode is off.")
   is_true(raider.game.visible(raider.panel.parts.awards))
+  scene.clean()
+end)
+
+test("an item that binds and is no gear (Corruptor's Scourgestone) is left to everyone's own click: no Need, no pass", function()
+  local scene = party()
+  scene.items[101] = { name = "Bound Stone", bop = true, class = 12 }
+  scene.items[102] = { name = "Bound Helm", bop = true, class = 4 }
+  scene.start()
+  scene.roll(101)
+  scene.roll(102)
+  scene.wait(3)
+  deep_eq(scene.lead.sent, { { 102, 1 } }) -- (gear that binds can be traded for a while: collected as before)
+  scene.raiders(function(player) deep_eq(player.sent, { { 102, 0 } }) end)
+  scene.each(function(player) eq(scene.note(player), "Click yourself: Bound Stone.") end)
+  scene.send("CANCEL_LOOT_ROLL", 101) -- everyone clicked
+  scene.wait(1)
+  scene.each(function(player) eq(player.game.state(player.panel.parts.note).text, "") end)
+  scene.clean()
+end)
+
+test("an item the game asks the leader about cannot be traded later: the leader's Need is not confirmed and nobody's addon passes", function()
+  local scene = party()
+  scene.items[101] = { name = "Odd Hat", bop = true, class = 4, asks = true }
+  local confirmed = 0
+  scene.lead.game.env.ConfirmLootRoll = function() confirmed = confirmed + 1 end
+  scene.start()
+  scene.roll(101)
+  scene.wait(3)
+  eq(confirmed, 0)
+  scene.raiders(function(player) eq(#player.sent, 0) end)
+  scene.each(function(player) eq(scene.note(player), "Click yourself: Odd Hat.") end)
+  eq(rowText(scene, 1), "Need, 0 sent")
+  eq(rowText(scene, 2), "passing, 0 sent")
+  -- the same item from the next corpse: held at once
+  scene.send("CANCEL_LOOT_ROLL", 101)
+  scene.roll(101)
+  scene.wait(3)
+  scene.raiders(function(player) eq(#player.sent, 0) end)
+  -- only the leader's word counts, and only for that item
+  scene.items[103] = { name = "Fine Ring", bop = true, class = 4 }
+  scene.roll(103)
+  scene.wait(0.5)
+  scene.players[2].mode.onMessage("IMMode1", "H~1~nope~103", "PARTY", "Jorren Ashvale")
+  scene.wait(3)
+  scene.raiders(function(player) deep_eq(player.sent, { { 103, 0 } }) end)
+  scene.clean()
+end)
+
+test("an item the game does not know yet is treated as gear", function()
+  local scene = party()
+  scene.items[101] = { name = "New Thing", bop = true, unknown = true }
+  scene.start()
+  scene.roll(101)
+  scene.wait(3)
+  scene.each(function(player) eq(#player.sent, 1) end)
   scene.clean()
 end)

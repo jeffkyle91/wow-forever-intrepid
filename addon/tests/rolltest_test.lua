@@ -582,7 +582,8 @@ test("a call the game refuses is recorded with its error, and so are the game's 
   scene.game.send("ADDON_ACTION_BLOCKED", "IntrepidManager", "RollOnLoot()")
   scene.game.send("ADDON_ACTION_FORBIDDEN", "SomeOtherAddon", "Thing()")
   deep_eq(scene.db.rolltest.blocked[1], { t = scene.db.rolltest.blocked[1].t, e = "ADDON_ACTION_BLOCKED", ours = true, fn = "RollOnLoot()" })
-  eq(scene.db.rolltest.blocked[2].ours, nil)
+  eq(#scene.db.rolltest.blocked, 1) -- (another addon's is only counted)
+  eq(scene.db.rolltest.blockedOthers, 1)
   scene.game.advance(1)
   scene.game.send("UI_ERROR_MESSAGE", 51, "You can't do that right now.")
   scene.game.advance(5)
@@ -788,4 +789,17 @@ test("an error inside the recording is kept in the record and never reaches the 
   eq(scene.db.rolltest.errorCount, 1)
   is_true(string.find(scene.db.rolltest.lastError, "worse", 1, true) ~= nil)
   eq(#scene.said, 0)
+end)
+
+test("a full list keeps the newest rolls and drops the oldest", function()
+  local scene = setup()
+  local max = scene.ns.Game.RollTest.MAX_ROWS
+  for id = 1, max + 5 do
+    scene.start(id, 100000 + id, "Thing " .. id)
+    scene.game.send("CANCEL_LOOT_ROLL", id)
+  end
+  local rolls = scene.db.rolltest.rolls
+  eq(#rolls, max)
+  eq(rolls[max].rollId, max + 5)
+  eq(rolls[1].rollId, 6)
 end)

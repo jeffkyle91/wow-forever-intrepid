@@ -52,6 +52,19 @@ describe('transactional roster deletion dependency scan', () => {
     })
   }
 
+  test('blocks a character that recorded attendance names, played or as the main of an unlinked person, and an unreadable record', async () => {
+    const row = { name: 'Invented', category: 'in', credit: 1, characterId: 'other', characterName: 'Invented' }
+    await set('attendance/raid', { people: { 'uid:account': row, 'char:third': { ...row, characterId: 'fourth' } } })
+    await scan()
+    await rejects(scan('other'), 'Raid attendance references')
+    await rejects(scan('third'), 'Raid attendance references')
+    await rejects(db.runTransaction((tx) => scanRosterDeletionReferences(tx, guild, 'target', ['fourth'])), 'Raid attendance references')
+    await set('attendance/raid', { people: { 'uid:account': {} } })
+    await rejects(scan(), 'Raid attendance contains unreadable')
+    await set('attendance/raid', {})
+    await rejects(scan(), 'Raid attendance contains unreadable')
+  })
+
   test('blocks pending requests by main and character ID, but not completed requests', async () => {
     await set('characterRequests/request', { status: 'pending', kind: 'create-alt', mainId: 'target', characterId: 'other' })
     await rejects(scan(), 'Character requests references')

@@ -45,8 +45,10 @@
 --
 -- How the awards are decided (the loot owner's decision of 2026-11-16): the loot master's "Decided by" setting, council, roll or other,
 -- kept in IntrepidManagerDB.settings.decision until it is changed (through sessions, /reloads and logins). Each award records the
--- setting of the moment it is made (an award made again records it again); "council" when nothing was ever chosen. The council and its
--- voting windows are the same in every session.
+-- setting of the moment it is made (an award made again records it again); "council" when nothing was ever chosen. The council is the
+-- same in every session, but the voting window opens by itself only when Decided by is Council (the loot owner, 2026-12-27; since
+-- 0.0.58): the loot master's addon tells the group when it is not (B). Set to Council while answers are taken, it opens for everyone;
+-- set to Roll or Other, it closes. The Voting window button and /im votes open it in any session: the rolls are listed there.
 --
 -- Rolls (the loot owner's decisions of 2026-11-17): when the answers of a session close (its time ran out, or the loot master ended
 -- it) and "Decided by" is Roll, or when it is set to Roll after that, the loot master's addon rolls 1 to 100 for every raider who
@@ -61,6 +63,10 @@
 -- group and have the council's rank, unless "Add what I win" is off (IntrepidManagerDB.settings.addWon == false). Nothing starts by
 -- itself. While a session runs or is over, new wins wait (db.council.won: item ids and times) and go on the next list; a /reload
 -- keeps them too.
+--
+-- Ignored items (the loot owner, 2026-12-27; since 0.0.58; IntrepidManagerDB.settings.ignored: { { id, name, quality }, ... }): Ignore on an
+-- item of the list, or /im ignore [item]. What is ignored never goes on the list by itself, and Test mode leaves its rolls to the
+-- players (game/RollTest's ignores). Added by hand it is offered as any other item. Settings takes an item off again.
 --
 -- Give items (same request; self.giveItems): the winners get their items one after another. Decided by Roll, the top roll of every
 -- item not awarded yet wins it first. The addon opens the trade with the next winner in reach and puts their items in; a winner who
@@ -127,6 +133,7 @@ local RESEND_GAP = 10 -- seconds in which the same raider is not whispered the o
 
 CouncilSession.HELLO_TIME = 5 -- seconds after the start in which an addon that is there has said hello
 CouncilSession.TEST_KEEP = 12 * 3600 -- seconds the box Test session stays ticked: a forgotten one never marks another day's raid
+CouncilSession.MAX_IGNORED = 200 -- items ignored; one more drops the oldest
 CouncilSession.WON_KEEP = 4 * 3600 -- seconds a win waits for a list (the game's trade time, seen as 239 minutes)
 CouncilSession.WON_LOOKS = { 2, 5, 12 } -- seconds after a win when the bags are looked at
 CouncilSession.GIVE_AGAIN = 15 -- seconds until Give items tries the same winner again after a trade that came to nothing
@@ -175,7 +182,8 @@ function CouncilSession.new(context)
   local rosters = {} -- who each session asked: id -> { { who, class }, ... } (the group at the start; kept with the saved session)
   -- The votes of each session this client knows: id -> { votes (a core/Votes board), master (who sent the council), voting (true: the
   -- loot master sent a council, so answers and votes go to the group chat), answers (n -> key -> { who, code, label, note, at, key }:
-  -- the candidates as this client heard them), awards (n -> winner), ended, opened }. Since 0.0.31 the saved session keeps what a
+  -- the candidates as this client heard them), awards (n -> winner), ended, opened (the voting window opened by itself), decided ("roll"
+  -- or "other" when the loot master said so, nil for Council) }. Since 0.0.31 the saved session keeps what a
   -- session needs of its board (see the top of the file); before, they were in memory only.
   local boards = {}
   -- Kept across a /reload (see the top of the file): the saved copy of the loot master's session, the restored session whose offers go
@@ -422,6 +430,19 @@ function CouncilSession.new(context)
     keepOffers()
   end
 
+  -- The voting window opens by itself, once a session, for an open offer of a session decided by Council.
+  local function openVoting(sid)
+    local board = boards[sid]
+    if not board or not board.voting or board.opened or board.decided then return end
+    for _, offer in ipairs(offers.open()) do
+      if offer.sid == sid then
+        board.opened = true
+        fire("onVotingOpen", sid)
+        return
+      end
+    end
+  end
+
   -- An offer comes on the group chat; since 0.0.31 also by whisper from a member of the group (the loot master sends the open offers to
   -- a raider who joined late or came back after a /reload).
   local function handleOffer(head, sender, whispered)
@@ -456,11 +477,7 @@ function CouncilSession.new(context)
     say("item " .. head.n .. ": " .. itemText(head.item, head.name) .. " - answer with /im respond " .. head.n .. " bis, up, os or pass [note]")
     fire("onOffer", offer)
     -- A session with a council: everyone gets the voting window too, once (the loot master's own window shows the votes).
-    local board = boards[head.sid]
-    if board and board.voting and not board.opened then
-      board.opened = true
-      fire("onVotingOpen", head.sid)
-    end
+    openVoting(head.sid)
     keepOffers()
   end
 
@@ -514,6 +531,21 @@ function CouncilSession.new(context)
     if ownSession(head.sid) or not fromMaster(head.sid, sender) then return end
     if whispered and not unitFor(sender) then return end
     boardOf(head.sid, true).test = true
+    keepOffers()
+  end
+
+  -- The loot master says how the session is decided (B; see the top of the file).
+  local function handleDecided(head, sender, whispered)
+    if ownSession(head.sid) or not fromMaster(head.sid, sender) then return end
+    if whispered and not unitFor(sender) then return end
+    local board = boardOf(head.sid, true)
+    board.decided = head.decision ~= "council" and head.decision or nil
+    if not board.decided then
+      openVoting(head.sid)
+    elseif board.opened then
+      board.opened = nil
+      fire("onVotingClose", head.sid)
+    end
     keepOffers()
   end
 
@@ -708,6 +740,8 @@ function CouncilSession.new(context)
       handleCouncil(head, sender, whispered)
     elseif head.kind == "T" and (fromGroup or whispered) then
       handleTest(head, sender, whispered)
+    elseif head.kind == "B" and (fromGroup or whispered) then
+      handleDecided(head, sender, whispered)
     elseif head.kind == "W" and (chat == "WHISPER" or fromGroup) then
       handleVote(head, sender, fromGroup)
     elseif head.kind == "A" and (fromGroup or whispered) then
@@ -1198,7 +1232,7 @@ function CouncilSession.new(context)
           data = { master = offer.master, offers = {} }
           local board = boards[offer.sid]
           if board then
-            data.voting, data.opened, data.test = board.voting or nil, board.opened or nil, board.test
+            data.voting, data.opened, data.test, data.decided = board.voting or nil, board.opened or nil, board.test, board.decided
             data.council, data.votes, data.answers, data.awards = board.votes.council(), board.votes.list(), board.answers, board.awards
           end
           sessions[offer.sid] = data
@@ -1374,6 +1408,101 @@ function CouncilSession.new(context)
     fire("onQueueChanged")
   end
 
+  -- Ignored items (see the top of the file): the saved list, or an empty one.
+  local function ignoredList()
+    local list = type(db.settings) == "table" and db.settings.ignored or nil
+    return type(list) == "table" and list or {}
+  end
+
+  function self.isIgnored(itemId)
+    for _, entry in ipairs(ignoredList()) do
+      if type(entry) == "table" and entry.id == itemId then return true end
+    end
+    return false
+  end
+
+  -- info: { item, name, quality }. It goes off the list being built and out of the wins that wait for one.
+  local function ignore(info)
+    local id = Council.itemId(info.item)
+    if not id then return end
+    if type(db.settings) ~= "table" then db.settings = {} end
+    local list = ignoredList()
+    db.settings.ignored = list
+    if self.isIgnored(id) then
+      say(itemText(info.item, info.name) .. " is ignored already.")
+    else
+      list[#list + 1] = { id = id, name = info.name, quality = info.quality or qualityOf(info.item) }
+      while #list > CouncilSession.MAX_IGNORED do table.remove(list, 1) end
+      say(itemText(info.item, info.name) .. " is ignored from now on. Settings lists what you ignore.")
+    end
+    if session and session.state == "building" then
+      for n = session.count(), 1, -1 do
+        local entry = session.item(n)
+        if entry and Council.itemId(entry.item) == id then session.remove(n) end
+      end
+    end
+    local won = store().won or {}
+    for i = #won, 1, -1 do
+      if type(won[i]) == "table" and won[i].id == id then table.remove(won, i) end
+    end
+  end
+
+  -- The Ignore button of item n of the list.
+  function self.ignoreItem(n)
+    local entry = session and session.state == "building" and session.item(n) or nil
+    if not entry then return end
+    ignore(entry)
+    fire("onQueueChanged")
+    fire("onIgnored")
+  end
+
+  function self.unignore(itemId)
+    local list = ignoredList()
+    for i = #list, 1, -1 do
+      local entry = list[i]
+      if type(entry) == "table" and entry.id == itemId then
+        table.remove(list, i)
+        say((entry.name or ("item " .. tostring(itemId))) .. " is no longer ignored.")
+      end
+    end
+    fire("onIgnored")
+  end
+
+  -- What Settings lists, A to Z: { { id, name, quality, icon }, ... }.
+  function self.ignoredModel()
+    local rows = {}
+    for _, entry in ipairs(ignoredList()) do
+      if type(entry) == "table" and type(entry.id) == "number" then
+        rows[#rows + 1] = { id = entry.id, name = type(entry.name) == "string" and entry.name or ("item " .. entry.id),
+          quality = type(entry.quality) == "number" and entry.quality or 1, icon = iconOf("item:" .. entry.id) }
+      end
+    end
+    table.sort(rows, function(a, b)
+      if a.name ~= b.name then return a.name < b.name end
+      return a.id < b.id
+    end)
+    return rows
+  end
+
+  -- /im ignore [item] ignores the shift-clicked items; /im ignore lists them; /im ignore remove <number> takes one off again.
+  function self.ignoreCommand(text)
+    local infos = Wire.itemInfos(text)
+    if #infos == 0 then
+      for _, item in ipairs(Wire.itemStrings(text)) do infos[#infos + 1] = { item = item } end
+    end
+    if #infos > 0 then
+      for _, info in ipairs(infos) do ignore(info) end
+      fire("onQueueChanged")
+      return fire("onIgnored")
+    end
+    local rows = self.ignoredModel()
+    local n = tonumber(string.match(string.lower(text or ""), "^%s*remove%s+(%d+)"))
+    if n and rows[n] then return self.unignore(rows[n].id) end
+    if #rows == 0 then return say("no item is ignored. /im ignore [item] ignores one: shift-click it into the command.") end
+    for i, row in ipairs(rows) do say(i .. ". " .. row.name) end
+    say("/im ignore remove <number> takes one off.")
+  end
+
   -- The wins that are not on a list yet go on it (see the top of the file). Returns how many were added.
   function self.listWon()
     local saved = store()
@@ -1453,7 +1582,7 @@ function CouncilSession.new(context)
 
   -- This player won an item by a roll (name: from its link). It is in the bags a moment later.
   function self.wonItem(itemId, name)
-    if type(itemId) ~= "number" or not self.addsWon() or not IsInGroup() or not self.audience().byRank then return end
+    if type(itemId) ~= "number" or self.isIgnored(itemId) or not self.addsWon() or not IsInGroup() or not self.audience().byRank then return end
     local ok, leads = pcall(UnitIsGroupLeader, "player")
     if not ok or leads ~= true then return end
     local saved = store()
@@ -1618,6 +1747,7 @@ function CouncilSession.new(context)
     local board = boards[current.id]
     for _, text in ipairs(Wire.council(current.id, board and board.votes.council() or {})) do ensureOutbox().push(text, chat, target) end
     if testIds[current.id] then ensureOutbox().push(Wire.test(current.id), chat, target) end
+    if decision() ~= "council" then ensureOutbox().push(Wire.decided(current.id, decision()), chat, target) end
     for _, entry in ipairs(current.items()) do
       ensureOutbox().push(function()
         local left = session == current and current.remaining() or nil
@@ -3125,7 +3255,9 @@ function CouncilSession.new(context)
         if data.test == true then boardOf(sid, true).test = true end
         if data.voting == true then
           local board = boardOf(sid, true)
-          board.master, board.voting, board.opened = data.master, true, true
+          board.master, board.voting = data.master, true
+          board.decided = (data.decided == "roll" or data.decided == "other") and data.decided or nil
+          board.opened = board.decided == nil or nil
           board.votes.setCouncil(council)
           for _, vote in ipairs(votes) do board.votes.vote(vote.n, vote.voter, vote.target) end
           -- the answers heard (the voting window's candidates) and the awards
@@ -3229,7 +3361,7 @@ function CouncilSession.new(context)
       end
     end
     local board = boards[lastSid]
-    if board and board.voting then fire("onVotingOpen", lastSid) end
+    if board and board.voting and not board.decided then fire("onVotingOpen", lastSid) end
   end
 
   -- Bring back what this character's saved sessions hold (at login, once). A saved session that does not read, is older than 12 hours
@@ -3281,7 +3413,11 @@ function CouncilSession.new(context)
     end
     if not DECISION_LABEL[word] then return say("decided takes council, roll or other.") end
     if type(db.settings) ~= "table" then db.settings = {} end
+    local before = decision()
     db.settings.decision = word
+    if word ~= before and session and session.state == "running" and not soloIds[session.id] and groupChat() then
+      ensureOutbox().push(Wire.decided(session.id, word), groupChat())
+    end
     say("awards from now on are recorded as decided by " .. DECISION_LABEL[word] .. ". It stays until you change it.")
     if word == "roll" and session and session.state == "closed" then rollItems(session) end
     fire("onQueueChanged")

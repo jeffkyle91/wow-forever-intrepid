@@ -87,6 +87,7 @@ local function setup(options)
       scene.minimapHidden = not shown
     end,
     quickReset = function() record("quickReset") end,
+    unignore = function(id) record("unignore", id) end,
     answers = function() record("answers") return options.answers end,
     voting = function() record("voting") return options.voting end,
   }
@@ -1346,6 +1347,30 @@ test("Priorities: compact and roomy, the top row and the lists hold together in 
         end
       end
     end
+    deep_eq(scene.errors, {})
+  end
+end)
+
+test("Settings: the ignored items under the rest, each with an x; none, or a raider, shows no list; a long one scrolls inside the page", function()
+  local Layout = dofile("tests/support/layout.lua")
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local ignored = {}
+    for i = 1, 30 do ignored[i] = { id = 500 + i, name = "Old Key of the Very Long Forgotten Name " .. i, quality = 2, icon = 133000 } end
+    local shownModel = { minimapShown = true, version = "0.0.58", quick = { on = false }, ignored = ignored }
+    local scene = setup({ density = density, models = { settings = shownModel } })
+    scene.main.open("settings")
+    local settings = scene.parts.settings
+    eq(text(scene, settings.ignoredHead), "IGNORED ITEMS")
+    is_true(visible(scene, settings.ignoredHead))
+    local layout = Layout.new(scene.game)
+    is_true(layout.rect(settings.ignoredHead).top < layout.rect(settings.help).bottom)
+    is_true(layout.rect(settings.ignoredList.frame).bottom > layout.rect(scene.parts.pages.settings).bottom)
+    press(scene, settings.ignoredRows[2].remove)
+    deep_eq(scene.calls[#scene.calls - 1], { "unignore", 502 })
+    shownModel.ignored = {}
+    press(scene, settings.ignoredRows[1].remove)
+    eq(visible(scene, settings.ignoredHead), false)
+    eq(visible(scene, settings.ignoredList.frame), false)
     deep_eq(scene.errors, {})
   end
 end)

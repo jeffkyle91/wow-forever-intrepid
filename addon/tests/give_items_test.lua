@@ -622,3 +622,77 @@ test("a raider who is offline, or without the addon, holds nobody up; nothing is
   eq(answeredLines(alone), 1)
   eq(alone.council().masterModel().hellos, 1)
 end)
+
+-- Ignored items (since 0.0.58): the Ignore button of the list, /im ignore, Settings.
+
+test("Ignore on the list: every one of that item goes off it and never comes back by itself; added by hand it does; Settings takes it off", function()
+  local scene = party({})
+  local council = scene.council()
+  for i, id in ipairs({ 201, 202, 201 }) do
+    scene.bags[0][i] = { id = id, name = "Thing " .. id, bound = true, line = true }
+    council.wonItem(id)
+  end
+  scene.wait(13)
+  eq(scene.items(), "201 202 201")
+  council.ignoreItem(1)
+  eq(scene.items(), "202")
+  is_true(scene.said("is ignored from now on. Settings lists what you ignore."))
+  -- won again, and once more after a /reload: never listed, and nothing waits
+  scene.bags[0][4] = { id = 201, name = "Thing 201", bound = true, line = true }
+  council.wonItem(201)
+  scene.wait(13)
+  eq(scene.items(), "202")
+  eq(council.masterModel().wonWaiting, 0)
+  scene.reload()
+  council = scene.council()
+  council.wonItem(201)
+  scene.wait(13)
+  eq(string.find(scene.items(), "201", 1, true), nil)
+  deep_eq(council.ignoredModel(), { { id = 201, name = "Thing 201", quality = 3, icon = "Interface\\Icons\\INV_Misc_QuestionMark" } })
+  -- by hand it goes on as any other
+  council.bags("")
+  council.bag("all")
+  is_true(string.find(scene.items(), "201", 1, true) ~= nil)
+  -- off the ignored items: the next win is listed again
+  council.unignore(201)
+  deep_eq(council.ignoredModel(), {})
+  eq(council.isIgnored(201), false)
+end)
+
+test("ignored while a session is on: a win that waits for the next list is dropped; the items on offer stay", function()
+  local scene = party({ bags = three(), decision = "council" })
+  local council = scene.council()
+  council.bags("")
+  council.bag("all")
+  council.command("start 60")
+  scene.wait(3)
+  scene.bags[0][4] = { id = 101, name = "Thing 101", bound = true, line = true }
+  council.wonItem(101)
+  eq(council.masterModel().wonWaiting, 1)
+  council.ignoreItem(1) -- (the button is not there once it started)
+  eq(council.isIgnored(101), false)
+  council.ignoreCommand("|cff0070dd|Hitem:101::::::::70:::::|h[Thing 101]|h|r")
+  eq(council.masterModel().wonWaiting, 0)
+  eq(scene.items(), "101 102 103")
+end)
+
+test("/im ignore: several links at once, the list A to Z, and remove by its number; the same item twice is one", function()
+  local scene = party({})
+  local council = scene.council()
+  council.ignoreCommand("")
+  is_true(scene.said("no item is ignored."))
+  local function link(id, name) return "|cff0070dd|Hitem:" .. id .. "::::::::70:::::|h[" .. name .. "]|h|r" end
+  council.ignoreCommand(link(302, "Zinc Bar") .. " " .. link(301, "Amber Key"))
+  council.ignoreCommand(link(302, "Zinc Bar"))
+  is_true(scene.said("is ignored already."))
+  local names = {}
+  for i, row in ipairs(council.ignoredModel()) do names[i] = row.name end
+  deep_eq(names, { "Amber Key", "Zinc Bar" })
+  council.ignoreCommand("remove 1")
+  is_true(scene.said("Amber Key is no longer ignored."))
+  deep_eq({ council.isIgnored(301), council.isIgnored(302) }, { false, true })
+  -- a saved list that does not read is no list
+  scene.master.db.settings.ignored = "x"
+  deep_eq(council.ignoredModel(), {})
+  eq(council.isIgnored(302), false)
+end)

@@ -41,6 +41,7 @@
 -- (why: nil for a typed off), "sent", "blocked", "left" (why: the item id) and "clicked"; test.counts(since) counts what an arm sent.
 -- An item that cannot be traded afterwards is never answered by an arm (0.0.54): one that binds and is no weapon or armor, one the
 -- game asks "Looting it will bind it to you" about (unless the arm was typed with confirm), and one test.hold(itemId) was told of.
+-- Nor is an item the player ignores (0.0.58): test.ignores(itemId), set by the main file, says so.
 -- test.toClick() names the open ones. test.onWin(itemId, name) hears every roll this player wins.
 
 local _, ns = ...
@@ -60,7 +61,7 @@ RollTest.QUESTION_WINDOW = 1 -- seconds after this test's roll in which the game
 RollTest.BAG_WAIT = 2 -- seconds after a win until the bags are read
 RollTest.CORPSE_WINDOW = 900 -- seconds after a roll ended in which its item seen in a loot window is noted
 RollTest.REPORT_ROLLS = 6
-RollTest.HOLD = 15 -- seconds in which a roll on an item another client says cannot be traded later is left to the player
+RollTest.HOLD = 15 -- seconds in which a roll on an item another client leaves to every player is left to this one
 
 -- The game's roll types (RollOnLoot, LOOT_ITEM_ROLL_WON, CONFIRM_LOOT_ROLL). Disenchant is never sent by this test.
 RollTest.TYPES = { pass = 0, need = 1, greed = 2, transmog = 4 }
@@ -434,15 +435,22 @@ function RollTest.new(context)
   end
 
   -- A roll no arm answers: the player clicks it. Said once, and kept in the record.
+  local LEFT = { ignored = " is on your ignored items.", held = " is left to every player." }
   local function leave(rollId, roll, why)
     if roll.left then return end
     roll.left = why
-    say(linkText(rollId, roll) .. " cannot be traded later. Click its roll yourself.")
+    say(linkText(rollId, roll) .. (LEFT[why] or " cannot be traded later.") .. " Click its roll yourself.")
     changed("left", roll.itemId)
   end
 
-  -- Another client saw the game ask about this item (it cannot be traded later): this client's arm leaves its open rolls to the
-  -- player, and the ones that start in the next seconds.
+  local function ignored(roll)
+    if not self.ignores or not roll.itemId then return false end
+    local ok, answer = pcall(self.ignores, roll.itemId)
+    return ok and answer == true
+  end
+
+  -- Another client leaves this item's roll to every player (it cannot be traded later, or the leader ignores it): this client's arm
+  -- leaves its open rolls to the player, and the ones that start in the next seconds.
   local held = {} -- itemId -> when
   function self.hold(itemId)
     held[itemId] = now()
@@ -482,6 +490,7 @@ function RollTest.new(context)
     end
     roll.armed = kind
     if boundForGood(roll) then return leave(rollId, roll, "bound") end
+    if ignored(roll) then return leave(rollId, roll, "ignored") end
     if held[roll.itemId or 0] and now() - held[roll.itemId] <= RollTest.HOLD then return leave(rollId, roll, "held") end
     if delay <= 0 then
       act(rollId, kind, "armed", 0)

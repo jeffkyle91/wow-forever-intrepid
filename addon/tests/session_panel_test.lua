@@ -53,7 +53,7 @@ local function setup(options)
       return scene.model
     end,
     rows = function(n) return scene.answers[n] or {} end,
-    bags = record("bags"), remove = record("remove"), start = record("start"), finish = record("finish"), reset = record("reset"),
+    bags = record("bags"), remove = record("remove"), ignore = record("ignore"), start = record("start"), finish = record("finish"), reset = record("reset"),
     award = record("award"), unaward = record("unaward"), trade = record("trade"), versions = record("versions"),
     importNight = record("importNight"), exportAwards = record("exportAwards"), history = record("history"), vote = record("vote"),
     decide = record("decide"),
@@ -813,4 +813,17 @@ test("Decided by Roll: the ROLL column shows each raider's roll, the top one in 
   scene.panel.update(scene.model)
   eq(shown(scene, scene.parts.headRoll), false)
   deep_eq(scene.errors, {})
+end)
+
+test("Ignore is on every item before the start, where the count shows after it; a press names the item", function()
+  local scene = setup({ model = model("building", 2) })
+  scene.panel.show()
+  local row = scene.parts.leftRows[2]
+  eq(shown(scene, row.ignore), true)
+  eq(text(scene, row.ignore), "Ignore")
+  press(scene, row.ignore)
+  deep_eq(scene.calls, { { "ignore", 2 } })
+  scene.model = model("running", 2)
+  scene.panel.update(scene.model)
+  eq(shown(scene, row.ignore), false)
 end)

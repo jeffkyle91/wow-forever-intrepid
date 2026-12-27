@@ -2099,12 +2099,17 @@ test("Test mode on five whole addons: the only officer's button on the Group tab
   deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
   local texts = table.concat(shownTexts(lead, lead.named.IntrepidManagerTestPanel), "|")
   is_true(string.find(texts, "passing, 1 sent", 1, true) ~= nil)
+  -- an item the leader ignores: nobody's addon answers its roll
+  lead.say("ignore |cff1eff00|Hitem:25::::::::70:::::|h[Worn Shortsword]|h|r")
+  roll(9)
+  deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
+  for _, game in ipairs(games) do game.send("CANCEL_LOOT_ROLL", 9) end
   press(lead, "Turn off test mode")
   world.advance(1)
   roll(8)
   deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
   press(lead, "My roll results")
-  is_true(string.find(lead.output(), "2 rolls seen; this client answered 0 typed and 1 armed", 1, true) ~= nil)
+  is_true(string.find(lead.output(), "3 rolls seen; this client answered 0 typed and 1 armed", 1, true) ~= nil)
   press(lead, "Send test awards")
   press(lead, "Clear test data")
   for i, game in ipairs(games) do
@@ -2330,4 +2335,71 @@ test("on the whole addon, a test session: TEST in both histories, out of the usu
     eq(string.find(game.output(), "error", 1, true), nil)
     deep_eq(game.audit(), {})
   end
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- Build 0.0.58 on the whole addon: the voting window only for Council, and the ignored items
+-------------------------------------------------------------------------------------------------------------
+
+test("on the whole addon: a session decided by Roll opens no voting window for a raider, Council does; the button opens it in both", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local master = load({ chat = world, prepare = prepare })
+  local raider = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = prepare })
+  world.advance(100)
+  local function votes(game)
+    local window = game.named.IntrepidManagerVoting
+    return window ~= nil and game.visible(window)
+  end
+  master.say("session decided roll")
+  master.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r")
+  master.say("session start 60 custom Practice Hall")
+  world.advance(3)
+  is_true(raider.visible(raider.named.IntrepidManagerOffers))
+  eq(votes(raider), false)
+  raider.say("votes")
+  is_true(votes(raider))
+  raider.named.IntrepidManagerVoting:Hide()
+  master.say("session decided council")
+  world.advance(1)
+  is_true(votes(raider))
+  master.say("session decided other")
+  world.advance(1)
+  eq(votes(raider), false)
+  for _, game in ipairs({ master, raider }) do
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+test("on the whole addon: Ignore on an item of the list, Settings lists it and its x takes it off; a raider's Settings has no such list", function()
+  local game = loadWithMain()
+  game.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r |cff1eff00|Hitem:402::::::::70:::::|h[Old Key]|h|r")
+  game.say("session")
+  game.fire(buttonWith(game, "Ignore"), "OnClick", "LeftButton")
+  local settings = game.env.IntrepidManagerDB.settings
+  deep_eq(settings.ignored, { { id = 401, name = "Crown 401", quality = 4 } })
+  local panel = table.concat(shownTexts(game, game.named.IntrepidManagerLootSession), "|")
+  eq(string.find(panel, "Crown 401", 1, true), nil)
+  is_true(string.find(panel, "1. Old Key", 1, true) ~= nil)
+  game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  local texts = table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|")
+  is_true(string.find(texts, "IGNORED ITEMS", 1, true) ~= nil and string.find(texts, "Crown 401", 1, true) ~= nil)
+  game.say("ignore |cff1eff00|Hitem:402::::::::70:::::|h[Old Key]|h|r") -- (typed while Settings is open: it is listed at once)
+  is_true(string.find(table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|"), "Old Key", 1, true) ~= nil)
+  game.fire(buttonWith(game, "x"), "OnClick", "LeftButton")
+  deep_eq(settings.ignored, { { id = 402, name = "Old Key", quality = 2 } })
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+  local raider = loadWithMain({ raider = true })
+  raider.env.IntrepidManagerDB.settings = { ignored = { { id = 401, name = "Crown 401", quality = 4 } } }
+  raider.say("")
+  raider.fire(tabButton(raider, "Settings"), "OnClick", "LeftButton")
+  eq(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|"), "IGNORED ITEMS", 1, true), nil)
 end)

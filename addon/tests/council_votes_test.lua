@@ -41,7 +41,7 @@ local function client(world, name, guild)
     out = function(text) mine.said[#mine.said + 1] = text end, db = mine.db, version = "0.0.27", sid = name == MASTER and "ml" or "rd",
     exchange = mine.exchange,
   })
-  for _, hook in ipairs({ "onOffer", "onVotes", "onVotingOpen", "onAwarded" }) do
+  for _, hook in ipairs({ "onOffer", "onVotes", "onVotingOpen", "onVotingClose", "onAwarded" }) do
     mine.council.hooks[hook] = function(...) mine.events[#mine.events + 1] = { hook, ... } end
   end
   mine.council.listen()
@@ -577,4 +577,58 @@ test("atCouncilRank: Officer Alt and higher are, lower ranks are not, and a name
   -- outside a guild nothing is known
   local alone = trio({ ranks = {} })
   eq(alone.master.council.atCouncilRank(OFFICER), nil)
+end)
+
+-- The voting window opens by itself only for a session decided by Council (since 0.0.58).
+
+test("Decided by Roll or Other: nobody's voting window opens by itself; /im votes still opens it, with the candidates", function()
+  for _, word in ipairs({ "roll", "other" }) do
+    local scene = trio()
+    scene.master.council.decide(word)
+    start(scene, 60, 101, 102)
+    for _, mine in ipairs({ scene.officer, scene.raider }) do
+      eq(count(mine, "onOffer"), 2) -- (the answer window opens as before)
+      eq(count(mine, "onVotingOpen"), 0)
+    end
+    scene.raider.council.respond("1 up")
+    scene.world.advance(1)
+    deep_eq(board(scene.officer, 1), { "Mirelle Dunmore Upgrade 0" })
+    scene.officer.council.openVoting()
+    eq(count(scene.officer, "onVotingOpen"), 1)
+  end
+end)
+
+test("set to Council while answers are taken it opens for everyone, once; set to Roll it closes; after the end nothing opens or closes", function()
+  local scene = trio()
+  scene.master.council.decide("roll")
+  start(scene, 60, 101)
+  scene.master.council.decide("council")
+  scene.world.advance(1)
+  eq(count(scene.raider, "onVotingOpen"), 1)
+  scene.master.council.decide("council") -- (no change)
+  scene.world.advance(1)
+  eq(count(scene.raider, "onVotingOpen"), 1)
+  scene.master.council.decide("roll")
+  scene.world.advance(1)
+  deep_eq({ count(scene.raider, "onVotingOpen"), count(scene.raider, "onVotingClose") }, { 1, 1 })
+  scene.master.council.decide("other") -- (closed already)
+  scene.world.advance(1)
+  eq(count(scene.raider, "onVotingClose"), 1)
+  scene.master.council.finish()
+  scene.world.advance(1)
+  scene.master.council.decide("council")
+  scene.world.advance(1)
+  deep_eq({ count(scene.raider, "onVotingOpen"), count(scene.raider, "onVotingClose") }, { 1, 1 })
+  eq(count(scene.master, "onVotingClose"), 0)
+end)
+
+test("only the loot master's word on it counts; a loot master of an older build says nothing, which is Council", function()
+  local scene = trio()
+  start(scene, 60, 101)
+  eq(count(scene.raider, "onVotingOpen"), 1)
+  local sid = scene.master.council.session().id
+  scene.raider.game.send("CHAT_MSG_ADDON", "IMC1", "B~1~" .. sid .. "~r", "PARTY", OFFICER)
+  eq(count(scene.raider, "onVotingClose"), 0)
+  scene.raider.game.send("CHAT_MSG_ADDON", "IMC1", "B~1~" .. sid .. "~r", "PARTY", MASTER)
+  eq(count(scene.raider, "onVotingClose"), 1)
 end)

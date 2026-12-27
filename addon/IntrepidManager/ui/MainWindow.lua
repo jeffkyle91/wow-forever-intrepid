@@ -834,9 +834,10 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
-  -- Settings: Quick Session Mode (the loot master's only), the minimap button, the key, the version and the typed commands. (The
+  -- Settings: Quick Session Mode and the ignored items (the loot master's only; the items when there are any), the minimap button, the
+  -- key, the version and the typed commands. (The
   -- council rank is not a setting: it is fixed in the addon, and the Group tab shows it.)
-  local function buildSettings(page, width)
+  local function buildSettings(page, width, pageHeight)
     local resetWidth = 90
     local quickHead = line(page, "QUICK SESSION MODE", pad, pad, width, "gold")
     local quickState = line(page, "", pad, pad, width - resetWidth - gap * 2)
@@ -864,7 +865,56 @@ function MainWindow.new(kit, callbacks, options)
     y = y + header + 2
     local helpLine = line(page, HELP_LINE, pad, y, width, "muted")
     at(helpLine, y)
-    parts.settings = { minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
+    y = y + header + gap * 4
+    -- the ignored items, in what is left of the page
+    local ignoredHead = line(page, "IGNORED ITEMS", pad, y, width, "gold")
+    at(ignoredHead, y)
+    y = y + header + 2
+    local ignoredRow, ignoredWidth = m.itemRow, math.min(width, roomy and 420 or 330)
+    local ignoredShown = math.max(2, math.floor((pageHeight - pad * 2 - quickHeight - y) / ignoredRow))
+    local ignoredList = kit.scrollList(page, ignoredWidth, ignoredShown * ignoredRow)
+    at(ignoredList.frame, y)
+    local ignoredRows = {}
+    local function ignoredAt(i)
+      if ignoredRows[i] then return ignoredRows[i] end
+      local row = { frame = CreateFrame("Frame", nil, ignoredList.content) }
+      row.frame:SetSize(ignoredWidth - m.bar - 2, ignoredRow)
+      row.frame:SetPoint("TOPLEFT", 0, -(i - 1) * ignoredRow)
+      kit.fill(row.frame, i % 2 == 1 and colors.panel or colors.panelAlt)
+      row.icon = kit.icon(row.frame, ignoredRow - 4, 1, nil)
+      row.icon:SetPoint("LEFT", gap, 0)
+      row.nameWidth = ignoredWidth - m.bar - 2 - (ignoredRow - 4) * 2 - gap * 4
+      row.name = kit.label(row.frame, "", { width = row.nameWidth })
+      row.name:SetPoint("LEFT", row.icon, "RIGHT", gap, 0)
+      row.remove = kit.button(row.frame, "x", { width = ignoredRow - 4 })
+      row.remove:SetHeight(ignoredRow - 4)
+      row.remove:SetPoint("RIGHT", -gap, 0)
+      row.remove:SetScript("OnClick", kit.safe(function()
+        if row.id then ask("unignore", row.id) end
+        if painters.settings then painters.settings() end
+      end))
+      ignoredRows[i] = row
+      return row
+    end
+    local function paintIgnored(items)
+      ignoredHead:SetShown(#items > 0)
+      ignoredList.frame:SetShown(#items > 0)
+      for i, item in ipairs(items) do
+        local row = ignoredAt(i)
+        row.id = item.id
+        row.frame:Show()
+        kit.setIcon(row.icon, item.quality or 1, item.icon)
+        local color = ns.UI.Kit.qualityColor(item.quality or 1)
+        row.name:SetText(kit.fit(tostring(item.name), row.nameWidth))
+        row.name:SetTextColor(color[1], color[2], color[3])
+      end
+      for i = #items + 1, #ignoredRows do
+        ignoredRows[i].id = nil
+        ignoredRows[i].frame:Hide()
+      end
+      ignoredList.setContentHeight(#items * ignoredRow)
+    end
+    parts.settings = { ignoredHead = ignoredHead, ignoredList = ignoredList, ignoredRows = ignoredRows, minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
       quickState = quickState, quickReset = quickReset, quickText = quickText }
 
     -- (the sections below Quick Session Mode move up when it does not show)
@@ -889,6 +939,7 @@ function MainWindow.new(kit, callbacks, options)
       versionLine:SetText(kit.fit("Intrepid Manager " .. tostring(model.version or "?") .. ".", width))
       local quick = model.quick
       place(quick ~= nil)
+      paintIgnored(model.ignored or {})
       if quick then
         quickState:SetText(kit.fit(MainWindow.quickLine(quick), width - resetWidth - gap * 2))
         if quick.on then quickReset:Enable() else quickReset:Disable() end
@@ -938,7 +989,7 @@ function MainWindow.new(kit, callbacks, options)
     buildDesk(pages.desk, contentWidth)
     buildPriorities(pages.priorities, pageWidth, pageHeight)
     buildCouncil(pages.group, pageWidth, pageHeight)
-    buildSettings(pages.settings, contentWidth)
+    buildSettings(pages.settings, contentWidth, pageHeight)
     self.metrics = { width = pageWidth + 10, height = topHeight + pageHeight + barHeight + 28, pageWidth = pageWidth,
       pageHeight = pageHeight, top = topHeight, bar = barHeight }
   end

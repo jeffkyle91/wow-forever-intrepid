@@ -338,3 +338,12 @@ test("the test mark (since 0.0.57): the session's id, and nothing else reads as 
   deep_eq(Wire.decode("T~1~ab1"), { kind = "T", sid = "ab1" })
   for _, text in ipairs({ "T~1~", "T~1~ab1~x", "T~1~abcdefghijklm", "T~2~ab1" }) do eq(Wire.decode(text), nil) end
 end)
+
+test("how the session is decided (since 0.0.58): the session's id and one of three letters, nothing else", function()
+  local Wire = load()
+  for word, letter in pairs({ council = "c", roll = "r", other = "o" }) do
+    eq(Wire.decided("ab1", word), "B~1~ab1~" .. letter)
+    deep_eq(Wire.decode("B~1~ab1~" .. letter), { kind = "B", sid = "ab1", decision = word })
+  end
+  for _, text in ipairs({ "B~1~ab1", "B~1~ab1~", "B~1~ab1~x", "B~1~ab1~rr", "B~1~abcdefghijklm~r", "B~2~ab1~r" }) do eq(Wire.decode(text), nil) end
+end)

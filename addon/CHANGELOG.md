@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Ignored items, and a Council votes window that opens only for Council** (build 0.0.58, ADDON-005 as proposed; the loot owner's choices of 2026-12-27). No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
+  - **Press Ignore on an item in the Loot session list** (before Start): it goes off the list, and Add what I win never puts it there again. In Test mode nobody's addon answers its roll; everyone clicks it. `/im ignore [item]` does the same for an item that isn't on the list.
+  - **Settings lists the ignored items** for loot masters, each with an x that takes it off. An ignored item added by hand is offered as usual.
+  - **The Council votes window opens by itself only when Decided by is Council.** With Roll or Other it stays closed; the Voting window button still opens it, and the rolls are listed there. Changed while answers are taken, it opens or closes for everyone.
+  - Raiders need this build for the votes window: an older one opens it in every session, as before. For ignored items in Test mode they need 0.0.54 or newer.
+
 - **Test session: loot that stays out of the real loot** (build 0.0.57, ADDON-005 as proposed; the addon's half of LOOT-016, issue 259, asked for by the loot owner on 2026-12-26). For a loot master trying the addon before the real raids. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
   - **Tick Test session next to Add what I win before Start.** The session runs as any other (answers, rolls, Give items). The box stays ticked for the next ones, and turns itself off after 12 hours so it can't mark a later raid. `/im session test on` and `off` do the same.
   - **Its loot is kept apart**: a TEST night in the History tab, never in Export awards, the officers' receipts or the counts. Raiders on this build see it under TEST too; an older build lists it as any other session.

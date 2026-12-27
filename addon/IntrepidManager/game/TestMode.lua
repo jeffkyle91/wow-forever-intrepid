@@ -17,7 +17,8 @@
 -- The messages (prefix IMMode1; fields split by "~"):
 --   N~1~<id>                       the leader, to the group: test <id> is on. At the start and every 30 seconds.
 --   F~1~<id>                       the leader, to the group (or to one player who still passes): it is off.
---   H~1~<id>~<item id>            the leader, to the group: this item cannot be traded later, leave its roll to the player.
+--   H~1~<id>~<item id>            the leader, to the group: this item cannot be traded later, or the leader ignores it (0.0.58): leave
+--                                  its roll to the player.
 --   S~1~<id>~<P or N>~<sent>~<open>~<bad>  a player, whispered to the leader: passing or not, and RollTest's counts. The answer to every N
 --                                  and F, and at every change.
 --

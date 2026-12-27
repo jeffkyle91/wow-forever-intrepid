@@ -38,6 +38,7 @@
 --                         taken back)
 --   bags()                the button "Add from bags" was pressed
 --   remove(n)             take item n out of the queue
+--   ignore(n)             the Ignore button of item n, before the start: off the list, and never on it by itself again
 --   start(seconds)        Start was pressed with this timer (the session may ask first what its awards are filed under)
 --   finish()              End was pressed
 --   reset()               New session was pressed (after the end)
@@ -223,7 +224,7 @@ function SessionPanel.new(kit, callbacks, options)
   local leftRowWidth = leftWidth - m.bar - 2
   local iconSize = itemRow - 4
   local removeSize = itemRow - 4
-  local countWidth = 44
+  local countWidth = 50 -- (the Ignore button too)
   local nameWidth = leftRowWidth - iconSize - removeSize - countWidth - gap * 4
   local countsTop = listTop
   local headsTop = countsTop + header + gap
@@ -361,6 +362,9 @@ function SessionPanel.new(kit, callbacks, options)
     row.remove = kit.button(frame, "x", { width = removeSize })
     row.remove:SetHeight(removeSize)
     row.remove:SetPoint("RIGHT", -gap, 0)
+    row.ignore = kit.button(frame, "Ignore", { width = countWidth }) -- (where the count shows once it started)
+    row.ignore:SetHeight(removeSize)
+    row.ignore:SetPoint("LEFT", row.name, "RIGHT", gap, 0)
     frame:SetScript("OnClick", kit.safe(function()
       local data = row.data
       if not data then return end
@@ -377,6 +381,11 @@ function SessionPanel.new(kit, callbacks, options)
     frame:SetScript("OnLeave", kit.safe(function() GameTooltip:Hide() end))
     row.remove:SetScript("OnClick", kit.safe(function()
       if row.data then call("remove", row.data.n) end
+      local fresh = call("model")
+      if fresh then self.update(fresh) end
+    end))
+    row.ignore:SetScript("OnClick", kit.safe(function()
+      if row.data then call("ignore", row.data.n) end
       local fresh = call("model")
       if fresh then self.update(fresh) end
     end))
@@ -474,6 +483,7 @@ function SessionPanel.new(kit, callbacks, options)
       local shade = (data.given or full) and colors.good or (data.winner and colors.gold or colors.muted)
       row.count:SetTextColor(shade[1], shade[2], shade[3])
       row.remove:SetShown(building)
+      row.ignore:SetShown(building)
       row.selected:SetShown(selected == data.n)
     end
     for i = #current.items + 1, #leftRows do

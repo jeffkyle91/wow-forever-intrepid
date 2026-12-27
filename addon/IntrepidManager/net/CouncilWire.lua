@@ -24,6 +24,11 @@
 --   T~1~sid                             the session is a test (since 0.0.57, the box Test session), sent before the offers wherever the
 --                                       council is: its awards go in a TEST night of the loot history. Older builds ignore it.
 --
+--   B~1~sid~how                         how the loot master decides the session (since 0.0.58): c Council, r Roll, o Other. Sent before
+--                                       the offers wherever the council is, unless it is Council (no B says so), and when it is changed
+--                                       while answers are taken: the voting window opens by itself only for Council. Older builds
+--                                       ignore it.
+--
 --   sid is the session id, quality 0 to 5, item an item string ("item:12345:..."), name the item's name (it is the loot master's
 --   link that has it; a raider's game may not know the item yet), class the class token ("WARRIOR", may be left out), code one of
 --   Council.RESPONSES.
@@ -159,6 +164,10 @@ function Wire.finish(sid) return join("X", Wire.PROTO, sid) end
 -- The session is a test.
 function Wire.test(sid) return join("T", Wire.PROTO, sid) end
 
+-- How the session is decided: "council", "roll" or "other".
+local DECISIONS = { c = "council", r = "roll", o = "other" }
+function Wire.decided(sid, decision) return join("B", Wire.PROTO, sid, string.sub(decision, 1, 1)) end
+
 -- The council of a session as messages: the names (cleaned by Votes.cleanName, the empty ones left out) joined by "," in as many
 -- messages as it takes to keep each one within Wire.MAX. Returns a list of texts (one with no names for an empty council).
 function Wire.council(sid, names)
@@ -273,6 +282,10 @@ function Wire.decode(text)
     local sid = string.match(text, "^%a~%d+~(%w+)$")
     if not sid or #sid > 12 then return nil, kind == "X" and "bad end" or "bad test mark" end
     return { kind = kind, sid = sid }
+  elseif kind == "B" then
+    local sid, how = string.match(text, "^B~%d+~(%w+)~(%a)$")
+    if not sid or #sid > 12 or not DECISIONS[how] then return nil, "bad decision" end
+    return { kind = "B", sid = sid, decision = DECISIONS[how] }
   elseif kind == "C" then
     local sid, list = string.match(text, "^C~%d+~(%w+)~(.*)$")
     if not sid or #sid > 12 then return nil, "bad council" end

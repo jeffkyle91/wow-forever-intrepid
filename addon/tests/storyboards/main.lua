@@ -48,7 +48,9 @@ return function(story)
       prioritiesModel = Sample.priorities,
       councilModel = function() return Sample.council() end,
       settingsModel = function()
-        return { rank = "Officer Alt", minimapShown = true, version = "0.0.29",
+        return { rank = "Officer Alt", minimapShown = true, version = "0.0.58",
+          ignored = not extra.raider and { { id = 501, name = "Fixture Scarab", quality = 2, icon = 133501 },
+            { id = 502, name = "Old Key of the Placeholder Vault", quality = 1, icon = 133502 } } or nil,
           quick = not extra.raider and { on = true, choice = "date", label = "Alt run" } or nil }
       end,
       answers = function() return "Nothing is on offer right now." end,
@@ -90,7 +92,7 @@ return function(story)
   story.snap("Group: the addon versions in the group, and who is on the council")
 
   game.fire(main.parts.tabs[6].button, "OnClick", "LeftButton")
-  story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version")
+  story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version, and the ignored items")
 
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
   game.fire(main.parts.answer, "OnClick", "LeftButton")

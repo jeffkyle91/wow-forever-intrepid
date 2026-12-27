@@ -645,15 +645,17 @@ function getCouncilWindows()
     drops = function() runDrops("") end,
     councilModel = session.councilModel,
     settingsModel = function()
-      local quick
+      local quick, ignored
       if audience().lootMaster then
+        ignored = session.ignoredModel()
         local ok, kept = pcall(session.quickModel)
         quick = { on = ok and kept ~= nil, choice = ok and kept and kept.choice or nil, label = ok and kept and kept.label or nil }
       end
-      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick }
+      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick, ignored = ignored }
     end,
     minimap = function(shown) setMinimapShown(shown) end,
     quickReset = function() session.resetQuick() end,
+    unignore = session.unignore,
     audience = audience,
     testMode = openTestPanel,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
@@ -687,7 +689,7 @@ function getCouncilWindows()
   windows.panel = ns.UI.SessionPanel.new(kit, {
     model = session.masterModel, rows = session.rowsModel,
     bags = function() windows.picker.show() end,
-    remove = session.removeItem, start = function(seconds) session.start(tostring(seconds)) end,
+    remove = session.removeItem, ignore = session.ignoreItem, start = function(seconds) session.start(tostring(seconds)) end,
     finish = session.finish, reset = session.reset, award = session.award, unaward = session.unaward, trade = session.trade,
     give = session.giveItems, addWon = session.setAddWon, test = session.setTests,
     decide = session.decide,
@@ -795,12 +797,15 @@ local function wireCouncilWindows()
     windows.offers.show()
   end
   hooks.onOfferChanged = repaintOffers
-  -- A session with a council: the voting window opens with the answer window, and every answer, vote or award repaints the windows
+  -- A session decided by Council: the voting window opens with the answer window, and every answer, vote or award repaints the windows
   -- that show votes.
   hooks.onVotingOpen = function()
     local windows = getCouncilWindows()
     windows.voting.update(session.votingModel())
     windows.voting.show()
+  end
+  hooks.onVotingClose = function()
+    if councilWindows then councilWindows.voting.hide() end
   end
   hooks.onVotes = function()
     repaintPanel()
@@ -820,6 +825,7 @@ local function wireCouncilWindows()
   hooks.onQuickChanged = function()
     if councilWindows then councilWindows.main.repaint() end
   end
+  hooks.onIgnored = hooks.onQuickChanged -- (Settings lists them)
   hooks.onSessionStarted = repaintPanel
   -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
   -- window opens and nothing starts), or Custom (no raid: a name, which starts as the date). Cancel or Escape starts nothing.
@@ -1135,7 +1141,7 @@ end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send], /im testmode"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -1232,6 +1238,8 @@ local function handle(input)
     getLoot().command(argument)
   elseif command == "session" then
     getCouncil().command(argument)
+  elseif command == "ignore" then
+    getCouncil().ignoreCommand(argument)
   elseif command == "versions" then
     getCouncil().versions()
   elseif command == "respond" then
@@ -1303,6 +1311,7 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     -- (after the drop log: it reads each roll's item before this test may answer the roll)
     local rollOk, rollErr = pcall(function()
       getRollTest().onWin = function(itemId, itemName) getCouncil().wonItem(itemId, itemName) end -- (what the loot master wins goes on the list)
+      getRollTest().ignores = function(itemId) return getCouncil().isIgnored(itemId) end
       getRollTest().listen()
     end)
     if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end

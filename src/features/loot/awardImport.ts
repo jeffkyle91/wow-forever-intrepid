@@ -59,8 +59,9 @@ export const AFTER_CURRENT_PHASE = "This award is for a phase that hasn't starte
 export const FINISHED_PHASE = 'This award is for a finished phase. It can be imported when saving into a finished phase is allowed.'
 /** What a Stale row says (design, Conflicts). */
 export const STALE_TEXT = 'an older copy of an award already imported'
-/** A test award's reason (draft 10): the addon's sync test made it, so it is never saved. */
+/** A test award among real loot, and a real one among test loot (LOOT-016). The dialog refuses a paste that mixes them, so these are a second guard. */
 export const TEST_AWARD_TEXT = 'a test award from the addon; never saved'
+export const NOT_A_TEST_TEXT = 'not a test award; never saved as test loot'
 /** A Conflict row where only the addon changed the award since it was imported: a hint, never a default (design, Conflicts). */
 export const SUGGEST_IMPORT = "Suggested: use the import's"
 /** What a Conflict row of the addon says when the addon's copy is newer than the one the app took. */
@@ -401,6 +402,11 @@ export type ImportContext = {
    * the dialog reads them, or when the read fails: such a row then says only that the award was changed.
    */
   lastChanges?: ReadonlyMap<string, LastChange>
+  /**
+   * True for an import of test loot (LOOT-016): `awards` is then the test loot saved before, never a real award, only test awards can be saved, and each
+   * carries `test`, which importTestAward wants and importAward and the rules of `awards` refuse.
+   */
+  test?: boolean
 }
 
 /** An award's latest Log entry, as a row that meets the award shows it: its revision, the day it was made ("YYYY-MM-DD", Eastern), who, and the reason. */
@@ -520,7 +526,7 @@ const startTicked = (choice: RowChoice, ticked: boolean) => {
 /**
  * An addon row as the preview shows it (design sections 6 to 8, exchange-v0 section 6.3). In this order:
  * - Error: the content check rejected the award (the string is damaged there).
- * - Skipped: a test award (draft 10: the addon's sync test made it, never in a raid), whatever else it holds. Never saved.
+ * - Skipped: a test award when the import is real loot, and a real one when it is test loot (LOOT-016), whatever else it holds. Never saved.
  * - Skipped: a pseudo award (Disenchant, Guild bank), until the app has awards without a recipient.
  * - The same award twice in this import (two exports pasted together): the newest copy stands for it; an older one is Stale, an equal one a Duplicate.
  * - Stale: the app took a later revision of this award. Never saved.
@@ -540,7 +546,7 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
   const error = (problems: string[]): PreviewRow => ({ ...base, category: 'error', reason: problems[0], problems })
   const award = row.addon
   if (!award) return error([row.unreadable ?? unreadableText('unknown')])
-  if (award.test) return { ...base, category: 'skipped', reason: TEST_AWARD_TEXT }
+  if ((award.test === true) !== (context.test === true)) return { ...base, category: 'skipped', reason: award.test ? TEST_AWARD_TEXT : NOT_A_TEST_TEXT }
   if (award.pseudo !== undefined) return { ...base, category: 'skipped', reason: 'not recorded in the app yet' }
 
   const sent = award.toId !== undefined ? roster.get(award.toId) : undefined
@@ -576,6 +582,7 @@ function previewAddonRow(row: IdentifiedRow, choice: RowChoice, env: AddonEnv): 
     decision: fields.decision, phaseNo, sourceKind: 'addon', sourceId: row.sourceId, sourceRev: award.rev, itemId: fields.itemId,
     ...(fields.sourcePriority !== undefined ? { sourcePriority: fields.sourcePriority } : {}),
     ...(fields.recordedBy !== undefined ? { recordedBy: fields.recordedBy } : {}),
+    ...(award.test ? { test: true as const } : {}),
   })
 
   if (saved) {

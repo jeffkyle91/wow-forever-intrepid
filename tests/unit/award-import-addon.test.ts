@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import type { AwardChanges, AwardRecord, NewImportedAward } from '../../src/guildApi.ts'
 import {
   addonFields, addonPhase, AFTER_CURRENT_PHASE, answerAllConflicts, appChangeText, CHANGED_IN_ADDON, conflictChanges, copyControl, FINISHED_PHASE, identifyAddonRows, identifyRows,
-  IMPORT_REASONS, lastChangeIds, planImport, previewImport, recordedByShown, saveLabel, STALE_TEXT, SUGGEST_IMPORT, TEST_AWARD_TEXT,
+  IMPORT_REASONS, lastChangeIds, NOT_A_TEST_TEXT, planImport, previewImport, recordedByShown, saveLabel, STALE_TEXT, SUGGEST_IMPORT, TEST_AWARD_TEXT,
   type IdentifiedRow, type ImportChoices, type ImportContext, type ImportEdit, type LastChange, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { OLDER_COPY_SAVED, SAVED_MEANWHILE, saveImport, type ImportWriters } from '../../src/features/loot/awardImportSave.ts'
@@ -231,6 +231,15 @@ describe('the categories of an addon row (exchange-v0 section 6.3, design sectio
     assert.deepEqual([planned.imports, planned.edits, planned.counts.writes], [[], [], 0])
     assert.deepEqual(preview([raw({ test: 'true' })]).map((row) => [row.category, row.reason]), [['error', "This award can't be read (test). Tell the addon maintainers."]])
     assert.deepEqual(preview([raw({ test: false })]).map((row) => row.category), ['new'], 'false is a real award (section 3)')
+  })
+  it('test loot (LOOT-016): in a test import only test awards are saved, each says so, and they meet only the test loot saved before', () => {
+    const marked = { test: true }
+    const rows = preview([raw(marked), raw({ id: 's-tpt2u0-q4tz-2' })], [], {}, { test: true })
+    assert.deepEqual(rows.map((row) => [row.category, row.reason, row.award?.test]), [['new', '', true], ['skipped', NOT_A_TEST_TEXT, undefined]])
+    assert.equal(preview([raw()])[0]?.award?.test, undefined, 'a real award never says it')
+    const { test, ...real } = rows[0]!.award!
+    assert.equal(test, true)
+    assert.deepEqual(real, preview([raw()])[0]?.award, 'and is otherwise the same award')
   })
   it('Skipped: a pseudo award, and an award removed in the addon that the app never had', () => {
     const rows = preview([raw({ toId: undefined, to: 'Guild bank', pseudo: 'guild-bank', decision: undefined }), raw({ id: 's-tpt2u0-q4tz-2', status: 'removed' })])

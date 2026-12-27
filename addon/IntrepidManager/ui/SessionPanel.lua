@@ -90,6 +90,13 @@ function SessionPanel.loggedText(model)
   return (model.responders or 0) .. " answered"
 end
 
+-- " 1 won item is not on the list yet.": before the start; "" without any.
+function SessionPanel.lateText(model)
+  local late = model.wonWaiting or 0
+  if late == 0 then return "" end
+  return " " .. late .. (late == 1 and " won item is" or " won items are") .. " not on the list yet."
+end
+
 -- " - 2 for the next list": won while this session was on; "" without any.
 function SessionPanel.waitingText(model)
   if (model.wonWaiting or 0) == 0 then return "" end
@@ -114,8 +121,8 @@ function SessionPanel.statusText(model)
     if (model.pending or 0) > 0 then text = text .. " - " .. model.pending .. " to trade" end
     return text .. SessionPanel.waitingText(model)
   end
-  if items == 0 then return "Nothing queued yet." end
-  return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds."
+  if items == 0 then return "Nothing queued yet." .. SessionPanel.lateText(model) end
+  return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds." .. SessionPanel.lateText(model)
 end
 
 -- The pill left of the status line: "progress" while the session runs (orange), "complete" once it is over (green), "ready" when

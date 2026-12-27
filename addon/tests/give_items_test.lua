@@ -39,7 +39,8 @@ local function party(options)
       env.C_Container.GetContainerItemInfo = function(bag, slot)
         local entry = scene.bags[bag] and scene.bags[bag][slot]
         if not entry then return nil end
-        return { hyperlink = FakeTrade.link(entry.id, entry.name), itemID = entry.id, quality = 3, isBound = entry.bound == true }
+        return { hyperlink = FakeTrade.link(entry.id, entry.name, nil, entry.suffix), itemID = entry.id, quality = 3, isBound = entry.bound == true,
+          stackCount = entry.count or 1 }
       end
       env.C_TooltipInfo = { GetBagItem = function(bag, slot)
         local entry = scene.bags[bag] and scene.bags[bag][slot]
@@ -54,7 +55,7 @@ local function party(options)
     client.game, client.said = game, client.said or {}
     local at = 0
     client.council = ns.Game.CouncilSession.new({
-      out = function(text) client.said[#client.said + 1] = text end, db = client.db, version = "0.0.54",
+      out = function(text) client.said[#client.said + 1] = text end, db = client.db, version = "0.0.55",
       sid = first and not client.council and "ml" or nil,
       random = function(low, high)
         at = at + 1
@@ -333,7 +334,7 @@ test("won while a session is on: they wait, and New session starts with them; a 
   eq(scene.council().masterModel().wonWaiting, 1)
   scene.council().reset()
   eq(scene.items(), "104")
-  eq(scene.council().masterModel().wonWaiting, nil)
+  eq(scene.council().masterModel().wonWaiting, 0)
   scene.reload()
   eq(scene.items(), "")
   scene.wait(6)
@@ -345,4 +346,184 @@ test("won while a session is on: they wait, and New session starts with them; a 
   scene.wait(1)
   scene.council().reset()
   eq(scene.items(), "") -- (offered once)
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- What the review of build 0.0.54 found
+---------------------------------------------------------------------------------------------------------------
+
+test("a stack never goes into a trade for one award; every win of it has its own line, and split off it is given", function()
+  local scene = party({ bags = { { id = 301, name = "Test Rune", count = 3 } }, decision = "council" })
+  scene.council().wonItem(301, "Test Rune")
+  scene.wait(3)
+  scene.bags[0][1].count = 4
+  scene.council().wonItem(301, "Test Rune")
+  scene.wait(13)
+  eq(scene.items(), "301 301")
+  scene.council().command("start 30")
+  scene.wait(1)
+  scene.council().command("end")
+  scene.wait(1)
+  scene.council().award(1, "Mirelle Dunmore")
+  scene.council().giveItems()
+  scene.wait(4)
+  eq(scene.inWindow(), "") -- (4 would have gone for the one that was awarded)
+  is_true(scene.said("is a stack of 4: split one off into its own bag slot, or hand it over yourself."))
+  eq(scene.items(), "301:Mirelle 301")
+  scene.trade.cancel()
+  scene.wait(2)
+  scene.bags[0][1].count = 3
+  scene.bags[0][5] = { id = 301, name = "Test Rune" }
+  scene.trade.openWindow()
+  scene.wait(3)
+  eq(scene.inWindow(), "301")
+  scene.trade.accept()
+  scene.wait(4)
+  eq(scene.items(), "301:Mirelle+ 301")
+  eq(scene.bags[0][1].count, 3) -- (the stack stayed)
+  eq(scene.bags[0][5], nil)
+end)
+
+test("two items of one id with other suffixes are two things: each is listed, and each winner gets the one they rolled on", function()
+  local bear, owl = "Test Cloak of the Bear", "Test Cloak of the Owl"
+  local scene = party({ bags = { [3] = { id = 301, name = bear, suffix = 11, bound = true, line = true } }, decision = "council" })
+  local function names()
+    local list = {}
+    for i, entry in ipairs(scene.council().session().items()) do list[i] = string.match(entry.name, "%a+$") end
+    return table.concat(list, " ")
+  end
+  scene.council().wonItem(301, bear)
+  scene.wait(3)
+  scene.bags[0][1] = { id = 301, name = owl, suffix = 12, bound = true, line = true } -- (an earlier bag slot)
+  scene.council().wonItem(301, owl)
+  scene.wait(13)
+  eq(names(), "Bear Owl")
+  scene.council().command("start 30")
+  scene.wait(1)
+  scene.council().command("end")
+  scene.wait(1)
+  scene.council().award(1, "Mirelle Dunmore")
+  scene.council().award(2, "Bram Tollet")
+  scene.council().giveItems()
+  scene.wait(3)
+  eq(scene.initiated(), "Mirelle Dunmore")
+  is_true(string.find(scene.trade.slots[1], bear, 1, true) ~= nil)
+  eq(scene.trade.slots[2], nil)
+  scene.trade.accept()
+  scene.wait(5)
+  eq(scene.initiated(), "Mirelle Dunmore, Bram Tollet")
+  is_true(string.find(scene.trade.slots[1], owl, 1, true) ~= nil)
+  scene.trade.accept()
+  scene.wait(4)
+  eq(scene.items(), "301:Mirelle+ 301:Bram+")
+
+  -- the loot master's own one of the other name is never offered for the one that was won, nor traded for it
+  local own = party({ bags = { { id = 301, name = bear, suffix = 11 } }, decision = "council" })
+  own.council().wonItem(301, owl)
+  own.wait(13)
+  eq(own.items(), "")
+  own.bags[0][4] = { id = 301, name = owl, suffix = 12, bound = true, line = true }
+  own.master.game.send("BAG_UPDATE_DELAYED")
+  own.wait(2)
+  eq(own.council().session().item(1).name, owl)
+  own.council().command("start 30")
+  own.wait(1)
+  own.council().command("end")
+  own.wait(1)
+  own.council().award(1, "Mirelle Dunmore")
+  own.bags[0][4] = nil -- (gone meanwhile)
+  own.council().giveItems()
+  own.wait(5)
+  eq(own.inWindow(), "")
+  is_true(own.bags[0][1] ~= nil)
+end)
+
+test("an item the game refuses does not hold back the winner's other items", function()
+  local scene = party({ bags = three(), decision = "council", trade = { refuse = { [101] = true } } })
+  scene.run({})
+  for n = 1, 3 do scene.council().award(n, "Mirelle Dunmore") end
+  scene.council().giveItems()
+  scene.wait(5)
+  eq(scene.inWindow(), "102 103")
+  scene.trade.accept()
+  scene.wait(4)
+  eq(scene.items(), "101:Mirelle 102:Mirelle+ 103:Mirelle+")
+  is_true(scene.giving() ~= nil) -- (one is still owed)
+end)
+
+test("a win that reaches the bags late is listed when it comes, also beside an old bound one; until then the panel counts it", function()
+  local scene = party({ bags = { { id = 301, name = "Thing 301", bound = true } } }) -- (an old one, bound for good)
+  scene.council().wonItem(301, "Thing 301")
+  scene.council().wonItem(302, "Thing 302")
+  scene.wait(8)
+  scene.bags[0][2] = { id = 301, name = "Thing 301", bound = true, line = true }
+  scene.wait(6)
+  eq(scene.items(), "301")
+  eq(scene.council().masterModel().wonWaiting, 1)
+  scene.wait(600)
+  scene.bags[0][3] = { id = 302, name = "Thing 302" }
+  scene.master.game.send("BAG_UPDATE_DELAYED")
+  scene.master.game.send("BAG_UPDATE_DELAYED")
+  scene.wait(2)
+  eq(scene.items(), "301 302")
+  eq(scene.council().masterModel().wonWaiting, 0)
+  -- one added by hand, and a second win of it that comes after the first look: both are there
+  scene.bags[0][4] = { id = 303, name = "Thing 303" }
+  scene.council().bags("")
+  for i, row in ipairs(scene.council().scanBags()) do
+    if row.itemId == 303 then scene.council().bag(tostring(i)) end
+  end
+  eq(scene.items(), "301 302 303")
+  scene.council().wonItem(303, "Thing 303")
+  scene.wait(4)
+  scene.bags[0][5] = { id = 303, name = "Thing 303" }
+  scene.wait(12)
+  eq(scene.items(), "301 302 303 303")
+end)
+
+test("a slow server that shows the item in the trade late: it is still marked as given", function()
+  for _, seconds in ipairs({ 0.8, 2.5, 5 }) do
+    local scene = party({ bags = three(), decision = "council", trade = { slow = seconds } })
+    scene.run({})
+    scene.council().award(1, "Mirelle Dunmore")
+    scene.council().giveItems()
+    scene.wait(12)
+    eq(scene.inWindow(), "101")
+    scene.trade.accept()
+    scene.wait(4)
+    eq(scene.items(), "101:Mirelle+ 102 103")
+    eq(scene.initiated(), "Mirelle Dunmore")
+  end
+end)
+
+test("an award taken back is not made again by Give items; Award does", function()
+  local scene = party({ bags = three(), decision = "roll" })
+  scene.run({ [2] = { "1 bis", "2 pass", "3 pass" }, [3] = { "1 off", "2 bis", "3 pass" } })
+  scene.near["Mirelle Dunmore"], scene.near["Bram Tollet"] = false, false
+  scene.council().giveItems()
+  eq(scene.items(), "101:Mirelle 102:Bram 103")
+  scene.council().unaward(1)
+  scene.council().giveItems() -- (off)
+  scene.council().giveItems()
+  scene.wait(3)
+  eq(scene.items(), "101 102:Bram 103")
+  scene.council().award(1, "Bram Tollet")
+  scene.near["Bram Tollet"] = true
+  scene.wait(4)
+  eq(scene.inWindow(), "101 102")
+end)
+
+test("Add what I win turned off: what waits is not listed until it is on again", function()
+  local scene = party({ bags = three(), decision = "council" })
+  scene.run({})
+  scene.bags[0][4] = { id = 104, name = "Thing 104", bound = true, line = true }
+  scene.council().wonItem(104, "Thing 104")
+  scene.wait(13)
+  scene.council().setAddWon(false)
+  eq(scene.council().masterModel().wonWaiting, 0)
+  scene.council().reset()
+  scene.wait(3)
+  eq(scene.items(), "")
+  scene.council().setAddWon(true)
+  eq(scene.items(), "104")
 end)

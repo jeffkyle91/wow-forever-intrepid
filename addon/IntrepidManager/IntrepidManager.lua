@@ -1289,7 +1289,7 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     if not dropsOk then out("the drop log could not start listening: " .. tostring(dropsErr)) end
     -- (after the drop log: it reads each roll's item before this test may answer the roll)
     local rollOk, rollErr = pcall(function()
-      getRollTest().onWin = function(itemId) getCouncil().wonItem(itemId) end -- (what the loot master wins goes on the list)
+      getRollTest().onWin = function(itemId, itemName) getCouncil().wonItem(itemId, itemName) end -- (what the loot master wins goes on the list)
       getRollTest().listen()
     end)
     if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end

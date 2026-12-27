@@ -7,7 +7,7 @@
 --   local rows = ns.Game.Bags.scan()   -- { { bag, slot, link, item, itemId, name, icon, quality, bound, minutes }, ... }
 --   local found = ns.Game.Bags.find(itemId) -- every slot holding that item, with no quality filter and no row limit (the group
 --                                           -- loot test reads a won item's trade time with it): { { bag, slot, bound, tradeLine,
---                                           -- minutes, item, name, quality }, ... }, the ones with a trade line first, and the number
+--                                           -- minutes, item, name, quality, count }, ... }, the ones with a trade line first, and the number
 --                                           -- of slots that failed
 --   ns.Game.Bags.describe(rows[1])     -- "bag 1 slot 3: [Crown of the Fallen] (Epic), 3 h 59 min left to trade"
 
@@ -121,7 +121,7 @@ function Bags.find(itemId)
           local info = C_Container.GetContainerItemInfo(bag, slot)
           if type(info) ~= "table" or info.itemID ~= itemId then return nil end
           local entry = {
-            bag = bag, slot = slot, bound = info.isBound and true or false, quality = info.quality,
+            bag = bag, slot = slot, bound = info.isBound and true or false, quality = info.quality, count = info.stackCount or 1,
             item = ns.Net and ns.Net.CouncilWire and ns.Net.CouncilWire.itemString(info.hyperlink) or nil,
             name = type(info.hyperlink) == "string" and string.match(info.hyperlink, "|h%[(.-)%]|h") or nil,
           }

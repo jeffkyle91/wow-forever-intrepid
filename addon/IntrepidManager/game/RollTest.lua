@@ -41,7 +41,7 @@
 -- (why: nil for a typed off), "sent", "blocked", "left" (why: the item id) and "clicked"; test.counts(since) counts what an arm sent.
 -- An item that cannot be traded afterwards is never answered by an arm (0.0.54): one that binds and is no weapon or armor, one the
 -- game asks "Looting it will bind it to you" about (unless the arm was typed with confirm), and one test.hold(itemId) was told of.
--- test.toClick() names the open ones. test.onWin(itemId) hears every roll this player wins.
+-- test.toClick() names the open ones. test.onWin(itemId, name) hears every roll this player wins.
 
 local _, ns = ...
 
@@ -579,7 +579,7 @@ function RollTest.new(context)
       upgraded = plain(upgraded),
     })
     if not row.itemId then return end
-    if self.onWin then pcall(self.onWin, row.itemId) end
+    if self.onWin then pcall(self.onWin, row.itemId, string.match(link, "|h%[(.-)%]|h")) end
     -- Every slot that holds the item (Bags.find: no quality filter, no row limit); the first is one with a trade line, when any.
     after(RollTest.BAG_WAIT, function()
       local Bags = context.bags or (ns.Game and ns.Game.Bags)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Give items and the automatic list, after the review** (build 0.0.55, ADDON-005 as proposed; found in review on 2026-12-26). For a loot master who leads the group; raiders need nothing new. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
+  - **A stack never goes into a trade for one award.** Before, the whole stack went, with what the loot master already owned. Now the chat says "is a stack of 4: split one off into its own bag slot, or hand it over yourself." Every win of an item that stacks has its own line.
+  - **Two items with the same id and another suffix ("of the Bear", "of the Owl") are two things** everywhere: on the list, in the trade, and when the bags are counted after it. Before, one could be listed twice and traded for the other.
+  - **An item the game refuses no longer holds back the winner's other items.**
+  - **A win that reaches the bags late** (full bags) is listed when it comes, also beside an old copy that is bound. Until then the panel says "1 won item is not on the list yet."
+  - **A slow server** has 3 seconds to show an item in the trade window, and items that are in it already count as part of the trade, so they are marked as given.
+  - **An award you took back** is not made again by Give items. **Add what I win** turned off also holds back what was waiting.
+
 - **Drops list themselves, Give items, and Test mode leaves what cannot be traded** (build 0.0.54, ADDON-005 as proposed; what the loot owner asked for in the first dungeon with 0.0.53, 2026-12-26). No new files, so `/reload` is enough after 0.0.53 (coming from an older build, restart the game). Not tried in the game yet.
   - **For a loot master who leads the group: what you win goes on the Loot session list by itself**, a few seconds after the roll, when it can still be traded. **Add from bags** and the x on a line stay. **Add what I win**, next to Decided by, turns it off. Nothing starts by itself. What you win while a session is on goes on the next list (New session), and a list you had not started survives a `/reload`.
   - **Give items** (or `/im trade all`), once a session is over or items are awarded: the addon opens the trade with each winner in reach and puts their items in, one winner after another; a winner who opens the trade gets theirs the same way. **Decided by Roll, the top roll of every item nobody was awarded wins it first**, so it is logged too. Both players still press the game's Trade button. A winner who closes the window twice is not asked again; they can open the trade. Nobody is asked during a fight. If the client opens no trade without a key press, the button says Next trade.

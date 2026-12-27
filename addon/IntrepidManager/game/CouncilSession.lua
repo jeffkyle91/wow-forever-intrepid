@@ -183,6 +183,7 @@ function CouncilSession.new(context)
   local sentTo, endSentTo, lockedAwards = {}, {}, {}
   -- (defined below, used before)
   local keepOffers, touched, dropMaster, offerAgainTo, resendSoon, unitFor, rollItems
+  local takenBack = {} -- "sid/n" -> true: awards the loot master took back (Give items does not make them again by itself)
   local giving -- Give items is on: { id (the session), now, tries, again, byHand } (see self.giveItems)
 
   local function say(text) out("Session: " .. text) end
@@ -1218,12 +1219,28 @@ function CouncilSession.new(context)
     return session
   end
 
-  -- One of this player's wins (db.council.won) of the item id is dealt with: started with, or taken off the list.
-  local function forgetWon(itemId)
+  -- Is a win (id, and the name of its link when the game told it) this item? Two items of one id with other names ("of the Bear", "of
+  -- the Owl") are two different things.
+  local function isWin(won, id, name)
+    if won.id ~= id then return false end
+    return not won.name or won.name == "" or not name or name == "" or won.name == name
+  end
+
+  -- One of this player's wins (db.council.won) of this item is dealt with: started with, or taken off the list.
+  local function forgetWon(item)
     local won = store().won or {}
     for i, entry in ipairs(won) do
-      if entry.id == itemId then return table.remove(won, i) end
+      if isWin(entry, Council.itemId(item.item), item.name) then return table.remove(won, i) end
     end
+  end
+
+  -- The wins that are on no list yet.
+  local function winsWaiting()
+    local count = 0
+    for _, entry in ipairs(store().won or {}) do
+      if not (session and entry.sid == session.id) then count = count + 1 end
+    end
+    return count
   end
 
   local function queueLine(entry)
@@ -1323,6 +1340,7 @@ function CouncilSession.new(context)
   function self.setAddWon(on)
     if type(db.settings) ~= "table" then db.settings = {} end
     db.settings.addWon = on == true
+    if on then self.listWon() end
     fire("onQueueChanged")
   end
 
@@ -1333,6 +1351,7 @@ function CouncilSession.new(context)
     for i = #won, 1, -1 do
       if type(won[i]) ~= "table" or type(won[i].id) ~= "number" or now - (won[i].at or 0) > CouncilSession.WON_KEEP then table.remove(won, i) end
     end
+    if not self.addsWon() then return 0 end -- (they wait until the box is ticked again)
     if session and session.state ~= "building" then
       if #won > 0 then fire("onQueueChanged") end
       return 0
@@ -1342,16 +1361,23 @@ function CouncilSession.new(context)
       local entry, gone = won[index], false
       if not (session and entry.sid == session.id) then
         local ok, slots = pcall(Bags.find, entry.id)
-        local free, queued, listed = {}, 0, 0
+        -- free: one place per item that can be traded (a stack of 3 counts three); held: the slots with this item at all
+        local free, held, queued, listed = {}, 0, 0, 0
         for _, slot in ipairs(ok and slots or {}) do
-          if slot.item and (slot.tradeLine or not slot.bound) then free[#free + 1] = slot end
+          if slot.item and isWin(entry, entry.id, slot.name) then
+            held = held + 1
+            if slot.tradeLine or not slot.bound then
+              for _ = 1, math.min(slot.count or 1, Council.MAX_ITEMS + 1) do free[#free + 1] = slot end
+            end
+          end
         end
         for _, item in ipairs(session and session.items() or {}) do
-          if Council.itemId(item.item) == entry.id then queued = queued + 1 end
+          if isWin(entry, Council.itemId(item.item), item.name) then queued = queued + 1 end
         end
         for _, other in ipairs(won) do
-          if session and other.id == entry.id and other.sid == session.id then listed = listed + 1 end
+          if session and isWin(entry, other.id, other.name) and other.sid == session.id then listed = listed + 1 end
         end
+        local settled = now - entry.at >= CouncilSession.WON_LOOKS[#CouncilSession.WON_LOOKS] -- (it had the time to reach the bags)
         if #free > queued then
           if not session then
             session = Council.newSession({ now = GetTime, id = newId() })
@@ -1363,9 +1389,9 @@ function CouncilSession.new(context)
             added = added + 1
             say("added " .. itemText(slot.item, slot.name) .. ".")
           end
-        elseif queued > listed then
+        elseif settled and queued > listed then
           entry.sid = session.id -- (added by hand meanwhile)
-        elseif ok and #slots > 0 and #free == 0 then
+        elseif settled and held > 0 and #free == 0 then
           table.remove(won, index) -- bound for good: nothing to offer
           gone = true
         end
@@ -1379,14 +1405,31 @@ function CouncilSession.new(context)
     return added
   end
 
-  -- This player won an item by a roll. It is in the bags a moment later.
-  function self.wonItem(itemId)
+  -- The bags changed while wins wait (they were full, or the item came late): one more look, at most one a second.
+  local lookPlanned, bagFrame
+  local function watchBags()
+    if bagFrame then return end
+    bagFrame = CreateFrame("Frame")
+    bagFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+    bagFrame:SetScript("OnEvent", function()
+      if lookPlanned or winsWaiting() == 0 then return end
+      lookPlanned = true
+      C_Timer.After(1, function()
+        lookPlanned = false
+        pcall(self.listWon)
+      end)
+    end)
+  end
+
+  -- This player won an item by a roll (name: from its link). It is in the bags a moment later.
+  function self.wonItem(itemId, name)
     if type(itemId) ~= "number" or not self.addsWon() or not IsInGroup() or not self.audience().byRank then return end
     local ok, leads = pcall(UnitIsGroupLeader, "player")
     if not ok or leads ~= true then return end
     local saved = store()
     saved.won = saved.won or {}
-    saved.won[#saved.won + 1] = { id = itemId, at = GetServerTime() }
+    saved.won[#saved.won + 1] = { id = itemId, name = type(name) == "string" and name or nil, at = GetServerTime() }
+    watchBags()
     for _, delay in ipairs(CouncilSession.WON_LOOKS) do C_Timer.After(delay, self.listWon) end
   end
 
@@ -1395,7 +1438,7 @@ function CouncilSession.new(context)
     local entry = session.item(n)
     local ok, why = session.remove(n)
     if not ok then return say(why) end
-    forgetWon(Council.itemId(entry.item))
+    forgetWon(entry)
     say("removed item " .. n .. ".")
     fire("onQueueChanged")
   end
@@ -1701,7 +1744,7 @@ function CouncilSession.new(context)
     end
     local current = session
     current.filed = filed
-    for _, entry in ipairs(current.items()) do forgetWon(Council.itemId(entry.item)) end
+    for _, entry in ipairs(current.items()) do forgetWon(entry) end
     if practice then practiceIds[current.id] = true end
     if solo then soloIds[current.id] = true end
     -- who is asked: the group as it is now (the loot master as SELF), or the loot master alone outside a group
@@ -1881,6 +1924,7 @@ function CouncilSession.new(context)
     local ok, why = session.award(n, nil)
     if not ok then return say(why) end
     trace("unaward", n, nil)
+    takenBack[session.id .. "/" .. n] = true
     exchange("unawarded", session.id, entry)
     touched("exchange")
     tellAward(n, nil)
@@ -2208,12 +2252,13 @@ function CouncilSession.new(context)
     return list
   end
 
-  -- The items the top roll wins when Give items is pressed: Decided by Roll, the session over, rolled, and nobody awarded.
+  -- The items the top roll wins when Give items is pressed: Decided by Roll, the session over, rolled, and nobody awarded. One whose
+  -- award the loot master took back waits for their own Award.
   local function rolledFree()
     local list = {}
     if session and session.state == "closed" and decision() == "roll" then
       for _, entry in ipairs(session.items()) do
-        if not entry.winner and session.rolled(entry.n) then
+        if not entry.winner and session.rolled(entry.n) and not takenBack[session.id .. "/" .. entry.n] then
           for _, row in ipairs(session.rows(entry.n)) do -- (best answer first, then the highest roll: the marked one)
             if row.roll then
               list[#list + 1] = { n = entry.n, who = row.who }
@@ -3214,7 +3259,7 @@ function CouncilSession.new(context)
   -- the timeline, so a result file shows the game told it.
   function self.entered(initialLogin, reloading)
     trace("entered", nil, initialLogin and "login" or (reloading and "reload" or "other"))
-    if #(store().won or {}) > 0 then C_Timer.After(5, self.listWon) end -- (a list that was not started yet, after a /reload)
+    if #(store().won or {}) > 0 then watchBags() C_Timer.After(5, self.listWon) end -- (a list that was not started yet, after a /reload)
     if initialLogin and type(db.settings) == "table" and db.settings.quickSession ~= nil then
       db.settings.quickSession = nil
       fire("onQuickChanged")
@@ -3351,7 +3396,7 @@ function CouncilSession.new(context)
     model.filed, model.filedWarn = filedLine()
     model.decision = decision()
     model.addWon = self.addsWon()
-    if session and session.state ~= "building" then model.wonWaiting = #(store().won or {}) end
+    model.wonWaiting = self.addsWon() and winsWaiting() or 0
     if session then
       model.giving = givingText()
       model.giveByHand = giving and giving.byHand or nil

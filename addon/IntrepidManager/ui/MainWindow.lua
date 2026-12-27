@@ -39,7 +39,8 @@
 --   councilModel()    the council beside the version list: { rank, names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil }
 --   settingsModel()   the Settings tab: { minimapShown, version, quick } (the council rank is fixed in the addon: the Group tab shows
 --                     it); quick = { on, choice ("night", "date" or "practice"), label (Custom's name) } for the loot master, nil for
---                     anyone else (Quick Session Mode does not show)
+--                     anyone else (Quick Session Mode does not show); answers = the session's answersModel, for the loot master only
+--   editAnswers(action, code, value)  an edit of ANSWERS ("rename", "move", "remove", "add" or "reset"): nil, or why it was refused
 --   minimap(shown)    the box "Show the minimap button" was ticked or cleared
 --   quickReset()      Quick Session Mode's Reset
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
@@ -92,6 +93,7 @@ local HELP_LINE = "/im help lists the typed commands."
 -- game has no icon for (game/CouncilSession's too), and why the list is empty (core/PriorityView.rows's `empty`).
 MainWindow.HIDE = "Hide completed & unassigned"
 MainWindow.MINE = "Only mine"
+MainWindow.NEW_ANSWER = "New answer" -- until its name is typed over
 MainWindow.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
 MainWindow.EMPTY_WHY = {
   mine = "You are on none of these lists.",
@@ -834,6 +836,121 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
+  -- ANSWERS, on the right of the Settings page (the loot master's only): the names of the answers a session asks for, best first: a box
+  -- for each, Up and Down, x, then Pass, which stays; Add answer and Reset. A name is kept with Enter or when the box is left.
+  -- buildAnswers returns place(top) and paint(model) (model: the session's answersModel, or nil to hide it).
+  local function buildAnswers(page, x, width)
+    local step = m.button + 2
+    local upWidth, downWidth, removeWidth = 34, 46, m.button
+    local boxWidth = width - upWidth - downWidth - removeWidth - gap * 5
+    local head = line(page, "ANSWERS", x, 0, width, "gold")
+    local addButton = kit.button(page, "Add answer", { width = 90 })
+    local resetButton = kit.button(page, "Reset", { width = 60 })
+    local why = line(page, "", x, 0, width, "warn")
+    local rows = {}
+    local top, listed = 0, 0
+    local paint -- (below)
+
+    local function edit(action, code, value)
+      local problem = ask("editAnswers", action, code, value)
+      why:SetText(type(problem) == "string" and kit.fit(problem, width) or "")
+      if painters.settings then painters.settings() end
+    end
+    -- the name in the box, when it was changed
+    local function commit(row)
+      if row.code and row.box:GetText() ~= row.label then edit("rename", row.code, row.box:GetText()) end
+    end
+    -- (a click on a button leaves the keyboard in the box: the name typed is kept first)
+    local function leaveBoxes()
+      for _, row in ipairs(rows) do
+        if row.box:HasFocus() then row.box:ClearFocus() end
+      end
+    end
+    local function button(text, size, act)
+      local made = kit.button(page, text, { width = size })
+      made:SetScript("OnClick", kit.safe(function()
+        leaveBoxes()
+        act()
+      end))
+      return made
+    end
+    local function rowAt(i)
+      if rows[i] then return rows[i] end
+      local row = {}
+      row.box = kit.input(page, { width = boxWidth, maxLetters = ns.Council and ns.Council.MAX_CHOICE or 16 })
+      row.box:SetScript("OnEditFocusLost", kit.safe(function() commit(row) end))
+      row.box:SetScript("OnEscapePressed", kit.safe(function(box)
+        box:SetText(row.label or "")
+        box:ClearFocus()
+      end))
+      row.up = button("Up", upWidth, function() edit("move", row.code, -1) end)
+      row.down = button("Down", downWidth, function() edit("move", row.code, 1) end)
+      row.remove = button("x", removeWidth, function() edit("remove", row.code) end)
+      row.pass = line(page, "", x, 0, boxWidth, "muted")
+      rows[i] = row
+      return row
+    end
+    local function place(newTop)
+      top = newTop
+      head:ClearAllPoints()
+      head:SetPoint("TOPLEFT", x, -top)
+      for i, row in ipairs(rows) do
+        local y = top + header + 4 + (i - 1) * step
+        for _, region in ipairs({ row.box, row.up, row.down, row.remove, row.pass }) do region:ClearAllPoints() end
+        row.box:SetPoint("TOPLEFT", x + 6, -(y + math.floor((m.button - m.input) / 2)))
+        row.pass:SetPoint("TOPLEFT", x + 6, -(y + math.floor((m.button - header) / 2)))
+        row.up:SetPoint("TOPLEFT", x + 6 + boxWidth + gap, -y)
+        row.down:SetPoint("TOPLEFT", x + 6 + boxWidth + upWidth + gap * 2, -y)
+        row.remove:SetPoint("TOPLEFT", x + 6 + boxWidth + upWidth + downWidth + gap * 3, -y)
+      end
+      local below = top + header + 4 + listed * step + gap
+      addButton:ClearAllPoints()
+      addButton:SetPoint("TOPLEFT", x, -below)
+      resetButton:ClearAllPoints()
+      resetButton:SetPoint("TOPLEFT", x + 90 + gap, -below)
+      why:ClearAllPoints()
+      why:SetPoint("TOPLEFT", x, -(below + m.button + gap))
+    end
+    function paint(model)
+      listed = model and #model.rows or 0
+      for _, region in ipairs({ head, addButton, resetButton, why }) do region:SetShown(model ~= nil) end
+      for i = 1, listed do
+        local row, choice, isPass = rowAt(i), model.rows[i], model.rows[i].code == "p"
+        row.code, row.label = not isPass and choice.code or nil, choice.label
+        row.pass:SetText(isPass and choice.label or "")
+        for _, region in ipairs({ row.box, row.up, row.down, row.remove }) do region:SetShown(not isPass) end
+        if not isPass and not row.box:HasFocus() then row.box:SetText(choice.label) end
+        row.up:SetEnabled(i > 1)
+        row.down:SetEnabled(i < listed - 1)
+        row.remove:SetEnabled(listed > 2)
+      end
+      for i = listed + 1, #rows do
+        rows[i].code = nil
+        rows[i].pass:SetText("")
+        for _, region in ipairs({ rows[i].box, rows[i].up, rows[i].down, rows[i].remove }) do region:Hide() end
+      end
+      if model then
+        addButton:SetEnabled(model.room == true)
+        resetButton:SetEnabled(model.custom == true)
+      end
+      place(top)
+    end
+    addButton:SetScript("OnClick", kit.safe(function()
+      leaveBoxes()
+      local before = listed
+      edit("add", nil, MainWindow.NEW_ANSWER)
+      if listed > before then -- (the new one is the last before Pass: its name is there to be typed over)
+        rows[listed - 1].box:SetFocus()
+        rows[listed - 1].box:HighlightText()
+      end
+    end))
+    resetButton:SetScript("OnClick", kit.safe(function()
+      leaveBoxes()
+      edit("reset")
+    end))
+    return { place = place, paint = paint, parts = { head = head, rows = rows, add = addButton, reset = resetButton, why = why } }
+  end
+
   -- Settings: Quick Session Mode and the ignored items (the loot master's only; the items when there are any), the minimap button, the
   -- key, the version and the typed commands. (The
   -- council rank is not a setting: it is fixed in the addon, and the Group tab shows it.)
@@ -844,6 +961,11 @@ function MainWindow.new(kit, callbacks, options)
     local quickReset = kit.button(page, "Reset", { width = resetWidth })
     local quickText = kit.label(page, MainWindow.QUICK_TEXT, { color = colors.muted, width = width, wrap = true })
     local quickHeight = header + 2 + m.button + gap + header * 2 + gap * 4
+    -- (the lines below it keep to the left half: the answers are on the right)
+    local ignoredWidth = math.min(width, roomy and 420 or 330)
+    local whole = width
+    local answers = buildAnswers(page, pad + ignoredWidth + gap * 6, math.min(whole - ignoredWidth - gap * 6, roomy and 400 or 330))
+    width = ignoredWidth
     local below = {}
     local function at(region, y) below[#below + 1] = { region = region, y = y } end
     local y = 0
@@ -870,7 +992,7 @@ function MainWindow.new(kit, callbacks, options)
     local ignoredHead = line(page, "IGNORED ITEMS", pad, y, width, "gold")
     at(ignoredHead, y)
     y = y + header + 2
-    local ignoredRow, ignoredWidth = m.itemRow, math.min(width, roomy and 420 or 330)
+    local ignoredRow = m.itemRow
     local ignoredShown = math.max(2, math.floor((pageHeight - pad * 2 - quickHeight - y) / ignoredRow))
     local ignoredList = kit.scrollList(page, ignoredWidth, ignoredShown * ignoredRow)
     at(ignoredList.frame, y)
@@ -914,7 +1036,7 @@ function MainWindow.new(kit, callbacks, options)
       end
       ignoredList.setContentHeight(#items * ignoredRow)
     end
-    parts.settings = { ignoredHead = ignoredHead, ignoredList = ignoredList, ignoredRows = ignoredRows, minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
+    parts.settings = { answers = answers.parts, ignoredHead = ignoredHead, ignoredList = ignoredList, ignoredRows = ignoredRows, minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
       quickState = quickState, quickReset = quickReset, quickText = quickText }
 
     -- (the sections below Quick Session Mode move up when it does not show)
@@ -925,12 +1047,13 @@ function MainWindow.new(kit, callbacks, options)
         entry.region:SetPoint("TOPLEFT", pad, -(top + entry.y))
       end
       quickReset:ClearAllPoints()
-      quickReset:SetPoint("TOPLEFT", pad + width - resetWidth, -(pad + header + 2))
+      quickReset:SetPoint("TOPLEFT", pad + whole - resetWidth, -(pad + header + 2))
       quickState:ClearAllPoints()
       quickState:SetPoint("TOPLEFT", pad, -(pad + header + 2 + math.floor((m.button - header) / 2)))
       quickText:ClearAllPoints()
       quickText:SetPoint("TOPLEFT", pad, -(pad + header + 2 + m.button + gap))
       for _, region in ipairs({ quickHead, quickState, quickReset, quickText }) do region:SetShown(quickShown) end
+      answers.place(top)
     end
 
     painters.settings = function()
@@ -940,8 +1063,9 @@ function MainWindow.new(kit, callbacks, options)
       local quick = model.quick
       place(quick ~= nil)
       paintIgnored(model.ignored or {})
+      answers.paint(model.answers)
       if quick then
-        quickState:SetText(kit.fit(MainWindow.quickLine(quick), width - resetWidth - gap * 2))
+        quickState:SetText(kit.fit(MainWindow.quickLine(quick), whole - resetWidth - gap * 2))
         if quick.on then quickReset:Enable() else quickReset:Disable() end
       end
     end

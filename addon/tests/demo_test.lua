@@ -4,7 +4,7 @@ local UI = dofile("tests/support/strict_ui.lua")
 local StockTemplates = dofile("tests/support/stock_templates.lua")
 
 local FILES = {
-  "core/Crc32", "core/Json", "core/Envelope", "core/Names", "core/Ids", "core/Check", "core/Night", "core/Awards", "core/SelfTestSamples",
+  "core/Crc32", "core/Json", "core/Envelope", "core/Names", "core/Ids", "core/Check", "core/Night", "core/Awards", "core/Council", "core/SelfTestSamples",
   "core/History", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/Picker", "ui/SessionWindow", "ui/ImportWindow", "ui/ExportWindow", "ui/IconWindow",
   "ui/HistoryWindow", "ui/SessionPanel", "ui/VotingWindow", "ui/VersionWindow", "ui/MainWindow", "ui/Demo",
 }

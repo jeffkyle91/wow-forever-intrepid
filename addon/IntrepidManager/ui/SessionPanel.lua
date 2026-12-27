@@ -166,10 +166,12 @@ function SessionPanel.itemCount(data)
   return tostring(total)
 end
 
--- "BiS 1   Upgrade 2   Off-spec 0   Pass 1".
-function SessionPanel.countsText(counts)
+-- "BiS 1   Upgrade 2   Off-spec 0   Pass 1", in the words of the session's answers (`choices`, the usual four when nil).
+function SessionPanel.countsText(counts, choices)
   counts = counts or {}
-  return "BiS " .. (counts.b or 0) .. "   Upgrade " .. (counts.u or 0) .. "   Off-spec " .. (counts.o or 0) .. "   Pass " .. (counts.p or 0)
+  local parts = {}
+  for i, choice in ipairs(choices or ns.Council.RESPONSES) do parts[i] = choice.short .. " " .. (counts[choice.code] or 0) end
+  return table.concat(parts, "   ")
 end
 
 -- "Votes 1 of 2": how many of the council in the group voted on an item; nil without a council.
@@ -179,8 +181,8 @@ function SessionPanel.votesText(voted, size)
 end
 
 -- The line above the answers: the counts (or nothing before the start), how many of the council voted, then where the item drops.
-function SessionPanel.detailText(counts, source, voted, size)
-  local text = counts and SessionPanel.countsText(counts) or ""
+function SessionPanel.detailText(counts, source, voted, size, choices)
+  local text = counts and SessionPanel.countsText(counts, choices) or ""
   local votes = counts and SessionPanel.votesText(voted, size)
   if votes then text = text .. "   " .. votes end
   if type(source) == "string" and source ~= "" then
@@ -238,7 +240,7 @@ function SessionPanel.new(kit, callbacks, options)
   local height = barTop + m.button + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
-  local whoWidth, claimWidth = 170, 84
+  local whoWidth, claimWidth = 170, 104
   local actionWidth, undoWidth = 52, 18
   local votesWidth, voteWidth = 28, 44
   local rollWidth = 34
@@ -506,7 +508,7 @@ function SessionPanel.new(kit, callbacks, options)
     answersHead:SetText(data and ("ANSWERS - " .. kit.fit(data.name or "?", answersHeadWidth - 70)) or "ANSWERS")
     local started = current.state ~= "none" and current.state ~= "building"
     countsLine:SetText(data and kit.fit(SessionPanel.detailText(started and (data.counts or {}) or nil, data.source, data.voted,
-      current.councilSize), rightWidth) or "")
+      current.councilSize, current.choices), rightWidth) or "")
     hideMissing:SetShown(started)
     hideMissing.label:SetShown(started)
     -- with the box ticked, the rows of raiders who have not answered are left out (never the winner's)
@@ -557,7 +559,7 @@ function SessionPanel.new(kit, callbacks, options)
       if file then row.classIcon:SetTexture(file) end
       row.classIcon:SetShown(file ~= nil)
       row.who:SetTextColor(color[1], color[2], color[3])
-      row.claim:SetText(answer.label)
+      row.claim:SetText(kit.fit(answer.label, claimWidth))
       local shade = colors[answer.missing and "muted" or (CLAIM_SHADES[answer.code] or "text")]
       row.claim:SetTextColor(shade[1], shade[2], shade[3])
       row.roll:SetText(answer.roll and string.format("%.0f", answer.roll) or "")

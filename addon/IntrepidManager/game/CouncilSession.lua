@@ -17,6 +17,7 @@
 --                 /im award <item> <name>           award an item to a raider (or the Award button next to their answer)
 --                 /im trade <name>                  trade a raider everything that is awarded to them (or the Trade button)
 --   Raider:       /im offers                        what is on offer;   /im respond <item> <bis, up, os or pass> [note]
+--                                                   (the words follow the session's own answers, Settings, ANSWERS)
 --   Council:      /im vote <item> <name>            vote for a raider who asked for the item (or the Vote button); /im vote <item>
 --                                                   clear takes the vote back;  /im votes opens the voting window
 --                 /im council [rank <name>]         who is on the council in this group, and the guild rank it starts at
@@ -122,6 +123,7 @@ local ANNOUNCE_DELAY = 3 -- seconds after joining a group before the version is 
 local ANNOUNCE_GAP = 30 -- seconds between two announces
 local ENCOUNTER_RETRY = 15 -- seconds before an announce is tried again after a boss fight held it back
 local REPLY_GAP = 60 -- seconds before the same announcer is told our version again
+local ANSWERS_BUILD = "0.0.59" -- the first build whose buttons follow the session's own answers (L)
 local COUNCIL_BUILD = "0.0.27" -- the first build whose answers reach the council's voting windows (a copy on the group chat)
 local RESET_CONFIRM = 10 -- seconds in which a second press of New session drops awards that are not given yet
 local VERSION_TRACES = 40 -- lines of the timeline kept for versions heard (the log has room for 400, and the sessions need it)
@@ -143,7 +145,7 @@ local function plural(n, one, many) return n == 1 and one or many end
 
 -- options: out (function), db (table), version (the addon version, told in the hello), sid (a session id, for the tests), exchange
 -- (game/Exchange: it is told of every award, take-back and delivery, for the awards string), seen (core/Seen: it is told of every award
--- announced in another loot master's session, for the loot history).
+-- announced in another loot master's session, for the loot history), syncState (net/SettingsSync's state, for the version list).
 function CouncilSession.new(context)
   local out = context.out or print
   local db = context.db or {}
@@ -155,7 +157,8 @@ function CouncilSession.new(context)
   local self = { hooks = {} }
 
   local session -- the loot master's session (core/Council), or nil
-  local offers = Council.newOffers({ now = GetTime })
+  local choicesOf -- (below)
+  local offers = Council.newOffers({ now = GetTime, choicesOf = function(sid) return choicesOf(sid) end })
   local outbox
   local tradeEngine -- game/Trade, made when first needed
   local frame, registered
@@ -331,6 +334,16 @@ function CouncilSession.new(context)
     return boards[sid]
   end
 
+  -- The set of answers of session `sid` (core/Council): the loot master's own when it has one, else the usual four.
+  choicesOf = function(sid)
+    local board = boards[sid]
+    return board and board.choices or Council.DEFAULT_SET
+  end
+  -- The answers the next session of ours starts with (Settings, ANSWERS): settings.choices, a set as text; nil is the usual four.
+  local function chosenAnswers()
+    return Council.unpackSet(type(db.settings) == "table" and db.settings.choices or nil) or Council.DEFAULT_SET
+  end
+
   -- The real name of a row: the loot master's own answer is named SELF in its table, but votes and the group use the name.
   local function realName(who)
     if who == SELF then return myName() end
@@ -387,10 +400,13 @@ function CouncilSession.new(context)
     if GetTime() > offer.deadline + Council.GRACE then return false end
     local key = playerKey(who)
     if not key or key == "" then return false end
+    local choices = choicesOf(sid)
+    code = Council.fit(choices, code)
+    if not code then return false end
     board.answers[n] = board.answers[n] or {}
     local before = board.answers[n][key]
     board.answers[n][key] = {
-      who = who, key = key, code = code, label = Council.label(code), note = note or "", at = GetTime(),
+      who = who, key = key, code = code, label = Council.label(code, choices), note = note or "", at = GetTime(),
     }
     return true, before
   end
@@ -474,7 +490,7 @@ function CouncilSession.new(context)
       C_Timer.After(head.timer + 1, closeOffers)
       say(sender .. " offers " .. head.count .. plural(head.count, " item", " items") .. ", " .. head.timer .. " seconds to answer.")
     end
-    say("item " .. head.n .. ": " .. itemText(head.item, head.name) .. " - answer with /im respond " .. head.n .. " bis, up, os or pass [note]")
+    say("item " .. head.n .. ": " .. itemText(head.item, head.name) .. " - answer with /im respond " .. head.n .. " " .. Council.wordsText(choicesOf(head.sid)) .. " [note]")
     fire("onOffer", offer)
     -- A session with a council: everyone gets the voting window too, once (the loot master's own window shows the votes).
     openVoting(head.sid)
@@ -493,6 +509,8 @@ function CouncilSession.new(context)
     -- Our own session counts the whisper: whispers have no allowance, so it is on time however many items a raider answers at once.
     -- The copy on the group chat is for the voting windows and may come seconds later (our own answer comes back that way too).
     if fromGroup or isMe(sender) then return end
+    head.code = Council.fit(session.choices, head.code)
+    if not head.code then return end
     local ok, replaced, previous = session.respond(head.n, sender, head.code, head.note)
     if not ok then return end
     touched()
@@ -503,7 +521,7 @@ function CouncilSession.new(context)
       if previous and previous.code == head.code then
         say(sender .. " changed the note on item " .. head.n .. (head.note ~= "" and (": " .. head.note) or " (no note now)"))
       else
-        say(sender .. " " .. (replaced and "changed to " or "answered ") .. Council.label(head.code) .. " on item " .. head.n .. (head.note ~= "" and (": " .. head.note) or ""))
+        say(sender .. " " .. (replaced and "changed to " or "answered ") .. Council.label(head.code, session.choices) .. " on item " .. head.n .. (head.note ~= "" and (": " .. head.note) or ""))
       end
     end
     fire("onResponse", head.n, sender, head)
@@ -531,6 +549,14 @@ function CouncilSession.new(context)
     if ownSession(head.sid) or not fromMaster(head.sid, sender) then return end
     if whispered and not unitFor(sender) then return end
     boardOf(head.sid, true).test = true
+    keepOffers()
+  end
+
+  -- The loot master's own answers for the session (L, since 0.0.59): the buttons, the words and the voting window follow them.
+  local function handleChoices(head, sender, whispered)
+    if ownSession(head.sid) or not fromMaster(head.sid, sender) then return end
+    if whispered and not unitFor(sender) then return end
+    boardOf(head.sid, true).choices = head.choices
     keepOffers()
   end
 
@@ -606,6 +632,7 @@ function CouncilSession.new(context)
     local board = boards[head.sid]
     if not board or not board.master or playerKey(board.master) ~= playerKey(sender) then return end
     board.rolls = board.rolls or {}
+    local choices = choicesOf(head.sid)
     local me = playerKey(myName())
     for _, group in ipairs(head.groups) do
       local list = board.rolls[group.n] or {}
@@ -613,7 +640,7 @@ function CouncilSession.new(context)
       for _, row in ipairs(group.rolls) do
         local key = playerKey(row[1])
         if key and key ~= "" and not list[key] then
-          list[key] = { who = row[1], key = key, code = row[2], roll = row[3] }
+          list[key] = { who = row[1], key = key, code = Council.fit(choices, row[2]) or choices[#choices - 1].code, roll = row[3] }
           if key == me then
             board.myRolls = board.myRolls or {}
             board.myRolls[#board.myRolls + 1] = { n = group.n, roll = row[3] }
@@ -740,6 +767,8 @@ function CouncilSession.new(context)
       handleCouncil(head, sender, whispered)
     elseif head.kind == "T" and (fromGroup or whispered) then
       handleTest(head, sender, whispered)
+    elseif head.kind == "L" and (fromGroup or whispered) then
+      handleChoices(head, sender, whispered)
     elseif head.kind == "B" and (fromGroup or whispered) then
       handleDecided(head, sender, whispered)
     elseif head.kind == "W" and (chat == "WHISPER" or fromGroup) then
@@ -858,6 +887,7 @@ function CouncilSession.new(context)
     seen = {}
     ensureOutbox().push(Wire.versionRequest(checkSid), chat)
     trace("check", nil, nil)
+    fire("onVersionsAsked")
     fire("onVersions")
     return true
   end
@@ -1073,7 +1103,8 @@ function CouncilSession.new(context)
   --     missing = 2, offline = 0, unchecked = 0 }, rows = { { who, class, me, status, version, kind }, ... } }
   -- status: "ok" (the version is known), "waiting" (asked a moment ago), "missing" (asked, no answer: the addon is not installed),
   -- "offline", "unchecked" (not asked yet). kind: for "ok" how theirs stands to ours ("same", "older", "newer" or "other" when one
-  -- of the two is not a version), else the status.
+  -- of the two is not a version), else the status. settings ("same" or "other") and priorities ("same", "older", "newer" or "none")
+  -- are how the settings and the copy of the priorities a member holds stand to ours (net/SettingsSync), nil when they have not said.
   function self.versionsModel()
     local waiting = checkAt ~= nil and GetTime() - checkAt <= VERSION_WAIT
     local model = {
@@ -1096,6 +1127,11 @@ function CouncilSession.new(context)
         row.status = waiting and "waiting" or "missing"
       else
         row.status = "unchecked"
+      end
+      -- (heard when they joined, before anyone checks the versions)
+      if not member.me and row.status ~= "missing" and row.status ~= "offline" and context.syncState then
+        local ok, state = pcall(context.syncState, member.name)
+        if ok and state then row.settings, row.priorities = state.settings, state.priorities end
       end
       row.kind = row.kind or row.status
       model.summary[row.kind] = model.summary[row.kind] + 1
@@ -1180,7 +1216,7 @@ function CouncilSession.new(context)
     local saved = {
       id = current.id, state = current.state, timer = current.timer, startedAt = now - (current.timer - left), endsAt = now + left,
       savedAt = now, practice = practiceIds[current.id] or nil, solo = soloIds[current.id] or nil, test = testIds[current.id],
-      filed = current.filed,
+      filed = current.filed, choices = not Council.isDefaultSet(current.choices) and Council.packSet(current.choices) or nil,
       items = current.store(),
       council = board and board.votes.council() or {}, votes = board and board.votes.list() or {}, roster = rosters[current.id] or {},
       hellos = acks, exchange = exchangeState(current.id),
@@ -1233,6 +1269,7 @@ function CouncilSession.new(context)
           local board = boards[offer.sid]
           if board then
             data.voting, data.opened, data.test, data.decided = board.voting or nil, board.opened or nil, board.test, board.decided
+            data.choices = board.choices and Council.packSet(board.choices) or nil
             data.council, data.votes, data.answers, data.awards = board.votes.council(), board.votes.list(), board.answers, board.awards
           end
           sessions[offer.sid] = data
@@ -1624,9 +1661,10 @@ function CouncilSession.new(context)
   end
 
   local function summaryLine(n)
-    local counts = session.counts(n)
+    local counts, parts = session.counts(n), {}
+    for i, choice in ipairs(session.choices) do parts[i] = choice.short .. " " .. counts[choice.code] end
     return "item " .. n .. ": " .. itemText(session.item(n).item) .. " - " .. counts.total .. plural(counts.total, " answer", " answers")
-      .. " (BiS " .. counts.b .. ", Upgrade " .. counts.u .. ", Off-spec " .. counts.o .. ", Pass " .. counts.p .. ")"
+      .. " (" .. table.concat(parts, ", ") .. ")"
   end
 
   function self.results(argument)
@@ -1747,6 +1785,7 @@ function CouncilSession.new(context)
     local board = boards[current.id]
     for _, text in ipairs(Wire.council(current.id, board and board.votes.council() or {})) do ensureOutbox().push(text, chat, target) end
     if testIds[current.id] then ensureOutbox().push(Wire.test(current.id), chat, target) end
+    if not Council.isDefaultSet(current.choices) then ensureOutbox().push(Wire.answers(current.id, current.choices), chat, target) end
     if decision() ~= "council" then ensureOutbox().push(Wire.decided(current.id, decision()), chat, target) end
     for _, entry in ipairs(current.items()) do
       ensureOutbox().push(function()
@@ -1900,6 +1939,7 @@ function CouncilSession.new(context)
       if okFiled and type(made) == "table" then filed = made end
       if choice == "night" and context.exchange.chooseRaid then pcall(context.exchange.chooseRaid) end
     end
+    session.choices = chosenAnswers()
     local started, why = session.start(seconds)
     if not started then return say(why) end
     if quick == true and QUICK_CHOICES[choice] then
@@ -1924,7 +1964,7 @@ function CouncilSession.new(context)
     -- The council: who may vote on this session's items (the loot master always). It goes out before the offers, so the raiders'
     -- clients know to copy their answers to the group chat, where everyone sees the candidates.
     local board = boardOf(current.id, true)
-    board.voting, board.master, board.opened = true, myName(), true
+    board.voting, board.master, board.opened, board.choices = true, myName(), true, current.choices
     if solo then
       board.votes.setCouncil({ myName() })
     else
@@ -1972,6 +2012,15 @@ function CouncilSession.new(context)
       local count = 0
       for _ in pairs(acks) do count = count + 1 end
       say(count .. plural(count, " raider", " raiders") .. " answered the hello" .. (GetNumGroupMembers and (" of " .. GetNumGroupMembers() .. " in the group") or "") .. ".")
+      if Council.isDefaultSet(current.choices) then return end
+      local older = {}
+      for _, hello in pairs(acks) do
+        if ns.Version.relation(ANSWERS_BUILD, hello.version) == "older" then older[#older + 1] = hello.who end
+      end
+      if #older == 0 then return end
+      table.sort(older)
+      say("an older build shows its usual buttons (Best in slot, Upgrade, Off-spec, Pass): " .. table.concat(older, ", ")
+        .. ". Please ask them to update.")
     end)
   end
 
@@ -2589,7 +2638,7 @@ function CouncilSession.new(context)
     if #open == 0 then return say("nothing is on offer.") end
     for _, offer in ipairs(open) do
       say("item " .. offer.n .. " of " .. offer.count .. ": " .. itemText(offer.item) .. " - " .. math.floor(offers.remaining(offer)) .. " seconds left"
-        .. (offer.myCode and (", you answered " .. Council.label(offer.myCode)) or ", no answer yet"))
+        .. (offer.myCode and (", you answered " .. Council.label(offer.myCode, choicesOf(offer.sid))) or ", no answer yet"))
     end
   end
 
@@ -2645,7 +2694,7 @@ function CouncilSession.new(context)
     if noteOnly then
       say("item " .. n .. ": note " .. (cleaned ~= "" and ("changed - " .. cleaned) or "taken out") .. (offer.mine and "" or " (sent)"))
     else
-      say("item " .. n .. ": " .. Council.label(code) .. (cleaned ~= "" and (" - " .. cleaned) or "") .. (offer.mine and "" or " (sent)"))
+      say("item " .. n .. ": " .. Council.label(code, choicesOf(offer.sid)) .. (cleaned ~= "" and (" - " .. cleaned) or "") .. (offer.mine and "" or " (sent)"))
     end
     fire("onOfferChanged", offer)
     return true
@@ -2673,9 +2722,11 @@ function CouncilSession.new(context)
   -- /im respond <n> <answer> [note]: without a note, the item's note stays as it is.
   function self.respond(argument)
     local n, word, note = string.match(argument or "", "^(%d+)%s+(%S+)%s*(.-)%s*$")
-    if not n then return say("use /im respond <item number> <bis, up, os or pass> [note]") end
-    local code = Council.codeOf(word)
-    if not code then return say("answer with bis, up, os or pass.") end
+    local choices = choicesOf(lastSid)
+    local words = Council.wordsText(choices)
+    if not n then return say("use /im respond <item number> <" .. words .. "> [note]") end
+    local code = Council.codeOf(word, choices)
+    if not code then return say("answer with " .. words .. ".") end
     self.answer(tonumber(n), code, note ~= "" and note or nil)
   end
 
@@ -2690,12 +2741,14 @@ function CouncilSession.new(context)
     return lastSid
   end
 
-  local function byClaim(a, b)
-    local ra, rb = Council.response(a.code).rank, Council.response(b.code).rank
-    if ra ~= rb then return ra < rb end
-    if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
-    if a.at ~= b.at then return a.at < b.at end
-    return a.key < b.key
+  local function byClaim(choices)
+    return function(a, b)
+      local ra, rb = choices.byCode[a.code].rank, choices.byCode[b.code].rank
+      if ra ~= rb then return ra < rb end
+      if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
+      if a.at ~= b.at then return a.at < b.at end
+      return a.key < b.key
+    end
   end
 
   -- The candidates of item n of session `sid`, best claim first and earlier first: { { who, code, label, note, key }, ... }. Our own
@@ -2712,6 +2765,7 @@ function CouncilSession.new(context)
       return rows
     end
     local board = boards[sid]
+    local choices = choicesOf(sid)
     local rolls = board and board.rolls and board.rolls[n] or {}
     local known = {}
     for key, answer in pairs(board and board.answers[n] or {}) do
@@ -2721,11 +2775,11 @@ function CouncilSession.new(context)
     end
     for key, rolled in pairs(rolls) do
       if not known[key] then
-        rows[#rows + 1] = { who = rolled.who, key = key, code = rolled.code, label = Council.label(rolled.code), note = "", at = math.huge,
+        rows[#rows + 1] = { who = rolled.who, key = key, code = rolled.code, label = Council.label(rolled.code, choices), note = "", at = math.huge,
           roll = rolled.roll }
       end
     end
-    table.sort(rows, byClaim)
+    table.sort(rows, byClaim(choices))
     return rows
   end
 
@@ -3094,7 +3148,9 @@ function CouncilSession.new(context)
     if saved.solo ~= nil and saved.solo ~= true then return nil, "unreadable" end
     if saved.test ~= nil and saved.test ~= true then return nil, "unreadable" end
     local filed = cleanFiled(saved.filed)
-    local items = Council.cleanItems(saved.items)
+    local choices = saved.choices == nil and Council.DEFAULT_SET or Council.unpackSet(saved.choices)
+    if not choices then return nil, "unreadable" end
+    local items = Council.cleanItems(saved.items, choices)
     local council = cleanNames(saved.council)
     local votes = items and cleanVotes(saved.votes, #items)
     if not (filed and items and council and votes) then return nil, "unreadable" end
@@ -3119,7 +3175,7 @@ function CouncilSession.new(context)
     return {
       id = saved.id, state = saved.state, timer = timer, startedAt = saved.startedAt, endsAt = saved.endsAt,
       practice = saved.practice, solo = saved.solo or saved.practice, test = saved.test, filed = filed.value, items = items, council = council, votes = votes,
-      roster = roster, hellos = hellos,
+      roster = roster, hellos = hellos, choices = choices,
       exchange = saved.exchange, savedAt = saved.savedAt,
     }
   end
@@ -3130,7 +3186,7 @@ function CouncilSession.new(context)
     local localNow = GetTime()
     local deadline = localNow + (parts.endsAt - now)
     local current = Council.newSession({
-      now = GetTime, id = parts.id, timer = parts.timer, items = parts.items,
+      now = GetTime, id = parts.id, timer = parts.timer, items = parts.items, choices = parts.choices,
       resume = { state = parts.state, startedAt = deadline - parts.timer },
     })
     current.filed = parts.filed
@@ -3142,7 +3198,7 @@ function CouncilSession.new(context)
     rosters[current.id] = parts.roster
     acks = parts.hellos
     local board = boardOf(current.id, true)
-    board.voting, board.master, board.opened = true, myName(), true
+    board.voting, board.master, board.opened, board.choices = true, myName(), true, parts.choices
     board.votes.setCouncil(parts.council)
     for _, vote in ipairs(parts.votes) do board.votes.vote(vote.n, vote.voter, vote.target) end
     lockedAwards = {}
@@ -3224,13 +3280,15 @@ function CouncilSession.new(context)
     local back, latest, longest, master = {}, nil, 0, nil
     for sid, data in pairs(saved.sessions) do
       local good = isSid(sid) and not ownSession(sid) and type(data) == "table" and isName(data.master) and type(data.offers) == "table"
+      local choices = good and (data.choices == nil and Council.DEFAULT_SET or Council.unpackSet(data.choices)) or nil
+      good = choices ~= nil
       local list, open = {}, 0
       for _, o in ipairs(good and data.offers or {}) do
         if type(o) ~= "table" or not isNumber(o.n) or o.n < 1 or o.n > Council.MAX_ITEMS or o.n % 1 ~= 0 or not isNumber(o.count)
           or o.count < o.n or o.count > Council.MAX_ITEMS or not Council.isItem(o.item) or not isNumber(o.endsAt)
           or (o.name ~= nil and not isText(o.name, 255))
           or (o.quality ~= nil and not (isNumber(o.quality) and o.quality >= 0 and o.quality <= 5))
-          or (o.myCode ~= nil and not Council.response(o.myCode))
+          or (o.myCode ~= nil and not choices.byCode[o.myCode])
           or (o.myNote ~= nil and not isText(o.myNote, 255))
           or (o.draftNote ~= nil and not isText(o.draftNote, 255)) then
           good = false
@@ -3253,6 +3311,7 @@ function CouncilSession.new(context)
         end
         greeted[sid] = true -- (the loot master has our hello already)
         if data.test == true then boardOf(sid, true).test = true end
+        if data.choices then boardOf(sid, true).choices = choices end
         if data.voting == true then
           local board = boardOf(sid, true)
           board.master, board.voting = data.master, true
@@ -3265,9 +3324,9 @@ function CouncilSession.new(context)
             if isNumber(n) and n >= 1 and n <= Council.MAX_ITEMS and type(rows) == "table" then
               for key, row in pairs(rows) do
                 if type(key) == "string" and type(row) == "table" and isName(row.who) and playerKey(row.who) == key
-                  and Council.response(row.code) and isText(row.note, 255) and isNumber(row.at) then
+                  and choices.byCode[row.code] and isText(row.note, 255) and isNumber(row.at) then
                   board.answers[n] = board.answers[n] or {}
-                  board.answers[n][key] = { who = row.who, key = key, code = row.code, label = Council.label(row.code), note = row.note, at = row.at }
+                  board.answers[n][key] = { who = row.who, key = key, code = row.code, label = Council.label(row.code, choices), note = row.note, at = row.at }
                 end
               end
             end
@@ -3419,12 +3478,90 @@ function CouncilSession.new(context)
       ensureOutbox().push(Wire.decided(session.id, word), groupChat())
     end
     say("awards from now on are recorded as decided by " .. DECISION_LABEL[word] .. ". It stays until you change it.")
+    if word ~= before then fire("onSettings") end
     if word == "roll" and session and session.state == "closed" then rollItems(session) end
     fire("onQueueChanged")
   end
 
   -- Quick Session Mode, for Settings: { choice, label } or nil when it is off.
   function self.quickModel() return quickSession() end
+
+  ---------------------------------------------------------------------------------------------------------------
+  -- The answers of the next session (Settings, ANSWERS) and the settings a group shares (net/SettingsSync)
+  ---------------------------------------------------------------------------------------------------------------
+
+  -- What Settings shows: the answers in order, Pass last ({ code, label }), whether they are not the usual ones, and room for another.
+  function self.answersModel()
+    local set, rows = chosenAnswers(), {}
+    for i, choice in ipairs(set) do rows[i] = { code = choice.code, label = choice.label } end
+    return { rows = rows, custom = not Council.isDefaultSet(set), room = #set - 1 < Council.MAX_CHOICES }
+  end
+
+  local function keepAnswers(set)
+    if type(db.settings) ~= "table" then db.settings = {} end
+    db.settings.choices = not Council.isDefaultSet(set) and Council.packSet(set) or nil
+  end
+
+  -- An edit of the answers (core/Council, editSet), for the next session: one that runs keeps its own. Returns why it was refused, or nil.
+  function self.editAnswers(action, code, value)
+    local before = chosenAnswers()
+    local set, why
+    if action == "reset" then set = Council.DEFAULT_SET else set, why = Council.editSet(before, action, code, value) end
+    if not set then return why end
+    if Council.packSet(set) == Council.packSet(before) then return nil end
+    keepAnswers(set)
+    fire("onSettings")
+  end
+
+  -- The settings a group shares, as they are now.
+  function self.shared()
+    local ignored = {}
+    for _, entry in ipairs(ignoredList()) do
+      if type(entry) == "table" and type(entry.id) == "number" then
+        ignored[#ignored + 1] = { id = entry.id, name = entry.name, quality = entry.quality }
+      end
+    end
+    return { choices = Council.packSet(chosenAnswers()), decision = decision(), ignored = ignored }
+  end
+
+  local function setShared(shared)
+    if type(db.settings) ~= "table" then db.settings = {} end
+    keepAnswers(Council.unpackSet(shared.choices) or Council.DEFAULT_SET)
+    db.settings.decision = shared.decision
+    db.settings.ignored = shared.ignored
+    fire("onQueueChanged")
+    fire("onIgnored")
+  end
+
+  -- Settings that came from the loot master `from`: they replace ours, which are kept for one undo.
+  -- (a second sync over settings that came by the first keeps the player's own, not the first sync's)
+  local function sharedKey(shared)
+    local ids = {}
+    for i, entry in ipairs(shared.ignored) do ids[i] = tostring(entry.id) end
+    table.sort(ids)
+    return shared.choices .. "~" .. shared.decision .. "~" .. table.concat(ids, ",")
+  end
+  function self.takeShared(shared, from)
+    local before = self.shared()
+    local kept = type(db.settings) == "table" and db.settings.beforeSync or nil
+    if type(kept) == "table" and type(kept.shared) == "table" and kept.took == sharedKey(before) then before = kept.shared end
+    setShared(shared)
+    db.settings.beforeSync = { from = from, shared = before, took = sharedKey(shared) }
+  end
+  function self.undoShared()
+    local kept = type(db.settings) == "table" and db.settings.beforeSync or nil
+    if type(kept) ~= "table" or type(kept.shared) ~= "table" then return say("there are no earlier settings to bring back.") end
+    db.settings.beforeSync = nil
+    setShared(kept.shared)
+    say("your settings from before " .. tostring(kept.from) .. "'s sync are back.")
+    fire("onSettings")
+  end
+
+  -- Whether a session of our own is under way: settings from another loot master wait for its end.
+  function self.busy()
+    if not session or session.state == "building" then return false end
+    return session.state == "running" or session.pending() > 0 or #rolledFree() > 0
+  end
 
   -- Reset in Settings (or /im session quick reset): the next Start that asks shows its question again.
   function self.resetQuick()
@@ -3625,6 +3762,7 @@ function CouncilSession.new(context)
     if session and session.state ~= "building" then model.test = testIds[session.id] or false else model.test = self.testsNext() end
     model.wonWaiting = self.addsWon() and winsWaiting() or 0
     if session then
+      model.choices = session.choices
       model.giving = givingText()
       model.giveByHand = giving and giving.byHand or nil
       model.canGive = giving ~= nil or (session.state ~= "building" and (#owedTo() > 0 or #rolledFree() > 0))
@@ -3726,11 +3864,12 @@ function CouncilSession.new(context)
     for _, offer in ipairs(offers.list()) do
       if offer.sid == lastSid then
         model.master = offer.mine and "you" or offer.master
+        model.choices = choicesOf(offer.sid)
         model.rows[#model.rows + 1] = {
           sid = offer.sid, n = offer.n, count = offer.count, item = offer.item,
           name = offer.name or ("item " .. tostring(Council.itemId(offer.item))), quality = offer.quality or 1, icon = iconOf(offer.item),
           remaining = math.floor(offers.remaining(offer)), state = offer.state, myCode = offer.myCode, myNote = offer.myNote,
-          myLabel = offer.myCode and Council.label(offer.myCode) or nil,
+          myLabel = offer.myCode and Council.label(offer.myCode, choicesOf(offer.sid)) or nil,
           note = offer.draftNote or (offer.myNote ~= "" and offer.myNote) or nil, -- what the Note button edits
         }
       end

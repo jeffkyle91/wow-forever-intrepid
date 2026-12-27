@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Your own answer names, and Sync group** (build 0.0.59, ADDON-005 as proposed; asked for by the loot owner on 2026-12-27). One new file (`net/SettingsSync.lua`): **restart the game** after installing. Not tried in the game yet.
+  - **For a loot master: Settings has ANSWERS**, the buttons a session gives the raiders. Type over a name (Need, Minor upgrade, Greed), move it Up or Down, x takes it out, Add answer adds one, Reset brings back the usual three. One to six answers, best first; Pass is always there and last. A change counts from the next Start.
+  - **Everyone in the session gets its answers with the offers**, synced or not: the same buttons, the same names in the Loot session list, the votes window, the rolls, the chat and `/im respond`. **A raider on 0.0.58 or older keeps the usual four**; their answer is put with the one of the same rank, and the chat names them when you Start.
+  - **Sync group (Group tab, or `/im sync group`), for the guild rank Officer Alt and higher**: your answers, Decided by and ignored items go to everyone in the group, and the priority lists are compared at the same time. Theirs are replaced and stay until changed; `/im sync undo` brings their own back. Someone who joins later gets them by themself. It waits while they run a loot session of their own. Nobody takes settings from a rank below Officer Alt.
+  - **The Group tab has two columns beside the version, for everyone: SETTINGS** (in sync, out of sync) **and PRIORITIES** (in sync, older, newer, none), each compared with your own addon, and a line with the counts. A build before this one shows "-". Check versions asks again.
+
 - **Ignored items, and a Council votes window that opens only for Council** (build 0.0.58, ADDON-005 as proposed; the loot owner's choices of 2026-12-27). No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
   - **Press Ignore on an item in the Loot session list** (before Start): it goes off the list, and Add what I win never puts it there again. In Test mode nobody's addon answers its roll; everyone clicks it. `/im ignore [item]` does the same for an item that isn't on the list.
   - **Settings lists the ignored items** for loot masters, each with an x that takes it off. An ignored item added by hand is offered as usual.

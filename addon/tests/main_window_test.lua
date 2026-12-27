@@ -88,6 +88,10 @@ local function setup(options)
     end,
     quickReset = function() record("quickReset") end,
     unignore = function(id) record("unignore", id) end,
+    editAnswers = function(...)
+      record("editAnswers", ...)
+      return options.editAnswers and options.editAnswers(...)
+    end,
     answers = function() record("answers") return options.answers end,
     voting = function() record("voting") return options.voting end,
   }
@@ -1373,4 +1377,107 @@ test("Settings: the ignored items under the rest, each with an x; none, or a rai
     eq(visible(scene, settings.ignoredList.frame), false)
     deep_eq(scene.errors, {})
   end
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- Settings: ANSWERS (since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+-- The page over a real set of answers (core/Council), as the session edits it.
+local function answersScene(density)
+  local scene, set, why
+  local settings = { minimapShown = true, version = "0.0.59", quick = { on = true, choice = "date", label = "Alt run" } }
+  local function paintable()
+    local Council = scene and scene.ns.Council
+    if not Council then return nil end
+    set = set or Council.DEFAULT_SET
+    return { rows = set, custom = not Council.isDefaultSet(set), room = #set <= Council.MAX_CHOICES }
+  end
+  setmetatable(settings, { __index = function(_, key) if key == "answers" then return paintable() end end })
+  scene = setup({ density = density, models = { settings = settings }, editAnswers = function(action, code, value)
+    local Council = scene.ns.Council
+    if action == "reset" then set = Council.DEFAULT_SET return nil end
+    local changed
+    changed, why = Council.editSet(set or Council.DEFAULT_SET, action, code, value)
+    if not changed then return why end
+    set = changed
+  end })
+  scene.set = function() return scene.ns.Council.packSet(set) end
+  scene.main.open("settings")
+  return scene
+end
+local function boxes(scene)
+  local list = {}
+  for _, row in ipairs(scene.parts.settings.answers.rows) do
+    if visible(scene, row.box) then list[#list + 1] = text(scene, row.box) end
+  end
+  return table.concat(list, ",")
+end
+
+test("Settings: the answers are renamed, moved, removed, added and reset in their boxes; a name that cannot be says why and goes back", function()
+  local scene = answersScene()
+  local answers = scene.parts.settings.answers
+  eq(text(scene, answers.head), "ANSWERS")
+  eq(boxes(scene), "Best in slot,Upgrade,Off-spec")
+  eq(text(scene, answers.rows[4].pass), "Pass")
+  eq(scene.game.state(answers.reset).enabled, false)
+  eq(scene.game.state(answers.rows[1].up).enabled, false)
+  eq(scene.game.state(answers.rows[3].down).enabled, false)
+  -- typed over and left: kept
+  answers.rows[2].box:SetFocus()
+  answers.rows[2].box:SetText("Minor upgrade")
+  answers.rows[2].box:ClearFocus()
+  eq(scene.set(), "b=Best in slot,u=Minor upgrade,o=Off-spec")
+  eq(scene.game.state(answers.reset).enabled, true)
+  -- the same name twice: refused with the reason, and the box shows what is kept
+  answers.rows[3].box:SetFocus()
+  answers.rows[3].box:SetText("minor upgrade")
+  answers.rows[3].box:ClearFocus()
+  eq(text(scene, answers.why), "There is an answer minor upgrade already.")
+  eq(boxes(scene), "Best in slot,Minor upgrade,Off-spec")
+  press(scene, answers.rows[3].up)
+  eq(boxes(scene), "Best in slot,Off-spec,Minor upgrade")
+  eq(text(scene, answers.why), "")
+  press(scene, answers.rows[1].down)
+  eq(boxes(scene), "Off-spec,Best in slot,Minor upgrade")
+  -- a new one, its name typed over at once
+  press(scene, answers.add)
+  eq(boxes(scene), "Off-spec,Best in slot,Minor upgrade,New answer")
+  is_true(answers.rows[4].box:HasFocus())
+  answers.rows[4].box:SetText("Greed")
+  press(scene, answers.rows[1].remove) -- (a click elsewhere keeps the name typed first)
+  eq(boxes(scene), "Best in slot,Minor upgrade,Greed")
+  for _ = 1, 2 do
+    press(scene, answers.rows[1].remove)
+  end
+  eq(boxes(scene), "Greed")
+  eq(scene.game.state(answers.rows[1].remove).enabled, false) -- one has to stay
+  press(scene, answers.reset)
+  eq(scene.set(), "b=Best in slot,u=Upgrade,o=Off-spec")
+  eq(boxes(scene), "Best in slot,Upgrade,Off-spec")
+  deep_eq(scene.errors, {})
+end)
+
+test("Settings holds together with six long answers, compact and roomy; a raider has no ANSWERS", function()
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local scene = answersScene(density)
+    local answers = scene.parts.settings.answers
+    for _, name in ipairs({ "MMMMMMMMMMMMMMMM", "Transmog or vend", "Another long one" }) do
+      press(scene, answers.add)
+      local last = answers.rows[#scene.ns.Council.unpackSet(scene.set()) - 1]
+      last.box:SetText(name)
+      last.box:ClearFocus()
+    end
+    eq(scene.game.state(answers.add).enabled, false)
+    answers.rows[1].box:SetText("transmog or vend")
+    answers.rows[1].box:SetFocus()
+    answers.rows[1].box:ClearFocus()
+    is_true(text(scene, answers.why) ~= "")
+    deep_eq(Intact.problems(scene.game, scene.main.frame), {})
+    deep_eq(scene.errors, {})
+  end
+  local raider = setup({ models = { settings = { minimapShown = true, version = "0.0.59" } } })
+  raider.main.open("settings")
+  eq(visible(raider, raider.parts.settings.answers.head), false)
+  eq(boxes(raider), "")
 end)

@@ -116,13 +116,14 @@ return function(story)
   story.snap("A client that wants a press for each trade; Add what I win off")
 
   -- the answer window
-  local function offers(rows, options)
+  local function offers(rows, options, own)
     local game = story.reset({})
     local ns = {}
     for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
     local kit = ns.UI.Kit.new(options or {})
-    local frame = ns.UI.ResponseFrame.new(kit, { model = function() return { master = "you", rows = rows } end })
-    frame.update({ master = "you", rows = rows })
+    local model = { master = "you", rows = rows, choices = own and ns.Council.unpackSet(own) or nil }
+    local frame = ns.UI.ResponseFrame.new(kit, { model = function() return model end })
+    frame.update(model)
     frame.show()
     return frame, game
   end
@@ -138,6 +139,12 @@ return function(story)
   }
   offers(ROWS)
   story.snap("The answer window: each item has its own note; one sent with its answer, one waiting for the answer")
+  offers({ offer(1, "Fixture Bracers of Spirit", 2, { state = "answered", myCode = "u", myLabel = "Minor upgrade" }), offer(2, "Lesser Test Potion", 1) },
+    nil, "b=Need,u=Minor upgrade,o=Greed")
+  story.snap("The answer window with the loot master's own answers")
+  offers({ offer(1, "Fixture Bracers of Spirit", 2), offer(2, "Lesser Test Potion", 1) }, nil,
+    "b=Main spec need,u=Minor upgrade,o=Off-spec,c=Greed,d=Transmog or vend,e=For an alt")
+  story.snap("Six answers and Pass, as many to a line as fit")
 
   local frame = offers(ROWS)
   frame.parts.rows[1].noteButton:GetScript("OnClick")(frame.parts.rows[1].noteButton)

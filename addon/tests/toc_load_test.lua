@@ -800,9 +800,11 @@ test("Settings on the whole addon: no council rank to type; the box hides the mi
   is_true(game.visible(button))
   game.say("")
   game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  local boxes = {}
   for _, widget in ipairs(game.frames) do
-    is_true(not (game.state(widget).kind == "EditBox" and game.visible(widget))) -- no rank box: the rank is fixed in the addon
+    if game.state(widget).kind == "EditBox" and game.visible(widget) then boxes[#boxes + 1] = game.state(widget).text end
   end
+  deep_eq(boxes, { "Best in slot", "Upgrade", "Off-spec" }) -- the answers; no rank box: the rank is fixed in the addon
   eq(buttonWith(game, "Save"), nil)
   local check
   for _, widget in ipairs(game.frames) do
@@ -2402,4 +2404,118 @@ test("on the whole addon: Ignore on an item of the list, Settings lists it and i
   raider.say("")
   raider.fire(tabButton(raider, "Settings"), "OnClick", "LeftButton")
   eq(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|"), "IGNORED ITEMS", 1, true), nil)
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The group sync on the whole addon (build 0.0.59): answers renamed in Settings, sent to the group, and seen in the Group tab.
+-------------------------------------------------------------------------------------------------------------
+
+test("three whole addons: the loot master renames an answer in Settings, Sync group sends it, the Group tab says who is in sync, undo brings back", function()
+  local names = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet" }
+  local world = FakeChat.new()
+  local games = {}
+  for i, name in ipairs(names) do
+    games[i] = load({ chat = world, name = name, raider = i == 2, prepare = function(g)
+      g.env.UnitClass = function() return "Mage", "MAGE" end
+      g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+      g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+        Show = function() end, Hide = function() end }
+    end })
+    eq(string.find(games[i].output(), "could not start", 1, true), nil)
+  end
+  for _, game in ipairs(games) do game.send("PLAYER_ENTERING_WORLD") end
+  world.advance(10)
+  local lead, raider, officer = games[1], games[2], games[3]
+  lead.say("")
+  lead.fire(tabButton(lead, "Settings"), "OnClick", "LeftButton")
+  local box
+  for _, widget in ipairs(lead.frames) do
+    if lead.state(widget).kind == "EditBox" and lead.visible(widget) and lead.state(widget).text == "Upgrade" then box = widget end
+  end
+  box:SetFocus()
+  box:SetText("Minor upgrade")
+  box:ClearFocus()
+  eq(lead.env.IntrepidManagerDB.settings.choices, "b=Best in slot,u=Minor upgrade,o=Off-spec")
+  world.advance(5)
+  local function group(game)
+    local versions = game.named.IntrepidManagerVersions
+    if not (versions and game.visible(versions)) then
+      game.say("show")
+      game.fire(tabButton(game, "Group"), "OnClick", "LeftButton")
+    end
+    return table.concat(shownTexts(game, game.named.IntrepidManagerVersions), "|")
+  end
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  is_true(string.find(group(lead), "Settings: 1 of 3 in sync.", 1, true) ~= nil)
+  is_true(string.find(group(lead), "out of sync", 1, true) ~= nil)
+  lead.fire(buttonWith(lead, "Sync group"), "OnClick", "LeftButton")
+  world.advance(6)
+  is_true(string.find(group(lead), "Settings: 3 of 3 in sync.", 1, true) ~= nil)
+  eq(string.find(group(lead), "out of sync", 1, true), nil)
+  for i = 2, 3 do
+    eq(games[i].env.IntrepidManagerDB.settings.choices, "b=Best in slot,u=Minor upgrade,o=Off-spec")
+    is_true(string.find(games[i].output(), "settings updated from Jorren Ashvale's addon.", 1, true) ~= nil)
+  end
+  -- a raider sees the columns, not the button, and no ANSWERS in Settings
+  group(raider)
+  is_true(string.find(group(raider), "Settings: 3 of 3 in sync.", 1, true) ~= nil)
+  eq(buttonWith(raider, "Sync group"), nil)
+  raider.fire(tabButton(raider, "Settings"), "OnClick", "LeftButton")
+  eq(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|"), "ANSWERS", 1, true), nil)
+  raider.say("sync group")
+  is_true(string.find(raider.output(), "only the guild rank Officer Alt and higher can sync their settings to the group.", 1, true) ~= nil)
+  -- the officer takes theirs back: out of sync again, for everyone
+  officer.say("sync undo")
+  world.advance(6)
+  eq(officer.env.IntrepidManagerDB.settings.choices, nil)
+  is_true(string.find(group(lead), "Settings: 2 of 3 in sync.", 1, true) ~= nil)
+  -- Check versions asks for both again
+  lead.fire(buttonWith(lead, "Check versions") or buttonWith(lead, "Check again"), "OnClick", "LeftButton")
+  world.advance(6)
+  is_true(string.find(group(lead), "Settings: 2 of 3 in sync.", 1, true) ~= nil)
+  for _, game in ipairs(games) do
+    eq(string.find(string.gsub(game.output(), "calls raised an error", ""), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+test("after a /reload over 0.0.58 (0.0.59's new file not loaded) one line says to restart; the answers and the version list work", function()
+  local game = loadWithMain({ skip = { ["net/SettingsSync.lua"] = true } })
+  is_true(string.find(game.output(), "restart the game to finish installing this build", 1, true) ~= nil)
+  game.say("versions")
+  is_true(game.visible(game.named.IntrepidManagerVersions))
+  eq(buttonWith(game, "Sync group"), nil)
+  game.say("sync group")
+  is_true(string.find(game.printed[#game.printed], "(Sync group waits until then)", 1, true) ~= nil)
+  game.say("show")
+  game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  is_true(string.find(table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|"), "ANSWERS", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("two whole addons: the priorities the loot master pastes reach the raider, and the Group tab says none, then in sync, on both", function()
+  local world = FakeChat.new()
+  local lead = load({ chat = world, prepare = syncTestPrepare })
+  local raider = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = syncTestPrepare })
+  lead.send("PLAYER_ENTERING_WORLD")
+  raider.send("PLAYER_ENTERING_WORLD")
+  world.advance(100)
+  lead.say("import")
+  local box = findBelow(lead, lead.named.IntrepidManagerImport, function(mine) return mine.kind == "EditBox" end)
+  lead.paste(box, read_file(SPEC .. "fixtures/night-small.j.txt"))
+  lead.advance(1)
+  lead.fire(buttonWith(lead, "Import"), "OnClick", "LeftButton")
+  lead.say("show")
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  local function sync(game) return game.state(onScreenMatch(game, "^Settings: .*in sync%.$")).text end
+  eq(sync(lead), "Settings: 2 of 2 in sync. Priorities: 1 of 2 in sync.")
+  is_true(onScreen(lead, "none") ~= nil)
+  world.advance(60) -- (net/PrioSync passes the copy on)
+  eq(raider.env.IntrepidManagerDB.night.id, "n-7fq2kd91xw")
+  eq(sync(lead), "Settings: 2 of 2 in sync. Priorities: 2 of 2 in sync.")
+  raider.say("show")
+  raider.fire(tabButton(raider, "Group"), "OnClick", "LeftButton")
+  eq(sync(raider), "Settings: 2 of 2 in sync. Priorities: 2 of 2 in sync.")
+  eq(string.find(lead.output(), "error", 1, true), nil)
+  eq(string.find(raider.output(), "error", 1, true), nil)
 end)

@@ -101,7 +101,7 @@ function VotingWindow.new(kit, callbacks)
   local height = listTop + listHeight + gap + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
-  local whoWidth, claimWidth = 170, 80
+  local whoWidth, claimWidth = 170, 104
   local votesWidth, voteWidth = 28, 50
   local rollWidth = 34
   local noteWidth = rightRowWidth - whoWidth - claimWidth - rollWidth - votesWidth - voteWidth - gap * 7
@@ -279,7 +279,7 @@ function VotingWindow.new(kit, callbacks)
       local file = ns.UI.Kit.classIconFile(answer.class)
       if file then row.classIcon:SetTexture(file) end
       row.classIcon:SetShown(file ~= nil)
-      row.claim:SetText(answer.label or "")
+      row.claim:SetText(kit.fit(answer.label or "", claimWidth))
       local claimShade = colors[CLAIM_SHADES[answer.code] or "text"]
       row.claim:SetTextColor(claimShade[1], claimShade[2], claimShade[3])
       row.roll:SetText(answer.roll and string.format("%.0f", answer.roll) or "")

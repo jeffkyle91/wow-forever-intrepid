@@ -2,7 +2,7 @@
 ## Title: Intrepid Manager
 ## Notes: Loot manager for the Intrepid guild. Works with the Raid Desk web app.
 ## Author: Intrepid
-## Version: 0.0.58
+## Version: 0.0.59
 ## SavedVariables: IntrepidManagerDB
 ## OptionalDeps: ForeverDungeonJournal
 
@@ -33,6 +33,7 @@ net\MsgTest.lua
 net\PrioSync.lua
 net\AwardSync.lua
 net\SyncTest.lua
+net\SettingsSync.lua
 game\Bags.lua
 game\Trade.lua
 game\Exchange.lua

@@ -153,6 +153,10 @@ local function syncTestLoaded() return ns.Net ~= nil and ns.Net.SyncTest ~= nil 
 local RESTART_MODE = "restart the game to finish installing this build: a /reload does not load its new files (Test mode waits until then)."
 local function testModeLoaded() return ns.Game ~= nil and ns.Game.TestMode ~= nil and ns.UI ~= nil and ns.UI.TestPanel ~= nil end
 
+-- The same for the file 0.0.59 added (net/SettingsSync.lua): the group sync waits for a restart.
+local RESTART_GROUP = "restart the game to finish installing this build: a /reload does not load its new files (Sync group waits until then)."
+local function groupSyncLoaded() return ns.Net ~= nil and ns.Net.SettingsSync ~= nil end
+
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
 -- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision; never without the file).
@@ -337,6 +341,7 @@ end
 -- /im session [add, bags, bag, list, remove, start, results, end, decided], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
 -- session (game/CouncilSession.lua). Every client listens for offers from the moment the addon loads (see ADDON_LOADED below).
 local getSync -- (below: the priority sync, told of every import)
+local getGroupSync, tellGroup -- (below: the group sync, for the version list; and what tells it that this addon's copy changed)
 local councilWindows -- the windows of the loot session and the main window (below)
 
 local function getCouncil()
@@ -344,6 +349,10 @@ local function getCouncil()
     IntrepidManagerDB = IntrepidManagerDB or {}
     council = ns.Game.CouncilSession.new({
       out = out, db = IntrepidManagerDB, version = addonVersion(), exchange = getExchange(), sourceOf = itemSource, seen = getSeen(),
+      syncState = function(name)
+        local sync = getGroupSync()
+        return sync and sync.state(name)
+      end,
     })
   end
   return council
@@ -375,12 +384,57 @@ function getSync()
           local test = getSyncTest()
           if test then pcall(test.realImported) end -- (a real copy drops the sync test's test copy)
           if councilWindows then pcall(councilWindows.main.repaint) end
+          tellGroup()
         end
         return answer
       end,
     })
   end
   return prioSync
+end
+
+-- The group sync (net/SettingsSync.lua): Sync group on the Group tab sends the loot master's shared settings to the group, and the
+-- group's addons say which settings and which copy of the priorities they hold. Nil until the game is restarted after installing
+-- 0.0.59 (groupSyncLoaded).
+local groupSync
+function getGroupSync()
+  if not groupSyncLoaded() then return nil end
+  if not groupSync then
+    groupSync = ns.Net.SettingsSync.new({
+      out = out,
+      shared = function() return getCouncil().shared() end,
+      take = function(shared, from) getCouncil().takeShared(shared, from) end,
+      busy = function() return getCouncil().busy() end,
+      priorities = function()
+        local night = IntrepidManagerDB and IntrepidManagerDB.night
+        if type(night) ~= "table" or type(night.at) ~= "number" then return nil end
+        return { id = night.id, at = night.at }
+      end,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      members = function() return getCouncil().groupNames() end,
+      changed = function()
+        local hook = getCouncil().hooks.onVersions
+        if hook then hook() end
+      end,
+    })
+  end
+  return groupSync
+end
+-- What this addon holds changed: the group hears of it.
+function tellGroup()
+  local sync = getGroupSync()
+  if sync then pcall(sync.tell) end
+end
+-- Sync group (the button, and /im sync group): the settings go to the group, and the guild hears at once which copy of the priorities
+-- this addon holds (a member with an older one asks for it by itself, net/PrioSync).
+local function syncGroup()
+  local sync = getGroupSync()
+  if not sync then return out(RESTART_GROUP) end
+  local done, why = sync.push()
+  if not done then return out(why) end
+  local priorities = getSync()
+  if priorities then pcall(priorities.imported) end
+  out("your settings go to the group now. The Group tab shows who has them.")
 end
 
 -- The receipts sync (net/AwardSync.lua, ADDON-004 as proposed; the loot owner's decisions 1a to 3a of 2026-12-01): every loot
@@ -645,17 +699,17 @@ function getCouncilWindows()
     drops = function() runDrops("") end,
     councilModel = session.councilModel,
     settingsModel = function()
-      local quick, ignored
+      local quick, ignored, answers
       if audience().lootMaster then
-        ignored = session.ignoredModel()
+        ignored, answers = session.ignoredModel(), session.answersModel()
         local ok, kept = pcall(session.quickModel)
         quick = { on = ok and kept ~= nil, choice = ok and kept and kept.choice or nil, label = ok and kept and kept.label or nil }
       end
-      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick, ignored = ignored }
+      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick, ignored = ignored, answers = answers }
     end,
     minimap = function(shown) setMinimapShown(shown) end,
     quickReset = function() session.resetQuick() end,
-    unignore = session.unignore,
+    unignore = session.unignore, editAnswers = session.editAnswers,
     audience = audience,
     testMode = openTestPanel,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
@@ -702,8 +756,10 @@ function getCouncilWindows()
     end,
     history = function() windows.history.open(historyModel()) end,
   }, { dock = windows.main.dock("session") })
-  windows.versions = ns.UI.VersionWindow.new(kit, { model = session.versionsModel, check = session.checkVersions },
-    { dock = windows.main.dock("group") })
+  windows.versions = ns.UI.VersionWindow.new(kit, {
+    model = session.versionsModel, check = session.checkVersions, sync = syncGroup,
+    maySync = function() return audience().byRank == true and groupSyncLoaded() end,
+  }, { dock = windows.main.dock("group") })
   windows.voting = ns.UI.VotingWindow.new(kit, {
     model = session.votingModel, rows = session.votingRows, vote = function(n, who) session.vote(n, who, nil, true) end,
   })
@@ -715,6 +771,7 @@ function getCouncilWindows()
         keepText(text)
         local sync = getSync()
         if sync then pcall(sync.imported) end -- (the guild hears of the new copy)
+        tellGroup()
         local test = getSyncTest()
         if test then pcall(test.realImported) end -- (a real copy drops the sync test's test copy)
       end
@@ -825,7 +882,11 @@ local function wireCouncilWindows()
   hooks.onQuickChanged = function()
     if councilWindows then councilWindows.main.repaint() end
   end
-  hooks.onIgnored = hooks.onQuickChanged -- (Settings lists them)
+  hooks.onIgnored = function() -- (Settings lists them, and a group shares them)
+    hooks.onQuickChanged()
+    tellGroup()
+  end
+  hooks.onSettings = hooks.onIgnored
   hooks.onSessionStarted = repaintPanel
   -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
   -- window opens and nothing starts), or Custom (no raid: a name, which starts as the date). Cancel or Escape starts nothing.
@@ -882,6 +943,10 @@ local function wireCouncilWindows()
   -- The versions heard changed (an announce, an answer to the check, the group): repaint the version window when it is on screen.
   hooks.onVersions = function()
     if councilWindows and councilWindows.versions.isShown() then councilWindows.versions.update(session.versionsModel()) end
+  end
+  hooks.onVersionsAsked = function()
+    local sync = getGroupSync()
+    if sync then sync.ask() end
   end
   hooks.onVersionsOpen = function()
     local windows = getCouncilWindows()
@@ -1141,7 +1206,7 @@ end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send], /im testmode"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send, group or undo], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -1218,6 +1283,10 @@ local function handle(input)
       out(RESTART)
     elseif word == "test" then
       runSyncTest(rest)
+    elseif word == "group" then
+      syncGroup()
+    elseif word == "undo" then
+      getCouncil().undoShared()
     elseif argument == "send" then
       sync.imported()
       if receiptSync then receiptSync.hello("j") end
@@ -1326,6 +1395,12 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
         mode.listen()
       end)
       if not modeOk then out("Test mode could not start listening: " .. tostring(modeErr)) end
+    end
+    if not groupSyncLoaded() then
+      out(RESTART_GROUP)
+    else
+      local groupOk, groupErr = pcall(function() getGroupSync().listen() end)
+      if not groupOk then out("the group sync could not start listening: " .. tostring(groupErr)) end
     end
     local councilOk, councilErr = pcall(function()
       getCouncil().listen()

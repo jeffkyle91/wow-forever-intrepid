@@ -146,7 +146,8 @@ test("a message with a field out of range, an unknown answer or a bad item is re
   refused("I~1~abcdefghijklmnop~1~3~60~1~item:5~x", "bad offer") -- session id too long
   refused("I~1~k3f9~1~3~60~1~spell:5~x", "bad item")
   refused("I~1~k3f9~1~3", "bad offer")
-  refused("R~1~k3f9~1~z~~~x", "bad answer")
+  refused("R~1~k3f9~1~U~~~x", "bad answer") -- (a small letter: which ones a session takes is the session's business)
+  refused("R~1~k3f9~1~7~~~x", "bad answer")
   refused("R~1~k3f9~0~u~~~x", "bad answer")
   refused("R~1~k3f9~1~u~junk~~x", "bad gear")
   refused("R~1~k3f9~1~u~~junk~x", "bad gear")
@@ -323,13 +324,33 @@ test("the rolls go in as few messages as fit, an item's list carried on in the n
   end
   eq(#back, 40)
   -- bad rows are left out on the way in; a bad message is refused on the way back
-  deep_eq(Wire.rolls("k3f9", { { n = 1, rolls = { { "", "u", 5 }, { "Ann Vale", "z", 5 }, { "Ann Vale", "u", 0 }, { "Ann:Vale", "u", 7 } } } }),
+  deep_eq(Wire.rolls("k3f9", { { n = 1, rolls = { { "", "u", 5 }, { "Ann Vale", "Z", 5 }, { "Ann Vale", "u", 0 }, { "Ann:Vale", "u", 7 } } } }),
     { "D~1~k3f9~1=AnnVale:u:7" })
   deep_eq(Wire.rolls("k3f9", {}), {})
-  for _, bad in ipairs({ "D~1~k3f9", "D~1~k3f9~0=Ann:u:5", "D~1~k3f9~1=Ann:u:101", "D~1~k3f9~1=Ann:z:5", "D~1~k3f9~1=Ann:u",
+  for _, bad in ipairs({ "D~1~k3f9", "D~1~k3f9~0=Ann:u:5", "D~1~k3f9~1=Ann:u:101", "D~1~k3f9~1=Ann:Z:5", "D~1~k3f9~1=Ann:u",
     "D~1~k3f9~21=Ann:u:5", "D~1~toolongsessionid~1=Ann:u:5" }) do
     eq(Wire.decode(bad), nil)
   end
+end)
+
+test("the session's own answers (since 0.0.59): their letters and names, best first, without Pass; a bad list is refused whole", function()
+  local Wire, Council = load()
+  local set = Council.newSet({ { code = "b", label = "Need" }, { code = "c", label = "Minor upgrade" }, { code = "o", label = "Greed" } })
+  eq(Wire.answers("ab1", set), "L~1~ab1~b=Need,c=Minor upgrade,o=Greed")
+  local head = Wire.decode("L~1~ab1~b=Need,c=Minor upgrade,o=Greed")
+  eq(head.kind, "L")
+  eq(head.sid, "ab1")
+  eq(Council.packSet(head.choices), "b=Need,c=Minor upgrade,o=Greed")
+  eq(head.choices[4].code, "p")
+  for _, text in ipairs({ "L~1~ab1~", "L~1~~b=Need", "L~1~abcdefghijklm~b=Need", "L~1~ab1~b=Need,b=Greed", "L~1~ab1~p=Need", "L~1~ab1~b=",
+    "L~1~ab1~b=Need,c=need", "L~1~ab1~b=Pass", "L~1~ab1~b=A name that is far too long", "L~1~ab1~b=a,c=b,d=c,e=d,f=e,g=f,h=g",
+    "L~1~ab1~b=Ne|ed", "L~2~ab1~b=Need" }) do
+    eq(Wire.decode(text), nil)
+  end
+  -- the longest set there can be fits in one message
+  local long = {}
+  for i, code in ipairs({ "b", "u", "o", "c", "d", "e" }) do long[i] = { code = code, label = string.rep("\195\169", 13) .. i } end
+  is_true(#Wire.answers("abcdefghijkl", Council.newSet(long)) <= Wire.MAX)
 end)
 
 test("the test mark (since 0.0.57): the session's id, and nothing else reads as one", function()

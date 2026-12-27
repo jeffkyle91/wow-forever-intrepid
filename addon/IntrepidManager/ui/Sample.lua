@@ -293,10 +293,19 @@ function Sample.versions(mine)
     { who = "Orrin Vale", class = "PALADIN", status = "ok", version = "0.0.27", kind = "older" },
     { who = "Zorn Quillby", class = "HUNTER", status = "missing", kind = "missing" },
   }
+  -- what the group sync says (build 0.0.59): most in sync, one with other settings and older priorities, the older build says nothing
+  for i = 2, 5 do rows[i].settings, rows[i].priorities = "same", "same" end
+  rows[4].settings, rows[4].priorities = "other", "older"
+  rows[5].priorities = "none"
   return {
     mine = mine, checked = true, waiting = false, rows = rows,
     summary = { same = 5, older = 1, newer = 0, other = 0, waiting = 0, missing = 1, offline = 0, unchecked = 0 },
   }
+end
+
+-- A loot master's own answers (Settings: ANSWERS), Pass last.
+function Sample.answers()
+  return { { code = "b", label = "Need" }, { code = "u", label = "Minor upgrade" }, { code = "o", label = "Greed" }, { code = "p", label = "Pass" } }
 end
 
 -- The rest of the main window on invented data: the Raid Desk tab, the council beside the version list, the Settings tab.

@@ -59,6 +59,13 @@
 .import-result-already { border-left-color: #d29b2d; }
 .import-result-skipped .import-reason, .import-result-kept .import-reason, .import-skipped .import-reason, .import-duplicate .import-reason, .import-stale .import-reason { color: #626e7b; font-weight: 400; }
 
+/* Test loot (LOOT-016): the TEST tag every row of a test import carries, its list, and the question before it is deleted. */
+.award-import .import-tag.import-test-tag { color: #fff; background: #a2521c; }
+.import-test { border-left-color: #a2521c; }
+.import-tests-link { margin-left: 0; font-size: 11px; }
+.import-problem { padding-left: 10px; }
+.import-confirm-delete { border-left-color: #c0614b; color: #8a3b2c; background: #fbeeea; }
+
 @media (max-width: 600px) {
   .import-facts, .import-reason { padding-left: 0; }
   .import-pick, .import-choice, .import-link, .import-versions { margin-left: 0; }
@@ -86,3 +93,5 @@
 :root[data-theme='dark'] .import-skipped, :root[data-theme='dark'] .import-duplicate, :root[data-theme='dark'] .import-stale, :root[data-theme='dark'] .import-result-skipped, :root[data-theme='dark'] .import-result-kept { border-left-color: #4a5868; background: #162130; }
 :root[data-theme='dark'] .import-result-skipped .import-reason, :root[data-theme='dark'] .import-result-kept .import-reason, :root[data-theme='dark'] .import-skipped .import-reason, :root[data-theme='dark'] .import-duplicate .import-reason, :root[data-theme='dark'] .import-stale .import-reason { color: #9fb0c3; }
 :root[data-theme='dark'] .import-hint { color: #c9b8ef; }
+:root[data-theme='dark'] .award-import .import-tag.import-test-tag { color: #fff; background: #a2521c; }
+:root[data-theme='dark'] .import-confirm-delete { color: #f0a090; background: #3a2422; }

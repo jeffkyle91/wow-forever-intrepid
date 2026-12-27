@@ -172,8 +172,9 @@ function Kit.new(options)
   end
 
   -- A status pill: a small box with a word in capitals, its ground and edge in the color of the state. pill.set(state) with
-  -- state "progress" (orange: a session runs), "complete" (green: it is over), "ready" (gray: queued, not started) or nil (hidden).
-  Kit.PILL = { progress = { "IN PROGRESS", "warn" }, complete = { "COMPLETE", "good" }, ready = { "NOT STARTED", "muted" } }
+  -- state "progress" (orange: a session runs), "answered" (green: it runs and everybody answered), "complete" (green: it is over),
+  -- "ready" (gray: queued, not started) or nil (hidden).
+  Kit.PILL = { progress = { "IN PROGRESS", "warn" }, answered = { "ALL ANSWERED", "good" }, complete = { "COMPLETE", "good" }, ready = { "NOT STARTED", "muted" } }
   function kit.pill(parent)
     local width, height = m.name == "roomy" and 118 or 96, m.header + 4
     local frame = CreateFrame("Frame", nil, parent)

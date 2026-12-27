@@ -59,6 +59,23 @@ return function(story)
   story.snap("In a group: three answers and two raiders still Waiting; 5/10 responses logged, so the loot master can end it early. "
     .. "Under the status, what the awards are filed under")
 
+  groupModel.waiting, groupModel.answers, groupModel.hellos = { "Brannoc Vale", "Seren Ashby" }, 6, 5
+  panel(groupModel, { [1] = raid })
+  story.snap("The status line names who still has to answer")
+
+  local everyone, full = {}, {}
+  for key, value in pairs(groupModel) do full[key] = value end
+  for i, row in ipairs(raid) do
+    everyone[i] = row.missing and { who = row.who, code = "p", label = "Pass", class = row.class, note = "" } or row
+  end
+  full.items = {
+    item(1, "Fixture Bracers of Spirit", 4, { counts = { b = 1, u = 1, o = 0, p = 3, total = 5 }, asked = 5 }),
+    item(2, "Crown of the Lorem Ones", 4, { counts = { b = 0, u = 2, o = 0, p = 3, total = 5 }, asked = 5 }),
+  }
+  full.waiting, full.allAnswered, full.answers, full.remaining = {}, true, 10, 38
+  panel(full, { [1] = everyone })
+  story.snap("Everyone answered with time left: green, so End session can be pressed at once")
+
   local dateModel = {}
   for key, value in pairs(groupModel) do dateModel[key] = value end
   dateModel.filed = { before = "Filed under: no raid, only the date (chosen at Start)", after = "" }

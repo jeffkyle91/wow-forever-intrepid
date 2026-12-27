@@ -15,6 +15,7 @@
 --     hellos = 5, group = 8, pending = 2 (awarded and not given yet), notice = "a warning for the status line" (or nil),
 --     practice = true (a practice session, started outside a group: nothing was sent, and its awards are not logged) or nil,
 --     answers = 7, expected = 9 (once started: answers so far, and raiders asked times items),
+--     waiting = { "Bram Tollet", "you" }, allAnswered = true (while it runs: who still has answers to give, and nobody has),
 --     items = { { n, item, name, quality, icon, counts = { b, u, o, p, total }, asked = 3 (once started), winner = "who it was
 --                 awarded to", given = true, source = "where it drops: Boss, Dungeon" (or nil), voted = 1 (council members in the
 --                 group who voted on it, once started), votingOpen = true (votes are still taken) }, ... },
@@ -103,14 +104,25 @@ function SessionPanel.waitingText(model)
   return " - " .. model.wonWaiting .. " for the next list"
 end
 
--- "Running - 42 s left - 7/24 responses logged - 5 of 8 have the addon"; a practice session (started outside a group) begins with
--- "Practice - ".
+-- " - waiting for Bram Tollet, Ness Coyle +2": who still has answers to give, three names at most.
+function SessionPanel.stillText(model)
+  local names = model.waiting or {}
+  if #names == 0 then return "" end
+  local text = " - waiting for " .. table.concat(names, ", ", 1, math.min(#names, 3))
+  if #names > 3 then text = text .. " +" .. (#names - 3) end
+  return text
+end
+
+-- "Running - 42 s left - 7/24 responses logged - waiting for Bram Tollet - 5 of 8 have the addon" (the last part unless all have it),
+-- then "Everyone answered - 21 s left"; a practice session (started outside a group) begins with "Practice - ".
 function SessionPanel.statusText(model)
   local items = #(model.items or {})
   local practice = model.practice and "Practice - " or ""
   if model.state == "running" then
-    local text = practice .. "Running - " .. string.format("%.0f", model.remaining or 0) .. " s left - " .. SessionPanel.loggedText(model)
-    if not model.practice and model.group and model.group > 0 then
+    local left = string.format("%.0f", model.remaining or 0) .. " s left"
+    local text = practice .. (model.allAnswered and ("Everyone answered - " .. left)
+      or ("Running - " .. left .. " - " .. SessionPanel.loggedText(model) .. SessionPanel.stillText(model)))
+    if not model.practice and (model.hellos or 0) < (model.group or 0) then
       text = text .. " - " .. (model.hellos or 0) .. " of " .. model.group .. " have the addon"
     end
     if (model.pending or 0) > 0 then text = text .. " - " .. model.pending .. " awarded" end
@@ -125,10 +137,11 @@ function SessionPanel.statusText(model)
   return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds." .. SessionPanel.lateText(model)
 end
 
--- The pill left of the status line: "progress" while the session runs (orange), "complete" once it is over (green), "ready" when
+-- The pill left of the status line: "progress" while the session runs (orange), "answered" when everybody has answered before the time
+-- is up (green), "complete" once it is over (green), "ready" when
 -- items are queued and it has not started (gray), nothing with an empty queue.
 function SessionPanel.pillState(model)
-  if model.state == "running" then return "progress" end
+  if model.state == "running" then return model.allAnswered and "answered" or "progress" end
   if model.state == "closed" then return "complete" end
   if #(model.items or {}) > 0 then return "ready" end
   return nil
@@ -453,7 +466,8 @@ function SessionPanel.new(kit, callbacks, options)
       row.name:SetText(kit.fit(data.n .. ". " .. (data.name or "?"), nameWidth))
       row.name:SetTextColor(color[1], color[2], color[3])
       row.count:SetText(building and "" or SessionPanel.itemCount(data))
-      local shade = data.given and colors.good or (data.winner and colors.gold or colors.muted)
+      local full = current.state == "running" and not data.winner and (data.asked or 0) > 0 and ((data.counts and data.counts.total) or 0) >= data.asked
+      local shade = (data.given or full) and colors.good or (data.winner and colors.gold or colors.muted)
       row.count:SetTextColor(shade[1], shade[2], shade[3])
       row.remove:SetShown(building)
       row.selected:SetShown(selected == data.n)

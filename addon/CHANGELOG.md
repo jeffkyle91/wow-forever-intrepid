@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- **Give items and the automatic list, after the review** (build 0.0.55, ADDON-005 as proposed; found in review on 2026-12-26). For a loot master who leads the group; raiders need nothing new. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
+- **See when everyone has answered** (build 0.0.56, ADDON-005 as proposed; asked for by the loot owner in the second dungeon, 2026-12-26). For the loot master, who can then press End session early. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
+  - **The box left of the status line turns green and says ALL ANSWERED**, the line says "Everyone answered - 38 s left", and the chat says "everyone answered." once. Until then the line names who is missing: "waiting for Bram Tollet, Ness Coyle". An item everybody answered has its count in green.
+  - A raider without the addon, offline or gone from the group holds nobody up. Nothing ends by itself.
+  - **"4 of 5 have the addon" now counts the loot master's own**: it said 4 of 5 when all five had it. With everybody on it, the line leaves this out.
+
+- **Give items and the automatic list, after the review** (build 0.0.55, not published, ADDON-005 as proposed; found in review on 2026-12-26). For a loot master who leads the group; raiders need nothing new. No new files, so `/reload` is enough after 0.0.53. Not tried in the game yet.
   - **A stack never goes into a trade for one award.** Before, the whole stack went, with what the loot master already owned. Now the chat says "is a stack of 4: split one off into its own bag slot, or hand it over yourself." Every win of an item that stacks has its own line.
   - **Two items with the same id and another suffix ("of the Bear", "of the Owl") are two things** everywhere: on the list, in the trade, and when the bags are counted after it. Before, one could be listed twice and traded for the other.
   - **An item the game refuses no longer holds back the winner's other items.**

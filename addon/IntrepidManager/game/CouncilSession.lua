@@ -125,6 +125,7 @@ local LIVE_SCHEMA = 1 -- the layout of IntrepidManagerDB.live (above); another n
 local KEEP_LIVE = 12 * 3600 -- seconds a saved session waits without a change before it is dropped at login
 local RESEND_GAP = 10 -- seconds in which the same raider is not whispered the open offers again
 
+CouncilSession.HELLO_TIME = 5 -- seconds after the start in which an addon that is there has said hello
 CouncilSession.WON_KEEP = 4 * 3600 -- seconds a win waits for a list (the game's trade time, seen as 239 minutes)
 CouncilSession.WON_LOOKS = { 2, 5, 12 } -- seconds after a win when the bags are looked at
 CouncilSession.GIVE_AGAIN = 15 -- seconds until Give items tries the same winner again after a trade that came to nothing
@@ -184,6 +185,8 @@ function CouncilSession.new(context)
   -- (defined below, used before)
   local keepOffers, touched, dropMaster, offerAgainTo, resendSoon, unitFor, rollItems
   local takenBack = {} -- "sid/n" -> true: awards the loot master took back (Give items does not make them again by itself)
+  local answeredTold -- the session "everyone answered." was said about
+  local tellAnswered -- (below)
   local giving -- Give items is on: { id (the session), now, tries, again, byHand } (see self.giveItems)
 
   local function say(text) out("Session: " .. text) end
@@ -486,6 +489,7 @@ function CouncilSession.new(context)
     end
     fire("onResponse", head.n, sender, head)
     fire("onVotes", head.sid, head.n)
+    tellAnswered()
   end
 
   -- The loot master's council for a session (in parts when it is long): votes from these names count. By whisper (since 0.0.31) from a
@@ -1797,6 +1801,7 @@ function CouncilSession.new(context)
     sentTo, endSentTo, lastOver = {}, {}, nil
     keepMaster(current) -- from now on the session is in the saved variables as it changes
     fire("onSessionStarted", current)
+    C_Timer.After(CouncilSession.HELLO_TIME + 0.5, function() tellAnswered() end)
     C_Timer.After(current.timer + Council.GRACE + 0.5, function()
       if session == current then finishSession("time is up") end
     end)
@@ -2460,6 +2465,7 @@ function CouncilSession.new(context)
         ensureOutbox().push(Wire.response(offer.sid, n, code, cleaned), chat)
       end
       fire("onVotes", offer.sid, n)
+      tellAnswered()
     elseif board and board.voting and chat then
       -- a session with a council: the answer goes to the loot master by whisper (whispers have no allowance, so it is on time however
       -- many items are answered at once), and a copy to the group chat for the voting windows
@@ -3344,6 +3350,47 @@ function CouncilSession.new(context)
     return nil
   end
 
+  -- Who the running session still waits for: waiting = the names of the raiders asked, in the group and online, whose addon said
+  -- hello (or who answered something) and who have not answered every item ("you" for the loot master); done = everybody who can
+  -- answer has. A raider without the addon, offline or gone never answers and holds nobody up; for the first seconds, while the
+  -- hellos come in, their silence means nothing yet. Nil unless a session runs.
+  local function answersOpen()
+    if not session or session.state ~= "running" then return nil end
+    local given, count, here = {}, session.count(), {}
+    for _, entry in ipairs(session.items()) do
+      for _, row in ipairs(session.rows(entry.n)) do
+        local key = playerKey(realName(row.who))
+        if key then given[key] = (given[key] or 0) + 1 end
+      end
+    end
+    for _, member in ipairs(groupMembers()) do
+      if member.connected then here[playerKey(member.name)] = true end
+    end
+    local open = { waiting = {}, silent = 0, done = false }
+    for _, member in ipairs(rosters[session.id] or {}) do
+      local key, me = playerKey(realName(member.who)), member.who == SELF
+      if key and (me or here[key]) and (given[key] or 0) < count then
+        if me or given[key] or acks[ns.Names.key(member.who)] then
+          open.waiting[#open.waiting + 1] = me and "you" or member.who
+        else
+          open.silent = open.silent + 1
+        end
+      end
+    end
+    open.done = #open.waiting == 0 and next(given) ~= nil
+      and (open.silent == 0 or session.timer - (session.remaining() or 0) >= CouncilSession.HELLO_TIME)
+    return open
+  end
+
+  -- One chat line the moment everybody has answered (the panel may be closed or behind the answers).
+  tellAnswered = function()
+    if not session or answeredTold == session.id then return end
+    local open = answersOpen()
+    if not open or not open.done then return end
+    answeredTold = session.id
+    say("everyone answered.")
+  end
+
   -- Who the session asked, and everybody who answered although they were not asked (a name the roster spelled differently): the
   -- number the windows count responses against.
   local function askedCount()
@@ -3416,6 +3463,10 @@ function CouncilSession.new(context)
       if session.state ~= "building" then
         local asked = askedCount()
         model.answers = session.answers()
+        local open = answersOpen()
+        if open then model.waiting, model.allAnswered = open.waiting, open.done end
+        -- (the loot master has the addon too, and says no hello to themself)
+        if not practiceIds[session.id] and not soloIds[session.id] then model.hellos = math.min(model.hellos + 1, model.group) end
         model.expected = asked * session.count()
         for _, item in ipairs(model.items) do item.asked = asked end
         -- the votes: how many of the council in the group voted on each item, and whether votes are still taken

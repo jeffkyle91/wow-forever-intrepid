@@ -55,7 +55,7 @@ local function party(options)
     client.game, client.said = game, client.said or {}
     local at = 0
     client.council = ns.Game.CouncilSession.new({
-      out = function(text) client.said[#client.said + 1] = text end, db = client.db, version = "0.0.55",
+      out = function(text) client.said[#client.said + 1] = text end, db = client.db, version = "0.0.56",
       sid = first and not client.council and "ml" or nil,
       random = function(low, high)
         at = at + 1
@@ -526,4 +526,99 @@ test("Add what I win turned off: what waits is not listed until it is on again",
   eq(scene.items(), "")
   scene.council().setAddWon(true)
   eq(scene.items(), "104")
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- Everyone answered: the loot master sees it, and may end the session early
+---------------------------------------------------------------------------------------------------------------
+
+local function answeredLines(scene)
+  local count = 0
+  for _, line in ipairs(scene.master.said) do
+    if string.find(line, "everyone answered.", 1, true) then count = count + 1 end
+  end
+  return count
+end
+
+test("the panel names who still has to answer, and says when everyone has; the chat says it once", function()
+  local scene = party({ bags = three(), decision = "roll" })
+  local council = scene.council()
+  council.bags("")
+  council.bag("1 2")
+  eq(council.masterModel().waiting, nil) -- (not started)
+  council.command("start 60")
+  scene.wait(2)
+  local model = council.masterModel()
+  deep_eq(model.waiting, { "you", "Mirelle Dunmore", "Bram Tollet", "Ness Coyle" })
+  eq(model.allAnswered, false)
+  eq(model.hellos, 4) -- (the loot master's own addon counts)
+  for _, i in ipairs({ 1, 2, 3 }) do
+    scene.clients[i].council.respond("1 bis")
+    scene.clients[i].council.respond("2 pass")
+  end
+  scene.clients[4].council.respond("1 pass") -- (one of two)
+  scene.wait(4)
+  model = council.masterModel()
+  deep_eq(model.waiting, { "Ness Coyle" })
+  eq(model.allAnswered, false)
+  eq(answeredLines(scene), 0)
+  scene.clients[4].council.respond("2 os")
+  scene.wait(2)
+  model = council.masterModel()
+  deep_eq(model.waiting, {})
+  eq(model.allAnswered, true)
+  eq(answeredLines(scene), 1)
+  scene.clients[3].council.respond("1 pass") -- a changed answer is still an answer
+  scene.wait(2)
+  eq(council.masterModel().allAnswered, true)
+  eq(answeredLines(scene), 1)
+  eq(council.session().state, "running") -- (the loot master ends it)
+  council.command("end")
+  scene.wait(1)
+  eq(council.masterModel().allAnswered, nil)
+  eq(council.masterModel().waiting, nil)
+end)
+
+test("the loot master's own answer may be the last one", function()
+  local scene = party({ bags = three(), decision = "roll" })
+  scene.council().bags("")
+  scene.council().bag("1")
+  scene.council().command("start 60")
+  scene.wait(2)
+  for i = 2, 4 do scene.clients[i].council.respond("1 pass") end
+  scene.wait(2)
+  deep_eq(scene.council().masterModel().waiting, { "you" })
+  scene.council().respond("1 bis")
+  eq(scene.council().masterModel().allAnswered, true)
+  eq(answeredLines(scene), 1)
+end)
+
+test("a raider who is offline, or without the addon, holds nobody up; nothing is said before the hellos had their time", function()
+  local scene = party({ bags = three(), decision = "roll" })
+  local council = scene.council()
+  scene.clients[4].joined.connected = false
+  council.bags("")
+  council.bag("1")
+  council.command("start 60")
+  scene.wait(2)
+  deep_eq(council.masterModel().waiting, { "you", "Mirelle Dunmore", "Bram Tollet" })
+  for i = 1, 3 do scene.clients[i].council.respond("1 pass") end
+  scene.wait(1)
+  eq(council.masterModel().allAnswered, true)
+  eq(answeredLines(scene), 1)
+
+  -- nobody's addon hears anything: the loot master's own answer says "everyone" only after the hellos' time
+  local alone = party({ bags = three(), decision = "roll" })
+  for i = 2, 4 do alone.clients[i].joined.ignore = function() return true end end
+  alone.council().bags("")
+  alone.council().bag("1")
+  alone.council().command("start 60")
+  alone.council().respond("1 pass")
+  alone.wait(3)
+  eq(alone.council().masterModel().allAnswered, false)
+  eq(answeredLines(alone), 0)
+  alone.wait(4)
+  eq(alone.council().masterModel().allAnswered, true)
+  eq(answeredLines(alone), 1)
+  eq(alone.council().masterModel().hellos, 1)
 end)

@@ -818,6 +818,9 @@ function CouncilSession.new(context)
     return members
   end
 
+  -- Everyone in the group now, the player too: { name, class, connected, me, unit } (Test mode, game/TestMode).
+  function self.groupMembers() return groupMembers() end
+
   -- The full names of the group now (the player too): Change winner in the loot history offers them.
   function self.groupNames()
     local names = {}

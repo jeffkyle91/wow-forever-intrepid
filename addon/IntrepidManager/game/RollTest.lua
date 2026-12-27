@@ -35,6 +35,10 @@
 --   test.command("method group")          -- set the loot method: group or master (the group leader only)
 --   test.command("report")                -- what was recorded, in the chat
 --   test.command("clear")
+--
+-- Test mode (game/TestMode.lua) uses the same arm from buttons: test.arm(kind, delay, confirm, true) says nothing in the chat and
+-- returns true, or false and why; test.renew() starts the arm's 10 minutes again; test.onChange(what, why) hears "armed", "stopped"
+-- (why: nil for a typed off), "sent" and "blocked"; test.counts(since) counts what an arm sent.
 
 local _, ns = ...
 
@@ -169,6 +173,10 @@ function RollTest.new(context)
 
   local function now() return GetTime() end
   local function after(seconds, callback) C_Timer.After(seconds, callback) end
+  -- (in pcall: whoever listens must not break an answer to a roll)
+  local function changed(what, why)
+    if self.onChange then pcall(self.onChange, what, why) end
+  end
   local function say(text) out("Roll test: " .. text) end
 
   local function store()
@@ -324,7 +332,11 @@ function RollTest.new(context)
       row.stillOpen = open[rollId] ~= nil
       row.frameShown = stockFrameShown(rollId)
     end)
-    after(RollTest.LOOK_LATE, function() lookAgain(row, rollId, "late") end)
+    after(RollTest.LOOK_LATE, function()
+      lookAgain(row, rollId, "late")
+      changed("sent")
+    end)
+    changed("sent")
   end
 
   -- Presses OK on the game's question about a roll (ConfirmLootRoll).
@@ -394,6 +406,16 @@ function RollTest.new(context)
     generation = generation + 1
     add("actions", { t = round(now()), kind = "expired" })
     say("the arm ran out after " .. math.floor(RollTest.ARM_SECONDS / 60) .. " minutes. Nothing more is answered by itself.")
+    changed("stopped", "it ran out")
+  end
+
+  -- One look at the end of the arm's time, and another when it was renewed meanwhile.
+  local function expireLater(mine, seconds)
+    after(seconds, function()
+      if not (armed and armed.generation == mine) then return end
+      local left = armed.untilAt - now()
+      if left > 0 then expireLater(mine, left) else expire() end
+    end)
   end
 
   local function onStart(rollId, rollTime, handle)
@@ -630,6 +652,7 @@ function RollTest.new(context)
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
       local addon, fn = ...
       add("blocked", { t = round(now()), e = event, ours = addon == "IntrepidManager" or nil, fn = plain(fn) })
+      if addon == "IntrepidManager" then changed("blocked") end
     elseif event == "UI_ERROR_MESSAGE" then
       if lastAction and now() - lastAction.t <= RollTest.WATCH then
         -- The error's type only: its text could name a player.
@@ -720,15 +743,16 @@ function RollTest.new(context)
     if not any then say("the game is not asking about any roll now.") end
   end
 
-  function self.arm(kind, delay, withConfirm)
+  -- quiet: the caller says what happened itself. Returns true, or false and why (words of REFUSED).
+  function self.arm(kind, delay, withConfirm, quiet)
     -- Taken only in a group, inside a dungeon or raid, so that it never answers the rolls of a group joined later or elsewhere.
     local group, problem = readGroup()
     if group and not insideRun() then group, problem = nil, "outside" end
     if not group then
       if armed then self.disarm(STOPPED[problem]) end -- an older arm whose checks no longer hold either
       add("actions", { t = round(now()), kind = "refused", arm = kind, why = REFUSED[problem], instance = instanceKind() })
-      say("not armed: " .. REFUSED[problem] .. ". Arm inside the dungeon or raid, in its group.")
-      return
+      if not quiet then say("not armed: " .. REFUSED[problem] .. ". Arm inside the dungeon or raid, in its group.") end
+      return false, REFUSED[problem]
     end
     generation = generation + 1
     local mine = generation
@@ -736,27 +760,62 @@ function RollTest.new(context)
       kind = kind, delay = delay, confirm = withConfirm, untilAt = now() + RollTest.ARM_SECONDS, generation = mine,
       leader = group.leader, members = group.members,
     }
-    after(RollTest.ARM_SECONDS, function()
-      if armed and armed.generation == mine then expire() end
-    end)
+    expireLater(mine, RollTest.ARM_SECONDS)
     add("actions", { t = round(now()), kind = "arm", arm = kind, delay = delay, confirm = withConfirm or nil, members = group.count, instance = instanceKind() })
+    changed("armed")
+    if quiet then return true end
     say("armed: every roll that starts in the next " .. math.floor(RollTest.ARM_SECONDS / 60) .. " minutes gets " .. kind
       .. (delay > 0 and (" " .. delay .. " s after it starts") or " the moment it starts")
       .. (withConfirm and ", and OK on the game's bind-on-pickup question" or "")
       .. ". Don't click the roll window. It stops if you leave the group or the instance, the leader changes or someone joins;"
       .. " /im rolltest off stops it too.")
+    return true
   end
 
-  -- why: nil for a typed off, else what disarmed it ("a loading screen", "you left the group").
-  function self.disarm(why)
+  -- The arm's 10 minutes start again (Test mode, while the leader's addon says it is still on).
+  function self.renew()
+    if armActive() then armed.untilAt = now() + RollTest.ARM_SECONDS end
+  end
+
+  -- What this client's arms did since `since` (GetTime): { sent, open, bad }. open: answers after which the roll was still open 6
+  -- seconds later; bad: calls that raised an error, and calls the game blocked.
+  function self.counts(since)
+    local counts = { sent = 0, open = 0, bad = 0 }
+    local saved = store()
+    for _, row in ipairs(saved.actions) do
+      if row.t >= since and row.how == "armed" and row.type ~= nil and row.result == nil then
+        if row.kind ~= "confirm" then
+          counts.sent = counts.sent + 1
+          if row.lateOpen then counts.open = counts.open + 1 end
+        end
+        if row.ok == false then counts.bad = counts.bad + 1 end
+      end
+    end
+    for _, row in ipairs(saved.blocked) do
+      if row.t >= since and row.ours then counts.bad = counts.bad + 1 end
+    end
+    return counts
+  end
+
+  -- The loot method is one whose drops the group rolls on (Group Loot, Need Before Greed); nil when the game does not say.
+  function self.rolls()
+    local method = lootMethod()
+    if type(method) ~= "number" then return nil end
+    local methods = Enum and Enum.LootMethod or {}
+    return method == (methods.Group or 3) or method == (methods.Needbeforegreed or 4)
+  end
+
+  -- why: nil for a typed off, else what disarmed it ("a loading screen", "you left the group"). quiet: the caller says it.
+  function self.disarm(why, quiet)
     if not armed then
-      if not why then say("nothing is armed.") end
+      if not why and not quiet then say("nothing is armed.") end
       return
     end
     armed = nil
     generation = generation + 1
     add("actions", { t = round(now()), kind = "off", why = why })
-    say("disarmed" .. (why and (": " .. why) or "") .. ". Rolls are yours to click again.")
+    if not quiet then say("disarmed" .. (why and (": " .. why) or "") .. ". Rolls are yours to click again.") end
+    changed("stopped", why)
   end
 
   function self.optout(word)

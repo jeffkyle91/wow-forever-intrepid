@@ -44,6 +44,7 @@
 --   quickReset()      Quick Session Mode's Reset
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
 --   voting()          "Voting window": the same
+--   testMode()        "Test mode" on the Group tab, which shows only when audience() says testMode = true
 --   audience()        { lootMaster = true or false, priorities = true or false }: whether the loot master's tabs show, and the
 --                     Priorities tab (missing: it shows) (asked when the window opens, a tab is
 --                     picked, or main.refreshTabs() is called)
@@ -791,6 +792,10 @@ function MainWindow.new(kit, callbacks, options)
     local width = math.min(pageWidth - x - pad, roomy and 600 or 500)
     local head = line(page, "COUNCIL", x, pad + 2, width, "gold")
     local rankLine = line(page, "", x, pad + header + gap + 2, width, "muted")
+    local testWidth = roomy and 100 or 84
+    local testButton = kit.button(page, "Test mode", { width = testWidth }) -- (the test builds only, for officers: game/TestMode)
+    testButton:SetPoint("TOPLEFT", x + width - testWidth, -pad)
+    testButton:SetScript("OnClick", kit.safe(function() ask("testMode") end))
     local namesHead = line(page, "", x, pad + header * 2 + gap * 3, width, "muted")
     local listTop = pad + header * 3 + gap * 3
     local footTop = pageHeight - pad - header * 2 - gap
@@ -801,11 +806,12 @@ function MainWindow.new(kit, callbacks, options)
     local why = line(page, "", x, footTop, width, "warn")
     local rows = {}
     local nameWidth = width - m.bar - 2 - gap * 2
-    parts.council = { head = head, rank = rankLine, namesHead = namesHead, list = list, why = why, rows = rows }
+    parts.council = { head = head, rank = rankLine, namesHead = namesHead, list = list, why = why, rows = rows, test = testButton }
     painters.group = function()
+      testButton:SetShown((ask("audience") or {}).testMode == true)
       local model = ask("councilModel") or {}
       local heading, rankText, whyText = MainWindow.councilLines(model)
-      rankLine:SetText(kit.fit(rankText, width))
+      rankLine:SetText(kit.fit(rankText, width - testWidth - gap))
       namesHead:SetText(kit.fit(heading, width))
       why:SetText(whyText and kit.fit(whyText, width) or "")
       local names = model.names or {}

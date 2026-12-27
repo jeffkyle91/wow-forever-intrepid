@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Test mode: the group loot test from buttons** (build 0.0.53, ADDON-005 as proposed; for the test builds only, it comes out before the first real raid). For one leader of the guild rank Officer Alt or higher and the players testing with them. Two new files (`game/TestMode.lua`, `ui/TestPanel.lua`): **restart the game** after installing. It holds 0.0.51 and this, not the Invites tab (0.0.52, not published).
+  - **The leader:** Group tab, **Test mode**, then **Turn on test mode**, inside the dungeon. The leader's addon rolls Need on every roll (Greed where the game offers no Need); the list shows who is passing and how many passes their addon sent.
+  - **Everyone else:** a small window opens by itself. **Pass on my rolls**, once, and their addon passes on every roll until it is off. Nobody's addon passes before they press it; **Stop passing** stops their own.
+  - **Turn off test mode** stops it for everyone, their windows close, and the list says who rolls as usual again. During a boss fight the word goes out when the fight ends.
+  - **It also goes off for everyone** when the leader sees a loading screen or types `/reload`, the group gets another leader, or somebody joins; and by itself 10 minutes after the last word from the leader's addon.
+  - **For the leader, the sync test's commands are buttons too:** Send test awards, Send test priorities, Clear test data. `/im testmode` opens the window for anyone.
+  - Whether the game lets an addon answer a roll is what the test finds out: the window says "The game blocked it. Click Pass yourself." when it does not. Not tried in the game yet.
+
 - **The sync test and the receipts sync with 0.0.50's fixes** (build 0.0.51, ADDON-004 as proposed): 0.0.49 and 0.0.50 together, nothing else. Coming from 0.0.49, `/reload` is enough. Not tried in the game yet.
 
 - **The priority sync keeps your raid, and is right about which copy is newer** (build 0.0.50, ADDON-004 as proposed; found in review on 2026-12-26). 0.0.47 to 0.0.49 are test builds of ADDON-004's second part. No new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).

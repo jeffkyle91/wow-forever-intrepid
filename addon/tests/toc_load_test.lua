@@ -2051,3 +2051,73 @@ test("after a /reload over 0.0.48 (0.0.49's new file not loaded) /im sync test s
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+test("Test mode on five whole addons: the only officer's button on the Group tab, four raiders press once, off for all; /reload over an older build says restart", function()
+  local names = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Wren Calloway" }
+  local world = FakeChat.new()
+  local games, sent = {}, {}
+  for i, name in ipairs(names) do
+    sent[i] = {}
+    games[i] = load({ chat = world, name = name, raider = i > 1, prepare = function(g)
+      local env = g.env
+      env.UnitClass = function() return "Mage", "MAGE" end
+      env.UnitGUID = function(unit) local who = env.GetUnitName(unit) return who and ("Player-1-" .. string.byte(who, 1) .. #who) end
+      env.UnitIsGroupLeader = function(unit) return env.GetUnitName(unit) == names[1] end
+      env.IsInInstance = function() return true, "party" end
+      env.GetInstanceInfo = function() return "Test Mines", "party", 1, "Normal", 5, 0, false, 36, 5 end
+      env.GetLootRollItemLink = function() return "|cff1eff00|Hitem:25::::::::70:::::|h[Worn Shortsword]|h|r" end
+      env.GetLootRollItemInfo = function() return 1, "Worn Shortsword", 1, 2, false, true, true, false end
+      env.RollOnLoot = function(id, kind)
+        sent[i][#sent[i] + 1] = kind
+        g.send("CANCEL_LOOT_ROLL", id)
+      end
+    end })
+    eq(string.find(games[i].output(), "could not start", 1, true), nil)
+  end
+  local lead = games[1]
+  lead.say("")
+  local function press(game, label)
+    local button = buttonWith(game, label)
+    if not button then error("no button " .. label, 2) end
+    game.fire(button, "OnClick", "LeftButton")
+  end
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  press(lead, "Test mode")
+  is_true(lead.visible(lead.named.IntrepidManagerTestPanel))
+  games[2].say("")
+  games[2].fire(tabButton(games[2], "Group"), "OnClick", "LeftButton")
+  eq(buttonWith(games[2], "Test mode"), nil) -- (the officer's button)
+  press(lead, "Turn on test mode")
+  world.advance(1)
+  for i = 2, 5 do press(games[i], "Pass on my rolls") end
+  world.advance(1)
+  local function roll(id)
+    for _, game in ipairs(games) do game.send("START_LOOT_ROLL", id, 60000, id) end
+    world.advance(8)
+  end
+  roll(7)
+  deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
+  local texts = table.concat(shownTexts(lead, lead.named.IntrepidManagerTestPanel), "|")
+  is_true(string.find(texts, "passing, 1 sent", 1, true) ~= nil)
+  press(lead, "Turn off test mode")
+  world.advance(1)
+  roll(8)
+  deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
+  press(lead, "My roll results")
+  is_true(string.find(lead.output(), "2 rolls seen; this client answered 0 typed and 1 armed", 1, true) ~= nil)
+  press(lead, "Send test awards")
+  press(lead, "Clear test data")
+  for i, game in ipairs(games) do
+    if i > 1 then eq(buttonWith(game, "Pass on my rolls"), nil) end
+    eq(string.find(string.gsub(game.output(), "calls raised an error", ""), "error", 1, true), nil)
+    eq(game.env.IntrepidManagerDB.testModeErrors, nil)
+    deep_eq(game.audit(), {})
+  end
+
+  local old = load({ chat = FakeChat.new(), skip = { ["game/TestMode.lua"] = true, ["ui/TestPanel.lua"] = true } })
+  is_true(string.find(old.output(), "restart the game to finish installing this build", 1, true) ~= nil)
+  old.say("testmode")
+  is_true(string.find(old.printed[#old.printed], "(Test mode waits until then)", 1, true) ~= nil)
+  old.say("")
+  eq(string.find(old.output(), "error", 1, true), nil)
+end)

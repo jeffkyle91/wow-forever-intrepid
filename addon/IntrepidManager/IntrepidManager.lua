@@ -149,6 +149,10 @@ local function receiptFilesLoaded() return ns.Collected ~= nil and ns.Net ~= nil
 local RESTART_TEST = "restart the game to finish installing this build: a /reload does not load its new files (the sync test waits until then)."
 local function syncTestLoaded() return ns.Net ~= nil and ns.Net.SyncTest ~= nil end
 
+-- The same for the files 0.0.53 added (game/TestMode.lua, ui/TestPanel.lua): Test mode waits for a restart.
+local RESTART_MODE = "restart the game to finish installing this build: a /reload does not load its new files (Test mode waits until then)."
+local function testModeLoaded() return ns.Game ~= nil and ns.Game.TestMode ~= nil and ns.UI ~= nil and ns.UI.TestPanel ~= nil end
+
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
 -- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision; never without the file).
@@ -157,6 +161,7 @@ local function audience()
   if not (ok and type(answer) == "table") then answer = { lootMaster = true, byRank = true } end
   local View = ns.PriorityView
   answer.priorities = View ~= nil and View.access(answer.byRank == true).see or false
+  answer.testMode = answer.byRank == true and testModeLoaded()
   return answer
 end
 
@@ -439,6 +444,38 @@ local function runSyncTest(word)
   for _, line in ipairs(lines) do out(line) end
 end
 
+-- Test mode (game/TestMode.lua, ui/TestPanel.lua): the group loot test from buttons, for the test builds. Nil until the game is restarted
+-- after installing 0.0.53.
+local testMode, testPanel
+local getCouncilWindows
+local function getTestMode()
+  if not testModeLoaded() then return nil end
+  if not testMode then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    testMode = ns.Game.TestMode.new({
+      out = out, db = IntrepidManagerDB, rolls = getRollTest(), members = getCouncil().groupMembers, officer = getCouncil().atCouncilRank,
+      amOfficer = function() return audience().byRank == true end,
+    })
+  end
+  return testMode
+end
+
+local function getTestPanel()
+  if not testPanel then
+    local mode = getTestMode()
+    testPanel = ns.UI.TestPanel.new(getCouncilWindows().kit, {
+      model = mode.model, on = mode.turnOn, off = mode.turnOff, pass = mode.pass, stop = mode.stop,
+      awards = function() runSyncTest("") end, prio = function() runSyncTest("prio") end, clear = function() runSyncTest("clear") end,
+      results = function() getRollTest().report() end,
+    })
+  end
+  return testPanel
+end
+
+local function openTestPanel()
+  if testModeLoaded() then getTestPanel().show() else out(RESTART_MODE) end
+end
+
 -- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
 -- every winner of the history, A to Z, then Disenchant and Guild bank.
 local function historyNames()
@@ -570,7 +607,7 @@ local function mainStandIn(windows, session, err)
   return stand
 end
 
-local function getCouncilWindows()
+function getCouncilWindows()
   if councilWindows then return councilWindows end
   IntrepidManagerDB = IntrepidManagerDB or {}
   IntrepidManagerDB.positions = IntrepidManagerDB.positions or {}
@@ -581,7 +618,7 @@ local function getCouncilWindows()
     density = "compact", chrome = "stock", positions = IntrepidManagerDB.positions,
     onError = function(err) out("window error: " .. tostring(err)) end,
   })
-  local windows = {}
+  local windows = { kit = kit }
   local mainMade, main = pcall(ns.UI.MainWindow.new, kit, {
     refresh = {
       session = function() windows.panel.update(session.masterModel()) end,
@@ -605,6 +642,7 @@ local function getCouncilWindows()
     minimap = function(shown) setMinimapShown(shown) end,
     quickReset = function() session.resetQuick() end,
     audience = audience,
+    testMode = openTestPanel,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
     answers = function()
       local model = session.offerModel()
@@ -1083,7 +1121,7 @@ end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -1150,6 +1188,8 @@ local function handle(input)
     getMsgTest().command(argument)
   elseif command == "rolltest" then
     getRollTest().command(argument)
+  elseif command == "testmode" then
+    openTestPanel()
   elseif command == "sync" then
     local sync = getSync()
     local receiptSync = getAwardSync()
@@ -1249,6 +1289,18 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     -- (after the drop log: it reads each roll's item before this test may answer the roll)
     local rollOk, rollErr = pcall(function() getRollTest().listen() end)
     if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end
+    if not testModeLoaded() then
+      out(RESTART_MODE)
+    else
+      local modeOk, modeErr = pcall(function()
+        local mode = getTestMode()
+        mode.onOpen = function() getTestPanel().show() end
+        mode.onClose = function() if testPanel then testPanel.hide() end end
+        mode.onChange = function() if testPanel and testPanel.isShown() then testPanel.update(mode.model()) end end
+        mode.listen()
+      end)
+      if not modeOk then out("Test mode could not start listening: " .. tostring(modeErr)) end
+    end
     local councilOk, councilErr = pcall(function()
       getCouncil().listen()
       wireCouncilWindows()

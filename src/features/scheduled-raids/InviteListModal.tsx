@@ -13,7 +13,7 @@ const counted = (count: number, one: string, many: string) => `${count} ${count 
 
 /**
  * Copy invite list (ADDON-006): one team of this raid's lineup for the addon's Invites tab, built by inviteString.ts. It reads the raid's saved lineup live while it is
- * open, so what is copied is what the Groups tab shows, and writes nothing. For Guild and Raid Leaders, as the button is; a VIEW AS preview of a Member closes both.
+ * open, so what is copied is what the Groups tab shows, and writes nothing. For Guild and Raid Leaders, as the button is: for anyone else (a VIEW AS preview too) Copy is off.
  */
 export function InviteListModal({ raid: opened, size, close, live }: { raid: RaidRecord; size: RaidSize; close: () => void; live: TabContext }) {
   const raid = live.data.raids.find((entry) => entry.id === opened.id) ?? opened

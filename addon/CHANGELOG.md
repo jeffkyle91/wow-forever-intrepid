@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Assignments** (build 0.0.61, ADDON-007 as proposed; asked for by the loot owner on 2026-12-28, laid out like the guild's own sheet). For officers, who plan the bosses, and for every raider, who sees their own job. New files: **restart the game** after installing. Every raider needs this build to see a plan; the others can read it in raid chat. Not tried in the game yet.
+  - **A new tab, Assignments: boss, job and player, notes**, one boss under the other. Each player stands on their class color, tanks, heals and raid jobs in groups. Barrow Deeps, Hyjal Summit and Onyxia are listed with their bosses; Sonya Darkhallow and the Council of Thorns come with jobs and notes to start from, the others with two tanks.
+  - **Click a name to change it**: the players whose main spec fits the job come first, then off specs, then everyone else. Type to find anyone, or to write a position. Clear empties it, Undo takes back your last changes.
+  - **Edit changes a boss**: its name, its jobs, who each job is for, their order and the notes. Add boss, Remove boss, Move up and Move down too. If another officer changed the boss meanwhile, it asks before replacing theirs.
+  - **Roster: each player's class, main spec and off spec**, by team. Add from group adds the raid you are in, with their classes.
+  - **Raid teams as tabs** (Blue, Yellow, Red and White with 10, Green and Pink with 20), each with its own names; rename, add or remove them.
+  - **Share with raid once; every later change goes out by itself.** The line at the bottom says who has the plan and who doesn't yet. Changes made during a boss fight go out after it.
+  - **A raider's own jobs open by themselves** in a small window when a plan is shared, and again only when their jobs change; never in a fight.
+  - **Post writes a boss to raid chat**: jobs, notes or both.
+  - Officer Alt and higher change everything; the raid's leader and assistants can put names in the plan the raid uses; everyone else reads. Plans are taken only from guildmates with those rights.
+
 - **Safe in groups outside the guild** (build 0.0.60, ADDON-005 as proposed; the loot owner's decisions of 2026-12-27, before the addon goes on CurseForge). For everyone who installs it. No new files, so `/reload` is enough after 0.0.59; coming from an older build, **restart the game**. Not tried in the game yet.
   - **A loot session opens only when its loot master is in your guild.** In a pickup group a stranger's session opens no window and sends nothing back; the chat says once "Jorren Ashvale offers loot, but is not in your guild. Tell them what you want." A raider from outside the guild tells the loot master the same way. Just after a login, before the game has listed your guild, a session waits a moment and opens with the time that is left.
   - **Test mode turns on only when everyone in the group is in your guild**; otherwise its window names who is not. No raider's addon passes in a mixed group either, whatever the leader's build. It stays in the addon for trying new features.

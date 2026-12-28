@@ -1,21 +1,23 @@
 -- Intrepid Manager: the main window (/im or /im show, the minimap button, a key of the player's choice). One window with a tab for
--- each part of the addon, along the bottom: Loot session, History, Priorities, Raid Desk, Group and Settings. Frames only: it shows the models it
--- is given and calls the callbacks it was given.
+-- each part of the addon, along the bottom: Loot session, History, Priorities, Assignments, Raid Desk, Group and Settings. Frames only:
+-- it shows the models it is given and calls the callbacks it was given.
 --
--- The loot session panel (ui/SessionPanel), the loot history (ui/HistoryWindow) and the version list (ui/VersionWindow) are the
--- addon's own windows, docked in the pages of their tabs: main.dock(id) is what kit.window needs for that. The Raid Desk page, the
--- council beside the version list, and the Settings page are built here. "Answer window" and "Voting window", bottom right on every
--- tab, open those two windows again (they also open by themselves during a session); when there is nothing to show, a short line left
+-- The loot session panel (ui/SessionPanel), the loot history (ui/HistoryWindow), the assignments (ui/AssignWindow) and the version list
+-- (ui/VersionWindow) are the addon's own windows, docked in the pages of their tabs: main.dock(id) is what kit.window needs for that. The
+-- Raid Desk page, the council beside the version list, and the Settings page are built here. "Answer window" and "Voting window", bottom
+-- right on every tab, open those two windows again (they also open by themselves during a session); when there is nothing to show, a short line left
 -- of them says so (main.say). No line explains a tab: the loot owner wants no text that only says what a control does (2026-11-16).
 --
 -- Who sees which tab (the loot owner's decisions 1b and 2a of 2026-11-16): Loot session and Raid Desk are the loot master's tools, shown
 -- only when callbacks.audience() says lootMaster (the guild rank the council starts at or higher, or a session of their own); everyone
 -- sees History, Group and Settings. Priorities (ADDON-004 as proposed) shows unless callbacks.audience() says priorities = false
--- (core/PriorityView.access: who sees the guild's priorities is the maintainer's decision). The tabs that show sit side by side from the left. A raider's window opens on History; the tab
--- kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
+-- (core/PriorityView.access: who sees the guild's priorities is the maintainer's decision). Assignments is everyone's, and shows unless
+-- callbacks.audience() says assignments = false (its files are new in 0.0.61: until the game is restarted). The tabs that show sit
+-- side by side from the left. A raider's window opens on History; the tab kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
 -- shows (the sample windows).
 --
--- The window has one size: the largest page (the loot history) plus the bar at the bottom; smaller pages sit at the top left. The tab picked last is kept in settings.mainTab and the window opens on it.
+-- The window has one size: the largest page plus the bar at the bottom; smaller pages sit at the top left. The tab picked last is kept in
+-- settings.mainTab and the window opens on it.
 --
 --   local main = ns.UI.MainWindow.new(kit, callbacks, { settings = IntrepidManagerDB.settings })
 --   local panel = ns.UI.SessionPanel.new(kit, panelCallbacks, { dock = main.dock("session") })   -- and the others
@@ -69,6 +71,7 @@ MainWindow.TABS = {
   { id = "session", title = "Loot session", lootMaster = true },
   { id = "history", title = "History" },
   { id = "priorities", title = "Priorities", priorities = true },
+  { id = "assign", title = "Assignments", assignments = true },
   { id = "desk", title = "Raid Desk", lootMaster = true },
   { id = "group", title = "Group" },
   { id = "settings", title = "Settings" },
@@ -80,7 +83,8 @@ function MainWindow.visibleTabs(audience)
   for _, spec in ipairs(MainWindow.TABS) do
     local master = not spec.lootMaster or audience == nil or audience.lootMaster
     local priorities = not spec.priorities or audience == nil or audience.priorities ~= false
-    if master and priorities then list[#list + 1] = spec end
+    local assignments = not spec.assignments or audience == nil or audience.assignments ~= false
+    if master and priorities and assignments then list[#list + 1] = spec end
   end
   return list
 end
@@ -180,12 +184,12 @@ function MainWindow.new(kit, callbacks, options)
   -- the numbers everything else is placed by
   local pad, gap, header = m.pad, m.gap, m.header
   local roomy = m.name == "roomy"
-  local tabWidth, tabHeight = roomy and 108 or 88, m.button + 4
+  local tabWidth, tabHeight = roomy and 108 or 86, m.button + 4
   local buttonWidth = roomy and 128 or 104
   local topHeight = 0 -- (the pages start right under the title)
   local barHeight = gap + tabHeight + pad -- the tabs and the two buttons
-  -- (room for the tabs, the two buttons and the line a button writes: the Priorities tab made six, 2026-11-21)
-  local messageRoom = roomy and 230 or 210
+  -- (room for the tabs, the two buttons and the line a button writes: the Assignments tab made seven, 2026-12-28)
+  local messageRoom = roomy and 230 or 200
   local minWidth = pad * 2 + #MainWindow.TABS * tabWidth + (#MainWindow.TABS - 1) * 2 + gap * 4 + buttonWidth * 2 + gap + messageRoom
   local minHeight = 300
 

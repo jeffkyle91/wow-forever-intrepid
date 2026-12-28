@@ -53,7 +53,7 @@ return function(story)
       prioritiesModel = Sample.priorities,
       councilModel = function() return Sample.council() end,
       settingsModel = function()
-        return { rank = "Officer Alt", minimapShown = true, version = "0.0.60", answers = not extra.raider and answers(Sample) or nil,
+        return { rank = "Officer Alt", minimapShown = true, version = "0.0.61", answers = not extra.raider and answers(Sample) or nil,
           ignored = not extra.raider and { { id = 501, name = "Fixture Scarab", quality = 2, icon = 133501 },
             { id = 502, name = "Old Key of the Placeholder Vault", quality = 1, icon = 133502 } } or nil,
           quick = not extra.raider and { on = true, choice = "date", label = "Alt run" } or nil }
@@ -91,13 +91,13 @@ return function(story)
   main.parts.priorities.mine:SetChecked(false)
   game.fire(main.parts.priorities.mine, "OnClick", "LeftButton")
 
-  game.fire(main.parts.tabs[4].button, "OnClick", "LeftButton")
+  game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
   story.snap("Raid Desk: import a night, export the awards, the drop list")
 
-  game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
+  game.fire(main.parts.tabs[6].button, "OnClick", "LeftButton")
   story.snap("Group: the addon versions in the group, whose settings and priorities are in sync, Sync group, and who is on the council")
 
-  game.fire(main.parts.tabs[6].button, "OnClick", "LeftButton")
+  game.fire(main.parts.tabs[7].button, "OnClick", "LeftButton")
   story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version, the ignored items, and the "
     .. "loot master's own ANSWERS")
 
@@ -118,7 +118,7 @@ return function(story)
   story.snap("A raider's window: History, Priorities, Group and Settings; the awards they saw, no Export")
   raiderGame.fire(raiderMain.parts.tabs[3].button, "OnClick", "LeftButton")
   story.snap("A raider's Priorities tab: the same lists, read only")
-  raiderGame.fire(raiderMain.parts.tabs[5].button, "OnClick", "LeftButton")
+  raiderGame.fire(raiderMain.parts.tabs[6].button, "OnClick", "LeftButton")
   story.snap("A raider's Group tab")
 
   -- Start with a night copied three days ago: the line under the status says what the awards would be filed under, in orange, and
@@ -167,7 +167,7 @@ return function(story)
 
   -- A raider's Settings: no Quick Session Mode (a loot master's tool), the minimap box at the top
   local raiderSettings, settingsGame = open(nil, nil, { audience = { lootMaster = false }, raider = true })
-  settingsGame.fire(raiderSettings.parts.tabs[5].button, "OnClick", "LeftButton")
+  settingsGame.fire(raiderSettings.parts.tabs[6].button, "OnClick", "LeftButton")
   story.snap("A raider's Settings: no Quick Session Mode")
 
   open({ density = "roomy" })

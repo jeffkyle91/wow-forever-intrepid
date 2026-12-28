@@ -110,11 +110,11 @@ function FakeChat.new(options)
       if not mine then return nil end
       local list = {}
       for _, other in ipairs(world.clients) do
-        if other.guild and other.guild.name == mine.name then list[#list + 1] = { other.name, other.guild.rank, other.guild.index } end
+        if other.guild and other.guild.name == mine.name then list[#list + 1] = { other.name, other.guild.rank, other.guild.index, other.class } end
       end
-      for _, extra in ipairs(world.roster or {}) do list[#list + 1] = { extra.name, extra.rank, extra.index } end
+      for _, extra in ipairs(world.roster or {}) do list[#list + 1] = { extra.name, extra.rank, extra.index, extra.class } end
       local member = list[index]
-      if member then return member[1], member[2], member[3] end
+      if member then return member[1], member[2], member[3], 60, nil, nil, nil, nil, true, nil, member[4] end -- (the class token is the 11th answer)
     end
     env.C_GuildInfo = { GuildRoster = function() client.rosterAsked = (client.rosterAsked or 0) + 1 end }
     -- the guild's own list of rank names, when the test sets world.rankNames ({ "Guild Master", "Officer", ... }, highest first)

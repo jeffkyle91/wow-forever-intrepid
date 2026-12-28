@@ -408,3 +408,40 @@ function Sample.priorities(state, options)
       year = options.year or Sample.YEAR }, state),
   }
 end
+
+-- The Assignments tab on invented people: what game/Assignments.new needs, with the Blue team's roster and its names on Sonya Darkhallow
+-- and two more bosses, the plan in use by the raid. The players are the group too, except one who is away.
+function Sample.assignments(Assign, now)
+  local db = {}
+  local names = { { "Jorren Ashvale", "PALADIN", "Protection", "Holy" }, { "Bram Tollet", "DRUID", "Guardian", "Restoration" },
+    { "Mirelle Dunmore", "PRIEST", "Holy", "Shadow" }, { "Ness Coyle", "SHAMAN", "Restoration", "Enhancement" },
+    { "Garrick Vole", "WARRIOR", "Fury", "Protection" }, { "Lysa Thorne", "ROGUE", "Combat" }, { "Wren Calloway", "HUNTER", "Marksmanship" },
+    { "Bram Marrow", "MAGE", "Frost", "Fire" }, { "Orrin Vale", "WARLOCK", "Destruction" }, { "Zorn Quillby", "MAGE", "Arcane" } }
+  local store = Assign.store(db, { now = function() return now end, me = function() return "Jorren Ashvale" end })
+  for _, entry in ipairs(names) do store.setPlayer(entry[1], { class = entry[2], main = entry[3], off = entry[4], team = "blue" }) end
+  for job, name in pairs({ t1 = "Jorren Ashvale", t2 = "Bram Tollet", h1 = "Mirelle Dunmore", h2 = "Ness Coyle", call = "Wren Calloway",
+    rez = "Mirelle Dunmore" }) do store.setName("blue", "barrow", "sonya", job, name) end
+  store.setName("blue", "barrow", "chillhowl", "mt", "Bram Tollet")
+  store.setName("blue", "barrow", "chillhowl", "ot", "Garrick Vole")
+  local tangleclaw = store.boss("barrow", "tangleclaw")
+  tangleclaw.jobs[#tangleclaw.jobs + 1] = { id = "g1", label = "Group 1", who = "any" }
+  tangleclaw.jobs[#tangleclaw.jobs + 1] = { id = "g2", label = "Group 2", who = "any" }
+  store.saveBoss("barrow", "tangleclaw", tangleclaw)
+  store.setName("blue", "barrow", "tangleclaw", "mt", "Jorren Ashvale")
+  store.setName("blue", "barrow", "tangleclaw", "ot", "Zorn Quillby")
+  store.setName("blue", "barrow", "tangleclaw", "g1", "Left of the stairs")
+  store.setName("blue", "barrow", "tangleclaw", "g2", "By the roots")
+  db.assign.active = { team = "blue", raid = "barrow", from = "Jorren Ashvale", at = now }
+  local members = {}
+  for i = 1, #names - 1 do members[i] = { name = names[i][1], class = names[i][2], connected = true, me = i == 1, unit = "raid" .. i } end
+  return db, {
+    groupMembers = function() return members end,
+    groupNames = function()
+      local list = {}
+      for i, member in ipairs(members) do list[i] = member.name end
+      return list
+    end,
+    atCouncilRank = function() return true end,
+    guildmate = function() return true end,
+  }
+end

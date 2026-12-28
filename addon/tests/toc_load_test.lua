@@ -702,7 +702,7 @@ test("/im help prints the list of commands, with show and help in it", function(
   local game = loadWithMain()
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Priorities, Assignments, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
   is_true(string.find(text, "/im selftest [label]", 1, true) ~= nil)
   is_true(string.find(text, "/im history [words or stats]", 1, true) ~= nil)
   eq(game.named.IntrepidManagerMain, nil) -- nothing was opened
@@ -958,7 +958,7 @@ end)
 -- The tab titles along the bottom of the main window, left to right.
 local function shownTabTitles(game)
   local list = {}
-  for _, title in ipairs({ "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" }) do
+  for _, title in ipairs({ "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" }) do
     local button = tabButton(game, title)
     if button then list[#list + 1] = { title, button:GetLeft() } end
   end
@@ -968,17 +968,17 @@ local function shownTabTitles(game)
   return titles
 end
 
-test("a raider (a Member) gets History, Priorities, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
+test("a raider (a Member) gets History, Priorities, Assignments, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
   local game = loadWithMain({ raider = true })
   game.say("")
   is_true(game.visible(game.named.IntrepidManagerMain))
-  deep_eq(shownTabTitles(game), { "History", "Priorities", "Group", "Settings" })
+  deep_eq(shownTabTitles(game), { "History", "Priorities", "Assignments", "Group", "Settings" })
   is_true(game.visible(game.named.IntrepidManagerHistory))
   eq(game.visible(game.named.IntrepidManagerLootSession), false)
   eq(buttonWith(game, "Export"), nil) -- the loot history's Export is the loot master's
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Priorities, Assignments, Group and Settings), /im show (opens it), /im help (this list), /im version, /im assign (who does what on each boss), /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)", 1, true) ~= nil)
   for _, word in ipairs({ "/im session", "/im award", "/im export", "/im import", "/im selftest", "/im drops" }) do
     eq(string.find(text, word, 1, true), nil)
   end
@@ -1011,21 +1011,97 @@ test("after a /reload over 0.0.40 (0.0.41's new files not loaded) History, help 
   end
 end)
 
-test("an Officer gets all six tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
+test("an Officer gets all seven tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
   local officer = loadWithMain()
   officer.say("")
-  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
+  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" })
   officer.say("help")
   is_true(string.find(officer.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
   local raider = loadWithMain({ raider = true })
   raider.say("")
-  deep_eq(shownTabTitles(raider), { "History", "Priorities", "Group", "Settings" })
+  deep_eq(shownTabTitles(raider), { "History", "Priorities", "Assignments", "Group", "Settings" })
   raider.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown of the Fallen]|h|r")
-  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
+  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" })
   raider.say("help")
   is_true(string.find(raider.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
   eq(string.find(raider.output(), "error", 1, true), nil)
   deep_eq(raider.audit(), {})
+end)
+
+test("the assignments on three whole addons: the officer puts names on Sonya and shares; the raider's jobs open by themselves; the raider's own tab says the same", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitIsGroupLeader = function(unit) return g.env.GetUnitName(unit) == "Bram Tollet" end
+    g.env.UnitIsGroupAssistant = function() return false end
+    g.env.GetServerTime = function() return 1798500000 + math.floor(world.time) end
+    g.env.SendChatMessage = function(text) g.chatted = (g.chatted or "") .. text .. "\n" end
+  end
+  local officer = load({ chat = world, name = "Bram Tollet", prepare = prepare })
+  local raider = load({ chat = world, raider = true, prepare = prepare })
+  local other = load({ chat = world, name = "Ness Coyle", raider = true, prepare = prepare })
+  for _, game in ipairs({ officer, raider, other }) do
+    game.client.raid, game.client.class = true, "PALADIN"
+    game.send("PLAYER_ENTERING_WORLD", true, false)
+  end
+  world.advance(8)
+  officer.say("assign")
+  eq(mainTab(officer), "assign")
+  officer.fire(tabButton(officer, "Roster"), "OnClick", "LeftButton")
+  world.advance(0.1) -- (a change is painted on the next frame)
+  officer.fire(buttonWith(officer, "Add from group"), "OnClick", "LeftButton")
+  world.advance(1)
+  is_true(tabButton(officer, "Jorren Ashvale") ~= nil)
+  officer.fire(tabButton(officer, "Plan"), "OnClick", "LeftButton")
+  world.advance(1)
+  -- a click on Sonya's third job (heals the tanks): the raider
+  local desk = officer.env.IntrepidManagerDB.assign
+  local cell
+  for _, widget in ipairs(officer.frames) do
+    for _, region in ipairs(officer.state(widget).regions) do
+      if officer.state(region).kind == "FontString" and officer.state(region).text == "Heals the tanks" and officer.visible(region) then
+        cell = officer.state(region).points[1].relativeTo
+      end
+    end
+  end
+  officer.fire(cell, "OnClick", "LeftButton")
+  officer.fire(tabButton(officer, "Jorren Ashvale"), "OnClick", "LeftButton")
+  world.advance(1)
+  officer.fire(buttonWith(officer, "Share with raid"), "OnClick", "LeftButton")
+  world.advance(10)
+  eq(raider.env.IntrepidManagerDB.assign.active.from, "Bram Tollet")
+  is_true(raider.visible(raider.named.IntrepidManagerMyJobs))
+  eq(other.named.IntrepidManagerMyJobs, nil) -- (nothing for them: nothing opens)
+  is_true(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMyJobs), "|"), "Sonya Darkhallow|   Heals the tanks", 1, true) ~= nil)
+  is_true(string.find(table.concat(shownTexts(officer, officer.named.IntrepidManagerMain), "|"), "This raid uses Blue, Barrow Deeps: 3 of 3 have it.", 1, true) ~= nil)
+  raider.say("assign")
+  local seen = table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|")
+  is_true(string.find(seen, "shared by Bram Tollet.", 1, true) ~= nil)
+  is_true(string.find(seen, "Jorren Ashvale", 1, true) ~= nil)
+  eq(buttonWith(raider, "Edit"), nil)
+  is_true(desk ~= nil)
+  for _, game in ipairs({ officer, raider, other }) do
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+test("after a /reload over 0.0.60 (0.0.61's new files not loaded) everything else works, there is no Assignments tab, and one line says to restart", function()
+  for _, raider in ipairs({ true, false }) do
+    local game = loadWithMain({ raider = raider, skip = { ["core/Assign.lua"] = true, ["net/AssignSync.lua"] = true, ["game/Assignments.lua"] = true,
+      ["ui/Chooser.lua"] = true, ["ui/AssignWindow.lua"] = true, ["ui/AssignEdit.lua"] = true, ["ui/AssignBox.lua"] = true } })
+    is_true(string.find(game.output(), "the Assignments tab waits until then", 1, true) ~= nil)
+    eq(string.find(game.output(), "could not start", 1, true), nil)
+    game.say("")
+    eq(tabButton(game, "Assignments"), nil)
+    game.fire(tabButton(game, "History"), "OnClick", "LeftButton")
+    is_true(game.visible(game.named.IntrepidManagerHistory))
+    game.say("window main")
+    game.say("assign")
+    is_true(string.find(game.printed[#game.printed], "restart the game to finish installing", 1, true) ~= nil)
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
 end)
 
 test("on the whole addon, a raider's History shows the award a loot master made in a session they were in", function()

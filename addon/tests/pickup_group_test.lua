@@ -42,7 +42,7 @@ local function group(guilds)
     env.IsInInstance = function() return scene.inside, scene.inside and "party" or "none" end
     env.InCombatLockdown = function() return false end
     env.GetBuildInfo = function() return "1.60.1", "70425", "Oct 15 2026", 16001 end
-    env.C_AddOns = { GetAddOnMetadata = function() return "0.0.60" end }
+    env.C_AddOns = { GetAddOnMetadata = function() return "0.0.61" end }
     env.GetLootRollItemLink = function() return ITEM end
     env.GetLootRollItemInfo = function() return 1, "Odd Ring", 1, 2, false, true, true, false end
     env.GetLootThreshold = function() return 2 end

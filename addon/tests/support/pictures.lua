@@ -195,23 +195,21 @@ function Pictures.render(game, options)
     elseif info.flags and string.find(info.flags, "OUTLINE", 1, true) then
       classes = classes .. " ol"
     end
-    if st.shadowColor then classes = classes .. " sh" end
+    if st.shadowColor and st.shadowColor[4] > 0 then classes = classes .. " sh" end
     local alpha = layout.alpha(widget)
     for i, line in ipairs(info.lines) do
-      local lineWidth = line.width * scale
-      local x
-      if justifyH == "LEFT" then
-        x = left
-      elseif justifyH == "RIGHT" then
-        x = right - lineWidth
-      else
-        x = left + (right - left - lineWidth) / 2
+      -- (right-aligned and centered text is placed by the browser's own width of it: the measured or estimated one would leave ragged edges)
+      local x, shift = left, ""
+      if justifyH == "RIGHT" then
+        x, shift = right, ";transform:translateX(-100%)"
+      elseif justifyH ~= "LEFT" then
+        x, shift = (left + right) / 2, ";transform:translateX(-50%)"
       end
       local html = runsHtml(line, scale)
       if html ~= "" then
-        out[#out + 1] = string.format('<div class="%s" style="left:%spx;top:%spx;height:%spx;line-height:%spx;font-size:%spx;color:%s;opacity:%s">%s</div>',
+        out[#out + 1] = string.format('<div class="%s" style="left:%spx;top:%spx;height:%spx;line-height:%spx;font-size:%spx;color:%s;opacity:%s%s">%s</div>',
           classes, number(x - ox), number(first + (i - 1) * lineHeight - oy), number(lineHeight), number(lineHeight),
-          number(info.size * scale), rgba(info.color), number(alpha), html)
+          number(info.size * scale), rgba(info.color), number(alpha), shift, html)
       end
     end
   end

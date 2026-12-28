@@ -50,7 +50,8 @@ AssignSync.LOGIN_DELAY = { 25, 70 } -- seconds after login before the first hell
 AssignSync.HELLO_GAP = 30 -- seconds between two hellos of this client
 AssignSync.SETTLE = 10 -- seconds after the last change before the guild hears of it
 AssignSync.KEEP = 12 * 3600 -- seconds a shared plan is kept over a /reload
-AssignSync.TRUST = 30 -- seconds a sender's rank is kept before the guild roster is read again
+AssignSync.TRUST = 30 -- seconds an officer's rank is kept before the guild roster is read again
+AssignSync.DOUBT = 5 -- the same for somebody who is none
 AssignSync.MAX_PARTS = 60
 
 local THROTTLED, LOCKDOWN = 3, 11 -- Enum.SendAddonMessageResult
@@ -111,11 +112,10 @@ function AssignSync.new(context)
   local function officer(name)
     local key = keyOf(name) or ""
     local known = trust[key]
-    if not known or GetTime() - known.at >= AssignSync.TRUST or not known.officer then
-      known = { officer = context.officer(name) == true, at = GetTime() }
-      trust[key] = known
-    end
-    return known.officer
+    if known and GetTime() - known.at < (known.officer and AssignSync.TRUST or AssignSync.DOUBT) then return known.officer end
+    local answer = context.officer(name)
+    trust[key] = answer ~= nil and { officer = answer == true, at = GetTime() } or nil -- (nil: the game has not told yet)
+    return answer == true
   end
   local function leads(name) return context.leads(name) == true and context.guildmate(name) == true end
 
@@ -211,7 +211,7 @@ function AssignSync.new(context)
     local token = announceToken
     after(delay, function()
       local chat, plan = groupChat(), active()
-      if token == announceToken and chat and mine(plan) then box().push(function() return planText("A", plan) end, chat) end
+      if token == announceToken and registered and chat and mine(plan) then box().push(function() return planText("A", plan) end, chat) end
     end)
   end
 
@@ -471,7 +471,7 @@ function AssignSync.new(context)
     for id in pairs(dirty) do ids[#ids + 1] = id end
     table.sort(ids)
     dirty = {}
-    if not chat or not plan then return end
+    if not chat or not plan or not registered then return end -- (not registered: the sample window, which sends nothing)
     for _, id in ipairs(ids) do
       for _, message in ipairs(documentMessages(id)) do box().push(message, chat) end
     end
@@ -491,6 +491,8 @@ function AssignSync.new(context)
     settle()
     changed()
   end
+
+  store.changed = function(id, own) self.documentChanged(id, own) end
 
   -- Whether this player may share a plan with the raid, and change a team's names.
   function self.mayShare()
@@ -582,7 +584,6 @@ function AssignSync.new(context)
     if frame then return end
     local ok, code = pcall(C_ChatInfo.RegisterAddonMessagePrefix, AssignSync.PREFIX)
     registered = ok and (code == 0 or code == 1 or code == true or code == nil)
-    store.changed = function(id, own) self.documentChanged(id, own) end
     frame = CreateFrame("Frame")
     frame:RegisterEvent("CHAT_MSG_ADDON")
     frame:RegisterEvent("GROUP_ROSTER_UPDATE")

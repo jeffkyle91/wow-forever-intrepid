@@ -6,7 +6,8 @@ local StockTemplates = dofile("tests/support/stock_templates.lua")
 local FILES = {
   "core/Crc32", "core/Json", "core/Envelope", "core/Names", "core/Ids", "core/Check", "core/Night", "core/Awards", "core/Council", "core/SelfTestSamples",
   "core/History", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/Picker", "ui/SessionWindow", "ui/ImportWindow", "ui/ExportWindow", "ui/IconWindow",
-  "ui/HistoryWindow", "ui/SessionPanel", "ui/VotingWindow", "ui/VersionWindow", "ui/MainWindow", "ui/Demo",
+  "ui/HistoryWindow", "ui/SessionPanel", "ui/VotingWindow", "ui/VersionWindow", "core/Assign", "net/Outbox", "net/AssignSync", "game/Assignments", "ui/Chooser", "ui/AssignWindow",
+  "ui/AssignEdit", "ui/AssignBox", "ui/MainWindow", "ui/Demo",
 }
 
 -- A game with the demo in it. Everything it says goes to scene.said; the saved variables are scene.db.
@@ -447,7 +448,7 @@ test("/im window main shows the main window on invented data, its windows docked
   end
   eq(texts[1], "Garrick Vole")
   -- every tab, then the buttons that only talk
-  for i = 2, 6 do press(scene, main.parts.tabs[i].button) end
+  for i = 2, 7 do press(scene, main.parts.tabs[i].button) end
   eq(main.current(), "settings")
   eq(main.parts.settings.rankBox, nil) -- the council rank is fixed in the addon: no box, no Save
   press(scene, main.parts.answer)

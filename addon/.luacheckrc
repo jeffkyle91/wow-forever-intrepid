@@ -66,6 +66,7 @@ read_globals = {
   "GiveMasterLoot",
   "InCombatLockdown",
   "IsEncounterInProgress",
+  "SendChatMessage",
   "IsInGroup",
   "IsInRaid",
   "issecretvalue",
@@ -102,6 +103,8 @@ read_globals = {
   "GetOptOutOfLoot",
   "IsInGuild",
   "RollOnLoot",
+  "UnitGroupRolesAssigned",
+  "UnitIsGroupAssistant",
   "UnitIsGroupLeader",
   -- the minimap button (ui/MinimapButton.lua)
   "Minimap",

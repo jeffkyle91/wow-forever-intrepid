@@ -216,8 +216,11 @@ test("text is aligned the way the game aligns it: across and down inside the box
   label(nil, nil) -- the game's default is centered both ways
   local html = shot(game).html
   expect(html, "left:100px;top:100px;")
-  expect(html, "left:276px;top:146px;")
-  local _, centered = string.gsub(html, "left:188px;top:123px;", "")
+  -- right-aligned: from the box's right edge (300) back by the text's own width in the browser; centered: from the middle (200) by half
+  expect(html, "left:300px;top:146px;")
+  local _, right = string.gsub(html, "translateX%(%-100%%%)", "")
+  eq(right, 1)
+  local _, centered = string.gsub(html, 'left:200px;top:123px;[^"]*translateX%(%-50%%%)', "")
   eq(centered, 2)
 end)
 

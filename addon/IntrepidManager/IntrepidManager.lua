@@ -157,6 +157,14 @@ local function testModeLoaded() return ns.Game ~= nil and ns.Game.TestMode ~= ni
 local RESTART_GROUP = "restart the game to finish installing this build: a /reload does not load its new files (Sync group waits until then)."
 local function groupSyncLoaded() return ns.Net ~= nil and ns.Net.SettingsSync ~= nil end
 
+-- The same for the files 0.0.61 added (core/Assign.lua, net/AssignSync.lua, game/Assignments.lua, ui/Chooser.lua, ui/Assign*.lua): the
+-- Assignments tab waits for a restart.
+local RESTART_ASSIGN = "restart the game to finish installing this build: a /reload does not load its new files (the Assignments tab waits until then)."
+local function assignLoaded()
+  return ns.Assign ~= nil and ns.Net ~= nil and ns.Net.AssignSync ~= nil and ns.Game ~= nil and ns.Game.Assignments ~= nil and ns.UI ~= nil
+    and ns.UI.Chooser ~= nil and ns.UI.AssignWindow ~= nil and ns.UI.AssignEdit ~= nil and ns.UI.AssignBox ~= nil
+end
+
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
 -- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision; never without the file).
@@ -166,6 +174,7 @@ local function audience()
   local View = ns.PriorityView
   answer.priorities = View ~= nil and View.access(answer.byRank == true).see or false
   answer.testMode = answer.byRank == true and testModeLoaded()
+  answer.assignments = assignLoaded()
   return answer
 end
 
@@ -437,6 +446,18 @@ local function syncGroup()
   out("your settings go to the group now. The Group tab shows who has them.")
 end
 
+-- The assignments (game/Assignments, ADDON-007 as proposed): who does what on each boss, for each raid team. Nil until the game is
+-- restarted after installing 0.0.61 (assignLoaded).
+local assignments
+local function getAssignments()
+  if not assignLoaded() then return nil end
+  if not assignments then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    assignments = ns.Game.Assignments.new({ db = IntrepidManagerDB, council = getCouncil(), out = out })
+  end
+  return assignments
+end
+
 -- The receipts sync (net/AwardSync.lua, ADDON-004 as proposed; the loot owner's decisions 1a to 3a of 2026-12-01): every loot
 -- master's awards reach the addons of Officer Alt and higher, which keep them (getCollected) and pass them on; below that rank the
 -- addon offers only its own. Told of every change to the awards log (the session's onAwarded); /im sync says what it knows. Nil
@@ -674,6 +695,70 @@ local function mainStandIn(windows, session, err)
   return stand
 end
 
+-- The windows of the assignments: the tab, the window a boss's sheet is changed in, and the small one with the player's own jobs.
+local function makeAssignWindows(windows)
+  local desk = getAssignments()
+  -- a name for a new boss or a team, typed in the box the loot history uses
+  local function askName(title, confirm, text, limit, fn)
+    windows.text.ask({ title = title, lines = {}, text = text, maxLetters = limit, confirm = confirm }, fn)
+  end
+  local edited -- the raid and the time of the sheet in the edit window
+  windows.assignEdit = ns.UI.AssignEdit.new(windows.kit, {
+    save = function(sheet, force) return desk.saveSheet(edited.raid, sheet.id, sheet, edited.at, force) end,
+    remove = function(sheet) desk.removeBoss(sheet.id, edited.raid) end,
+    move = function(sheet, step)
+      desk.moveBoss(sheet.id, step, edited.raid) -- (the page may show another raid by now)
+      local fresh = desk.sheet(sheet.id, edited.raid)
+      if fresh then edited.at, sheet.order = fresh.at, fresh.order end -- (its place changed, by this window: no reason to warn)
+      windows.assign.reveal(sheet.id)
+    end,
+  })
+  local function edit(id)
+    local sheet = desk.sheet(id)
+    if not sheet then return end
+    edited = { raid = sheet.raid, at = sheet.at }
+    windows.assignEdit.open(sheet)
+  end
+  windows.assignBox = ns.UI.AssignBox.new(windows.kit, { open = function() windows.main.open("assign") end })
+  windows.assign = ns.UI.AssignWindow.new(windows.kit, {
+    model = desk.model, rosterModel = desk.rosterModel, page = desk.page,
+    showPage = desk.showPage, showRaid = desk.showRaid, showTeam = desk.showTeam, share = desk.share, undo = desk.undo,
+    myJobs = function()
+      if windows.assignBox.isShown() then return windows.assignBox.hide() end
+      windows.assignBox.update(desk.mine())
+      windows.assignBox.show()
+    end,
+    jobLines = desk.jobLines, setName = desk.setName, edit = edit, post = desk.post,
+    addBoss = function()
+      askName("Add a boss", "Add", "", ns.Assign.MAX_NAME, function(name)
+        local id = desk.addBoss(name)
+        if id then
+          windows.assign.reveal(id)
+          edit(id)
+        end
+      end)
+    end,
+    renameTeam = function()
+      local _, team = desk.where()
+      askName("Rename the team", "Rename", team.name, 24, function(name) desk.renameTeam(name) end)
+    end,
+    addTeam = function() askName("Add a team", "Add", "", 24, function(name) desk.addTeam(name) end) end,
+    removeTeam = function() desk.removeTeam() end,
+    playerLines = desk.playerLines, addPlayer = desk.addPlayer, addGroup = desk.addGroup, setPlayer = desk.setPlayer, leaveTeam = desk.leaveTeam,
+  }, { dock = windows.main.dock("assign") })
+  -- several changes that come in one after the other are painted once
+  local waiting = false
+  desk.hooks.onChanged = function()
+    if waiting or not windows.assign.isShown() then return end
+    waiting = true
+    C_Timer.After(0, function()
+      waiting = false
+      if windows.assign.isShown() then windows.assign.repaint() end
+      if windows.assignBox.isShown() then windows.assignBox.update(desk.mine()) end
+    end)
+  end
+end
+
 function getCouncilWindows()
   if councilWindows then return councilWindows end
   IntrepidManagerDB = IntrepidManagerDB or {}
@@ -691,6 +776,7 @@ function getCouncilWindows()
       session = function() windows.panel.update(session.masterModel()) end,
       history = function() windows.history.update(historyModel()) end,
       group = function() windows.versions.update(session.versionsModel()) end,
+      assign = function() if windows.assign then windows.assign.repaint() end end,
     },
     deskModel = function() return deskModel() end,
     prioritiesModel = function(state) return prioritiesModel(state) end,
@@ -831,6 +917,10 @@ function getCouncilWindows()
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
     note = function(sid, n, text) session.setNote(sid, n, text) end,
   })
+  if assignLoaded() then
+    local assignMade, why = pcall(makeAssignWindows, windows)
+    if not assignMade then out("window error: " .. tostring(why)) end
+  end
   -- every docked window is in: the main window takes the size of the largest
   local readied, why = pcall(windows.main.ready)
   if not readied then out("window error: " .. tostring(why)) end
@@ -952,6 +1042,16 @@ local function wireCouncilWindows()
     local windows = getCouncilWindows()
     windows.versions.update(session.versionsModel())
     windows.versions.show()
+  end
+  -- This player's jobs in the raid's plan are new or changed: the small window opens (with none left: it only says so when it is open).
+  local desk = getAssignments()
+  if desk then
+    desk.hooks.onMine = function(mine)
+      if #mine.bosses == 0 and not (councilWindows and councilWindows.assignBox and councilWindows.assignBox.isShown()) then return end
+      local windows = getCouncilWindows()
+      windows.assignBox.update(mine)
+      windows.assignBox.show()
+    end
   end
 end
 
@@ -1201,12 +1301,12 @@ end
 -- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
 -- a raider uses; the others still work.
 local function raiderHelpText()
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Priorities, Assignments, Group and Settings), /im show (opens it), /im help (this list), /im version, /im assign (who does what on each boss), /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)"
 end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send, group or undo], /im testmode"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Assignments, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im assign, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send, group or undo], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -1317,6 +1417,8 @@ local function handle(input)
     getCouncil().openVoting()
   elseif command == "council" then
     getCouncil().councilCommand(argument)
+  elseif command == "assign" or command == "assignments" then
+    if assignLoaded() then getCouncilWindows().main.open("assign") else out(RESTART_ASSIGN) end
   elseif command == "import" then
     getCouncilWindows().import.open(importModel())
   elseif command == "export" then
@@ -1405,6 +1507,12 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
       wireCouncilWindows()
     end)
     if not councilOk then out("the council session could not start listening: " .. tostring(councilErr)) end
+    if not assignLoaded() then
+      out(RESTART_ASSIGN)
+    else
+      local assignOk, assignErr = pcall(function() getAssignments().listen() end)
+      if not assignOk then out("the assignments could not start listening: " .. tostring(assignErr)) end
+    end
     if not newFilesLoaded() then
       out(RESTART)
     else

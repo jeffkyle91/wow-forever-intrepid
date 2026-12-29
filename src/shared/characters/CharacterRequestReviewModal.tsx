@@ -7,7 +7,7 @@ import { CharacterRequestCharacter } from './CharacterRequestCharacter'
 import { Check, Clock3, MessageSquare, ShieldCheck, X } from 'lucide-react'
 import './CharacterRequests.css'
 
-const proposalLabels = { name: 'First name', surname: 'Surname', className: 'Class', specialization: 'Specialization', role: 'Default raid role' } as const
+const proposalLabels = { name: 'First name', surname: 'Surname', className: 'Class', specialization: 'Main specialization', offSpecialization: 'Off-spec', role: 'Default raid role' } as const
 const proposalFields = Object.keys(proposalLabels) as (keyof CharacterRequest['proposed'])[]
 
 export function CharacterRequestReviewModal({ requestId, review, close, live }: { requestId: string; review: boolean; close: () => void; live: TabContext }) {
@@ -23,6 +23,10 @@ export function CharacterRequestReviewModal({ requestId, review, close, live }: 
   const requestedName = request?.proposed.name ?? basis?.name ?? ''
   const requestedClass = request?.proposed.className ?? basis?.className ?? ''
   const requestedSpec = request?.proposed.specialization ?? basis?.specialization ?? ''
+  const offSpecChange = request?.kind === 'change-off-spec' && request.proposed.offSpecialization !== undefined
+    ? { before: request.before?.offSpecialization || 'None', after: request.proposed.offSpecialization || 'None' }
+    : undefined
+  const changes = request ? proposalFields.filter((key) => !(key === 'offSpecialization' && offSpecChange) && request.proposed[key] !== undefined && (!request.before || request.before[key] !== request.proposed[key])) : []
   async function resolve(action: 'approve' | 'reject' | 'withdraw') {
     if (live.identity.isPreviewing) { setError('Requests cannot be changed while VIEW AS is active.'); return }
     if (live.feedback.busy || !request || !pending) return
@@ -50,8 +54,8 @@ export function CharacterRequestReviewModal({ requestId, review, close, live }: 
             : <p role="status">Current roster details are unavailable. Approval will recheck the character on the server.</p>)}
         </section>
         <section className="character-request-section character-request-proposed" aria-label="Requested change"><h4>Requested change</h4>
-          <CharacterRequestCharacter name={requestedName || requestCharacterName(request)} surname={request.proposed.surname ?? basis?.surname} className={requestedClass} specialization={requestedSpec} role={request.proposed.role ?? basis?.role} label={request.kind === 'promote-main' || request.kind === 'create-main' ? 'Main character' : request.kind === 'create-alt' || request.kind === 'link-alt' ? 'Alt character' : pending && request.before && !current ? 'Requested details at submission' : 'On approval'} />
-          <dl className="character-request-changes">{proposalFields.filter((key) => request.proposed[key] !== undefined && (!request.before || request.before[key] !== request.proposed[key])).map((key) => <div key={key}><dt>{proposalLabels[key]}</dt><dd>{request.before && <span className="character-request-old">{request.before[key] || 'None'} <span aria-label="changes to">→</span> </span>}<span>{request.proposed[key] || 'None'}</span></dd></div>)}</dl>
+          <CharacterRequestCharacter name={requestedName || requestCharacterName(request)} surname={request.proposed.surname ?? basis?.surname} className={requestedClass} specialization={requestedSpec} offSpecChange={offSpecChange} role={request.proposed.role ?? basis?.role} label={request.kind === 'promote-main' || request.kind === 'create-main' ? 'Main character' : request.kind === 'create-alt' || request.kind === 'link-alt' ? 'Alt character' : pending && request.before && !current ? 'Requested details at submission' : 'On approval'} />
+          {changes.length > 0 && <dl className="character-request-changes">{changes.map((key) => <div key={key}><dt>{proposalLabels[key]}</dt><dd>{request.before && <span className="character-request-old">{request.before[key] || 'None'} <span aria-label="changes to">→</span> </span>}<span>{request.proposed[key] || 'None'}</span></dd></div>)}</dl>}
           {request.kind === 'promote-main' && <p>Moves the account link and makes {mainName} and its other direct alts alts of this character. IDs, team assignments and historical snapshots stay unchanged.</p>}
           {request.kind === 'link-alt' && <p>Links this character as a direct alt of {mainName}. It must still be unlinked and have no alts of its own.</p>}
         </section>

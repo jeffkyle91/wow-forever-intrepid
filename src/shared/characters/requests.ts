@@ -6,12 +6,13 @@ export const characterRequestLabels = {
   'create-alt': 'Add a new alt',
   'link-alt': 'Link an existing character as an alt',
   rename: 'Rename a character',
-  'change-spec': 'Change class / specialization',
+  'change-spec': 'Change main specialization',
+  'change-off-spec': 'Set or change off-spec',
   'promote-main': 'Promote an alt to main',
 } as const
 export type CharacterRequestKind = keyof typeof characterRequestLabels
 export type CharacterSnapshot = Pick<PlayerRecord, 'name' | 'className' | 'specialization'> & {
-  surname: string; role: string; mainId: string | null; linkedUid: string | null
+  surname: string; role: string; mainId: string | null; linkedUid: string | null; offSpecialization?: string
 }
 export type CharacterProposal =
   | { kind: 'create-main'; characterId: null; proposed: Pick<CharacterSnapshot, 'name' | 'surname' | 'className' | 'specialization'> }
@@ -19,6 +20,7 @@ export type CharacterProposal =
   | { kind: 'link-alt' | 'promote-main'; characterId: string; proposed: Record<string, never> }
   | { kind: 'rename'; characterId: string; proposed: Pick<CharacterSnapshot, 'name' | 'surname'> }
   | { kind: 'change-spec'; characterId: string; proposed: Pick<CharacterSnapshot, 'className' | 'specialization'> }
+  | { kind: 'change-off-spec'; characterId: string; proposed: { offSpecialization: string } }
 export type CharacterRequest = {
   id: string
   userId: string
@@ -27,7 +29,7 @@ export type CharacterRequest = {
   characterId: string
   mainId: string
   before: CharacterSnapshot | null
-  proposed: Partial<Pick<CharacterSnapshot, 'name' | 'surname' | 'className' | 'specialization' | 'role'>>
+  proposed: Partial<Pick<CharacterSnapshot, 'name' | 'surname' | 'className' | 'specialization' | 'role' | 'offSpecialization'>>
   note: string
   status: 'pending' | 'approved' | 'rejected' | 'withdrawn'
   requestedAt: Timestamp
@@ -45,6 +47,7 @@ function isSnapshot(value: unknown): value is CharacterSnapshot {
   if (!value || typeof value !== 'object') return false
   const data = value as Record<string, unknown>
   return ['name', 'surname', 'className', 'specialization', 'role'].every((key) => typeof data[key] === 'string')
+    && (data.offSpecialization === undefined || typeof data.offSpecialization === 'string')
     && (data.mainId === null || typeof data.mainId === 'string')
     && (data.linkedUid === null || typeof data.linkedUid === 'string')
 }
@@ -57,7 +60,8 @@ export function normalizeCharacterRequest(id: string, data: Record<string, unkno
     || (['create-main', 'create-alt'].includes(data.kind) ? data.before !== null : !isSnapshot(data.before))
     || !data.proposed || typeof data.proposed !== 'object' || Array.isArray(data.proposed)) return null
   const fields = ['create-main', 'create-alt'].includes(data.kind) ? ['name', 'surname', 'className', 'specialization', 'role']
-    : data.kind === 'rename' ? ['name', 'surname'] : data.kind === 'change-spec' ? ['className', 'specialization', 'role'] : []
+    : data.kind === 'rename' ? ['name', 'surname'] : data.kind === 'change-spec' ? ['className', 'specialization', 'role']
+      : data.kind === 'change-off-spec' ? ['offSpecialization'] : []
   const proposed = data.proposed as Record<string, unknown>
   if (Object.keys(proposed).length !== fields.length || fields.some((key) => typeof proposed[key] !== 'string')) return null
   if (data.status !== 'pending' && (!(data.resolvedAt instanceof Timestamp)

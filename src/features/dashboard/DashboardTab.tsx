@@ -85,7 +85,7 @@ export function DashboardTab({ ctx }: { ctx: TabContext }) {
       <p>Open each character's readiness checklist to record preparation and see progress. Save all nine checks to mark that character raid ready.</p>
     </HelpPopover>}>
       <ul className="dash-list">{characters.map((character, index) => <li key={character.id} className={`${classAccent(character.className)} dash-ready-character`}>
-        <span className="dash-character">{index > 0 && <CornerDownRight className="alt-link-icon" size={14} aria-hidden="true" />}<ClassAvatar player={character} /><span><strong>{character.name}{character.surname ? ` ${character.surname}` : ''}</strong><small>{character.specialization} {character.className} · {index === 0 ? 'Main' : 'Alt'}</small></span></span>
+        <span className="dash-character">{index > 0 && <CornerDownRight className="alt-link-icon" size={14} aria-hidden="true" />}<ClassAvatar player={character} /><span><strong>{character.name}{character.surname ? ` ${character.surname}` : ''}</strong><small>Main spec: {character.specialization} {character.className}{character.offSpecialization ? ` · Off-spec: ${character.offSpecialization}` : ''} · {index === 0 ? 'Main character' : 'Alt character'}</small></span></span>
         <RolePill role={character.role} />
         <RaidReadinessControl characterId={character.id} name={character.name} ctx={ctx} />
       </li>)}</ul>

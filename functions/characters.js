@@ -5,7 +5,7 @@ import classes from './characterClasses.json' with { type: 'json' }
 import { id, input, membership } from './access.js'
 import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
-const kinds = ['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'promote-main']
+const kinds = ['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'change-off-spec', 'promote-main']
 const fail = (message) => { throw new HttpsError('failed-precondition', message) }
 const snapshot = (character) => ({
   name: character.name, surname: character.surname ?? '', className: character.className,
@@ -14,8 +14,9 @@ const snapshot = (character) => ({
 })
 
 function unchangedForApproval(kind, current, before) {
-  if (!current || !before || !['rename', 'change-spec'].includes(kind)) return isDeepStrictEqual(current, before)
-  const fields = kind === 'rename' ? ['name', 'surname'] : ['className', 'specialization', 'role']
+  if (!current || !before || !['rename', 'change-spec', 'change-off-spec'].includes(kind)) return isDeepStrictEqual(current, before)
+  const fields = kind === 'rename' ? ['name', 'surname'] : kind === 'change-spec'
+    ? ['className', 'specialization', 'role'] : ['className', 'specialization', 'offSpecialization']
   return fields.every((key) => isDeepStrictEqual(current[key], before[key]))
 }
 
@@ -28,7 +29,8 @@ function text(value, max, required = false) {
 
 function proposal(kind, value) {
   const keys = ['create-main', 'create-alt'].includes(kind) ? ['name', 'surname', 'className', 'specialization']
-    : kind === 'rename' ? ['name', 'surname'] : kind === 'change-spec' ? ['className', 'specialization'] : []
+    : kind === 'rename' ? ['name', 'surname'] : kind === 'change-spec' ? ['className', 'specialization']
+      : kind === 'change-off-spec' ? ['offSpecialization'] : []
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) {
     throw new HttpsError('invalid-argument', 'Unsupported character-change fields.')
@@ -44,7 +46,16 @@ function proposal(kind, value) {
     if (!spec) throw new HttpsError('invalid-argument', 'Choose a valid class and specialization.')
     Object.assign(result, { className: value.className, specialization: spec.name, role: spec.role })
   }
+  if (kind === 'change-off-spec') result.offSpecialization = text(value.offSpecialization, 50)
   return result
+}
+
+function validateOffSpec(character, offSpecialization) {
+  if (offSpecialization && (offSpecialization === character.specialization
+    || !Object.hasOwn(classes, character.className)
+    || !classes[character.className].some((entry) => entry.name === offSpecialization))) {
+    throw new HttpsError('invalid-argument', 'Choose a different specialization for this character’s class.')
+  }
 }
 
 async function linkedMain(tx, guild, member, uid) {
@@ -114,6 +125,13 @@ export async function submitCharacterRequest(db, request) {
     } else {
       const mainRef = await linkedMain(tx, guild, member, data.uid)
       const { character } = await eligibleTarget(tx, guild, data.kind, characterId, mainRef, data.uid)
+      if (data.kind === 'change-spec' && character.className !== proposed.className) {
+        fail('A character cannot change class. Request a new alt or ask a Guild Leader to correct an error.')
+      }
+      if (data.kind === 'change-off-spec') {
+        validateOffSpec(character, proposed.offSpecialization)
+        if ((character.offSpecialization ?? '') === proposed.offSpecialization) fail('The proposed off-spec is unchanged.')
+      }
       const changedFields = data.kind === 'rename' ? ['name', 'surname'] : ['className', 'specialization']
       if (character && ['rename', 'change-spec'].includes(data.kind)
         && changedFields.every((key) => (character[key] ?? '') === proposed[key])) {
@@ -121,6 +139,7 @@ export async function submitCharacterRequest(db, request) {
       }
       mainId = mainRef.id
       before = character ? snapshot(character) : null
+      if (data.kind === 'change-off-spec') before.offSpecialization = character.offSpecialization ?? ''
     }
     tx.create(ref, {
       userId: data.uid, displayName: typeof member.displayName === 'string' ? member.displayName : '',
@@ -168,8 +187,13 @@ export async function resolveCharacterRequest(db, request) {
         const mainRef = await linkedMain(tx, guild, owner, change.userId)
         if (mainRef.id !== change.mainId) fail('The main character changed after submission. Reject or withdraw this request and submit a new one.')
         const { ref: characterRef, character } = await eligibleTarget(tx, guild, change.kind, change.characterId, mainRef, change.userId)
-        if (!unchangedForApproval(change.kind, character ? snapshot(character) : null, change.before)) {
+        const current = character ? snapshot(character) : null
+        if (change.kind === 'change-off-spec' && current) current.offSpecialization = character.offSpecialization ?? ''
+        if (!unchangedForApproval(change.kind, current, change.before)) {
           fail('Details relevant to this request changed after submission. Reject or withdraw this request and submit a new one.')
+        }
+        if (change.kind === 'change-spec' && character.className !== change.proposed.className) {
+          fail('A character cannot change class. Reject or withdraw this request and request an alt instead.')
         }
         if (change.kind === 'promote-main') {
           const alts = await tx.get(guild.collection('roster').where('mainId', '==', mainRef.id))
@@ -184,8 +208,15 @@ export async function resolveCharacterRequest(db, request) {
           tx.create(characterRef, { ...change.proposed, mainId: mainRef.id })
         } else if (change.kind === 'link-alt') {
           tx.update(characterRef, { mainId: mainRef.id })
+        } else if (change.kind === 'change-off-spec') {
+          validateOffSpec(character, change.proposed.offSpecialization)
+          tx.update(characterRef, { offSpecialization: change.proposed.offSpecialization || FieldValue.delete() })
         } else {
-          tx.update(characterRef, change.proposed)
+          tx.update(characterRef, {
+            ...change.proposed,
+            ...(change.kind === 'change-spec' && character.offSpecialization === change.proposed.specialization
+              ? { offSpecialization: FieldValue.delete() } : {}),
+          })
         }
       }
     } else if (change.kind === 'create-main') {

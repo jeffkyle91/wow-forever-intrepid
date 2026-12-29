@@ -68,7 +68,7 @@ export function signupDeletionBlock(signup, characterId) {
 export function requestDeletionBlock(request, characterId) {
   if (!object(request) || !validId(characterId) || !['pending', 'approved', 'rejected', 'withdrawn'].includes(request.status)) return 'unreadable'
   if (request.status !== 'pending') return null
-  if (!['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'promote-main'].includes(request.kind)
+  if (!['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'change-off-spec', 'promote-main'].includes(request.kind)
     || !validId(request.characterId) || !validId(request.mainId)) return 'unreadable'
   return request.characterId === characterId || request.mainId === characterId ? 'referenced' : null
 }

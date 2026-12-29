@@ -46,6 +46,7 @@ describe('character request reading and choices', () => {
       { kind: 'create-main', before: null, proposed: { name: 'Starlily', surname: 'Brightwater', className: 'Mage', specialization: 'Frost', role: 'Ranged' } },
       { kind: 'create-alt', before: null, proposed: { name: 'Moonfern', surname: '', className: 'Druid', specialization: 'Guardian', role: 'Tank' } },
       { kind: 'change-spec', proposed: { className: 'Druid', specialization: 'Guardian', role: 'Tank' } },
+      { kind: 'change-off-spec', before: { ...raw.before, offSpecialization: '' }, proposed: { offSpecialization: 'Protection' } },
       { kind: 'promote-main', proposed: {} }, { kind: 'link-alt', proposed: {} },
     ]) assert.ok(normalizeCharacterRequest('request', { ...raw, ...fields }))
   })

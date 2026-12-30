@@ -28,6 +28,7 @@ function RequestForm({ kind, selectedId, close, live }: { kind: CharacterRequest
   const [requestId] = useState(() => crypto.randomUUID())
   const [className, setClassName] = useState(character && Object.hasOwn(classSpecializations, character.className) ? character.className : 'Warrior')
   const [specialization, setSpecialization] = useState(() => classSpecializations[className].some((spec) => spec.name === character?.specialization) ? character!.specialization : classSpecializations[className][0].name)
+  const [offSpecialization, setOffSpecialization] = useState(character?.offSpecialization ?? '')
   const [error, setError] = useState('')
   const main = live.data.roster.find((entry) => entry.linkedUid === live.identity.uid && !entry.mainId)
   const busy = live.feedback.busy
@@ -45,6 +46,7 @@ function RequestForm({ kind, selectedId, close, live }: { kind: CharacterRequest
     else if (!selectedId) { setError('Choose an eligible character.'); return }
     else if (kind === 'rename') proposal = { kind, characterId: selectedId, proposed: { name, surname } }
     else if (kind === 'change-spec') proposal = { kind, characterId: selectedId, proposed: { className, specialization } }
+    else if (kind === 'change-off-spec') proposal = { kind, characterId: selectedId, proposed: { offSpecialization } }
     else proposal = { kind, characterId: selectedId, proposed: {} }
     live.feedback.setBusy(true)
     try {
@@ -64,7 +66,8 @@ function RequestForm({ kind, selectedId, close, live }: { kind: CharacterRequest
       <legend>{kind === 'create-main' ? 'Requested main character' : 'Requested change'}</legend>
       {(['create-main', 'create-alt', 'rename'].includes(kind)) && <div className="form-grid"><label>First name<input name="name" defaultValue={character?.name ?? ''} maxLength={30} required /></label><label>Surname (optional)<input name="surname" defaultValue={character?.surname ?? ''} maxLength={30} /></label></div>}
       {kind === 'rename' && <p>Historical loot entries keep their original names. Older name-only records may not match your dashboard after a rename; they are not deleted or rewritten.</p>}
-      {(['create-main', 'create-alt', 'change-spec'].includes(kind)) && <><div className="form-grid"><label>Class<select value={className} onChange={(event) => { setClassName(event.target.value); setSpecialization(classSpecializations[event.target.value][0].name) }}>{Object.keys(classSpecializations).map((name) => <option key={name}>{name}</option>)}</select></label><label>Specialization<select value={specialization} onChange={(event) => setSpecialization(event.target.value)}>{classSpecializations[className].map((entry) => <option key={entry.name}>{entry.name}</option>)}</select></label></div><CharacterRequestCharacter name={character?.name ?? (kind === 'create-main' ? 'New main' : 'New alt')} className={className} specialization={specialization} role={spec.role} label="On approval" /><p>Raid role follows the approved specialization.</p></>}
+      {(['create-main', 'create-alt', 'change-spec'].includes(kind)) && <><div className="form-grid"><label>Class<select value={className} disabled={kind === 'change-spec'} onChange={(event) => { setClassName(event.target.value); setSpecialization(classSpecializations[event.target.value][0].name) }}>{Object.keys(classSpecializations).map((name) => <option key={name}>{name}</option>)}</select></label><label>Main specialization<select value={specialization} onChange={(event) => setSpecialization(event.target.value)}>{classSpecializations[className].map((entry) => <option key={entry.name}>{entry.name}</option>)}</select></label></div><CharacterRequestCharacter name={character?.name ?? (kind === 'create-main' ? 'New main' : 'New alt')} className={className} specialization={specialization} role={spec.role} label="On approval" /><p>Raid role follows the approved specialization. A conflicting off-spec is removed.</p>{kind === 'change-spec' && <p>To play a different class, request an alt. Ask a Guild Leader to correct an incorrectly entered class.</p>}</>}
+      {kind === 'change-off-spec' && <><label>Off-spec<select value={offSpecialization} onChange={(event) => setOffSpecialization(event.target.value)}><option value="">None</option>{classSpecializations[className].filter((entry) => entry.name !== character?.specialization).map((entry) => <option key={entry.name} value={entry.name}>{entry.name} · {entry.role}</option>)}</select></label><p>Existing raid sign-ups keep their saved spec until you change it.</p></>}
       {kind === 'link-alt' && <p>The character must have no account link, main or alts of its own. Approval links it as a direct alt of {main?.name}.</p>}
       {kind === 'promote-main' && <p>Approval moves your account link to this alt. {main?.name} and its other direct alts become alts of the new main. Team assignments and historical records do not move or change.</p>}
     </fieldset>

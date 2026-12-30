@@ -8,6 +8,7 @@ import { ClassAvatar } from '../ui/ClassAvatar'
 import { scheduledCharacterResponse, scheduledRosterGroups, type ScheduledRoster } from './planning'
 import { ScheduledResponseSummary } from './ScheduledResponseSummary'
 import { useScheduledRoster } from './useScheduledRoster'
+import { signupRoster } from './signupSpec'
 import './ScheduledRaidRoster.css'
 
 export function ScheduledRaidRoster({ raid, live, responses, closed, management = false, renderWorkbench }: { raid: RaidRecord; live: TabContext; responses: RaidSignup[]; closed: boolean; management?: boolean; renderWorkbench?: (roster: ScheduledRoster) => ReactNode }) {
@@ -49,7 +50,7 @@ function WorkingRoster({ raid, live, responses, roster }: { raid: RaidRecord; li
   const [selectedSize, setSelectedSize] = useState<RaidSize>(sizes[0])
   const size = sizes.includes(selectedSize) ? selectedSize : sizes[0]
   const lineup = roster.lineups.find((entry) => entry.size === size)
-  const { roster: characters } = live.data
+  const characters = signupRoster(live.data.roster, responses)
   if (!lineup) return <p role="alert">No readable lineup exists for this raid size.</p>
   const groups = scheduledRosterGroups(lineup, roster.invitations, characters, responses)
   const describe = (characterId: string) => {
@@ -58,10 +59,11 @@ function WorkingRoster({ raid, live, responses, roster }: { raid: RaidRecord; li
   }
   const row = (characterId: string) => {
     const character = characters.find((entry) => entry.id === characterId)
+    const response = responses.find((entry) => entry.characterId === characterId)
     return <li key={characterId} className={`scheduled-character${character ? ` ${classAccent(character.className)}` : ''}`}>
       <div className="scheduled-character-identity">
         {character && <ClassAvatar player={character} />}
-        <span className="roster-pool-member-info"><strong>{character?.name ?? 'Character no longer on roster'}</strong>{character && <small>{character.specialization || character.className}</small>}</span>
+        <span className="roster-pool-member-info"><strong>{character?.name ?? 'Character no longer on roster'}</strong>{character && <small>{character.specialization || character.className}{response?.spec?.kind === 'off' ? ' (off-spec)' : ''}</small>}</span>
       </div>
       <div className="scheduled-character-actions">
         <span className="button button-secondary scheduled-response" aria-label={`Response: ${describe(characterId)}`}>{describe(characterId)}</span>

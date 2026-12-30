@@ -163,23 +163,33 @@ export function readAttendanceRow(key: string, row: unknown): AttendanceRow | nu
 /** What the figure reads of a record. `cancelled` is true for a raid cancelled after its attendance was recorded: it is left out. */
 export type AttendanceFigureRecord = { people: Readonly<Record<string, Pick<AttendanceRow, 'category' | 'credit'>>>; cancelled?: boolean }
 
-/**
- * One person's attendance over some records, as a percentage: the credits of their rows divided by the raids that count for them. A record that does not
- * list them, a Not counted row and a cancelled raid are left out. Null when nothing counts, which is shown as "no raids yet", never as 0%.
- */
-export function attendancePercent(records: readonly AttendanceFigureRecord[], key: string): number | null {
+/** What a figure is made of: the raids that count for a person, and the credits they earned in them. */
+export type AttendanceTotals = { counted: number; credits: number }
+
+/** One person's totals over some records. A record that does not list them, a Not counted row and a cancelled raid are left out. */
+export function attendanceTotals(records: readonly AttendanceFigureRecord[], key: string): AttendanceTotals {
   let counted = 0
   let credits = 0
   for (const record of records) {
     if (record.cancelled) continue
-    const row = record.people[key]
+    const row = Object.hasOwn(record.people, key) ? record.people[key] : undefined
     if (!row || row.category === 'not-counted') continue
     counted += 1
     credits += row.credit
   }
-  // Credits are multiples of ¼, so credits × 100 is a whole number and an exact half stays exact (5¾ of 10 is 57.5, which shows as 58%).
-  return counted ? (credits * 100) / counted : null
+  return { counted, credits }
 }
+
+/**
+ * One person's attendance over some records, as a percentage: the credits of their rows divided by the raids that count for them (attendanceTotals).
+ * Null when nothing counts, which is shown as "no raids yet", never as 0%.
+ */
+export function attendancePercent(records: readonly AttendanceFigureRecord[], key: string): number | null {
+  return totalsPercent(attendanceTotals(records, key))
+}
+
+/** The percentage of some totals. Credits are multiples of ¼, so credits × 100 is a whole number and an exact half stays exact (5¾ of 10 is 57.5, which shows as 58%). */
+export const totalsPercent = ({ counted, credits }: AttendanceTotals): number | null => counted ? (credits * 100) / counted : null
 
 /** A figure as it is shown: "83%", or "no raids yet". */
 export const attendancePercentText = (percent: number | null) => percent === null ? 'no raids yet' : `${Math.round(percent)}%`
@@ -188,6 +198,13 @@ const FRACTIONS: Readonly<Record<string, string>> = { '0.75': '¾', '0.5': '½',
 
 /** A late credit as a fraction ("½"); any other credit as its number. */
 export const creditText = (credit: number) => FRACTIONS[String(credit)] ?? String(credit)
+
+/** A sum of credits as it is shown: "2½", "3", or at most two decimals when a late step once earned something else. */
+export function creditSumText(credits: number): string {
+  const whole = Math.floor(credits)
+  const part = FRACTIONS[String(credits - whole)]
+  return part ? `${whole || ''}${part}` : String(Math.round(credits * 100) / 100)
+}
 
 /**
  * What a row says in a list, a history line or a grid cell, always in words (a color is never the only sign): "In", "Late ½", "Bench (guild), ready",

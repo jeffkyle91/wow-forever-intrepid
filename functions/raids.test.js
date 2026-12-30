@@ -33,6 +33,37 @@ beforeEach(async () => {
 after(() => deleteApp(app))
 
 describe('authenticated response authorization', () => {
+  test('a member can change a saved off-spec signup back to their main spec', async () => {
+    await guild.collection('roster').doc('main').update({ className: 'Warrior', specialization: 'Protection', role: 'Tank', offSpecialization: 'Fury' })
+    await response({ specChoice: 'off' })
+    assert.deepEqual((await signup().get()).data().spec, { kind: 'off', className: 'Warrior', specialization: 'Fury', role: 'Melee' })
+    await response({ specChoice: 'main' })
+    assert.deepEqual((await signup().get()).data().spec, { kind: 'main', className: 'Warrior', specialization: 'Protection', role: 'Tank' })
+  })
+  test('saved off-spec survives roster changes, status changes, old clients and absence synchronization', async () => {
+    await guild.collection('roster').doc('main').update({ className: 'Warrior', specialization: 'Arms', role: 'Melee', offSpecialization: 'Protection' })
+    await response({ specChoice: 'off' })
+    const saved = (await signup().get()).data().spec
+    assert.deepEqual(saved, { kind: 'off', className: 'Warrior', specialization: 'Protection', role: 'Tank' })
+    await guild.collection('roster').doc('main').update({ offSpecialization: 'Fury' })
+    await response({ status: 'tentative', specChoice: 'saved' })
+    assert.deepEqual((await signup().get()).data().spec, saved)
+    await response({ status: 'late' })
+    assert.deepEqual((await signup().get()).data().spec, saved)
+    await absence()
+    assert.deepEqual((await signup().get()).data().spec, saved)
+    assert.equal((await signup().get()).data().status, 'absent')
+  })
+  test('explicit spec selection is validated against the owned character and preserves main role overrides', async () => {
+    await guild.collection('roster').doc('main').update({ className: 'Warrior', specialization: 'Arms', role: 'Tank', offSpecialization: 'Protection' })
+    await response({ specChoice: 'main' })
+    assert.deepEqual((await signup().get()).data().spec, { kind: 'main', className: 'Warrior', specialization: 'Arms', role: 'Tank' })
+    await rejected(response({ characterId: 'alt', specChoice: 'saved' }), 'failed-precondition')
+    await rejected(response({ specChoice: 'forged' }), 'invalid-argument')
+    await guild.collection('roster').doc('main').update({ offSpecialization: 'Holy' })
+    await rejected(response({ specChoice: 'off' }), 'failed-precondition')
+    assert.equal((await signup().get()).data().spec.specialization, 'Arms')
+  })
   for (const status of ['accept', 'tentative', 'absent', 'late', 'bench']) {
     test(`${status} is saved with server provenance`, async () => {
       await response({ status })

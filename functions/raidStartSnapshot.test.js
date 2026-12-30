@@ -284,6 +284,18 @@ describe('automatic immutable raid start snapshots', () => {
     assert.equal('email' in account, false)
   })
 
+  test('captures the signup specialization and never rewrites it after capture', async () => {
+    const ref = raid.collection('signups').doc('member-uid')
+    const spec = { kind: 'off', className: 'Priest', specialization: 'Shadow', role: 'Ranged' }
+    await ref.update({ spec })
+    assert.equal(await captureRaidStartSnapshot(db, guild, raid, raid.id, now), 'captured')
+    const account = raid.collection('snapshots').doc('start').collection('accounts').doc('member-uid')
+    assert.deepEqual((await account.get()).data().signup.spec, spec)
+    await ref.update({ spec: { kind: 'main', className: 'Priest', specialization: 'Holy', role: 'Healer' } })
+    assert.equal(await captureRaidStartSnapshot(db, guild, raid, raid.id, now), 'complete')
+    assert.deepEqual((await account.get()).data().signup.spec, spec)
+  })
+
   test('captures additional teams and their colors without rewriting their names or placements', async () => {
     const ref = raid.collection('planning').doc('working')
     const plan = (await ref.get()).data()

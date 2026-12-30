@@ -28,7 +28,7 @@ import type { TableWrite } from './shared/game/guildTables'
 import { isHexColor, isZoneKey } from './shared/game/zoneColors'
 import { EMPTY_ZONE_ART, ZONE_IMAGE_LIMIT, fullPath, isImageName, newImageId, readZoneArt, thumbPath, zonesUsing, type ZoneArt, type ZoneImage } from './shared/game/zoneArt'
 import { auditReason, awardCreateFields, awardEditFields, importedAwardCreateFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
-import { normalizeDocs, type Normalizer } from './shared/lib/normalize'
+import { normalizeAward, normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
 import { isMarkedComplete, raidStartEdit, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
 import { ATTENDANCE_REASON_MAX, attendanceChange, attendancePeopleProblems, readAttendanceEntry, readAttendanceRecord, type AttendanceLogEntry, type AttendancePeople, type AttendanceRecord } from './shared/raids/attendance'
@@ -650,7 +650,8 @@ export type NewManualAward = { item: string; encounter: string; recipient: strin
 // An imported award (LOOT-005): a manual award that says where it came from. `sourceId` is the row's source id ('sheet-…' or 'addon-…', award-import.md
 // section 6) and becomes the award's id. `sourceRev` (required) and `sourcePriority` go with an addon row, and the rules refuse them on a spreadsheet
 // row. `recordedBy` (the sheet's Recorded by column, or the addon award's `master`) and `itemId` go with either. A field left undefined is not written.
-export type NewImportedAward = NewManualAward & { sourceKind: AwardSourceKind; sourceId: string; sourceRev?: number; sourcePriority?: string; recordedBy?: string; itemId?: number }
+// `test` marks test loot (LOOT-016): such an award is saved by importTestAward, never by importAward, and the rules of `awards` refuse the field.
+export type NewImportedAward = NewManualAward & { sourceKind: AwardSourceKind; sourceId: string; sourceRev?: number; sourcePriority?: string; recordedBy?: string; itemId?: number; test?: true }
 export type NewAward = { priorityId: string; item: string; encounter: string; recipient: string; recipientId?: string; awardedAt: string; prioritySnapshot: string[]; prioritySnapshotIds?: string[]; councilNoteSnapshot: string; awardNote: string; phaseNo: number }
 
 // A fresh id for every new priority: an entry id (`priority_{id}_{rev}`) can be used only once, so the id of a deleted priority cannot be created again.
@@ -811,6 +812,7 @@ const IMPORT_SOURCE_ID = /^(sheet|addon)-[A-Za-z0-9_-]{1,94}$/
  */
 export async function importAward(award: NewImportedAward, who: AuditWho): Promise<void> {
   if (!IMPORT_SOURCE_ID.test(award.sourceId) || !award.sourceId.startsWith(`${award.sourceKind}-`)) throw new Error('This row has no valid source id.')
+  if (award.test) throw new Error('Test loot is never saved as an award.')
   const database = requireDb()
   const fields = withoutUndefined(award)
   const ref = doc(database, 'guilds', guildId, 'awards', award.sourceId)
@@ -883,6 +885,49 @@ export async function removeAward(award: AwardRecord, reason: string, who: Audit
   const why = reason.trim()
   if (!why) throw new Error('Give a reason for removing the award.')
   await writeAwardChange(award, { ...also, status: 'removed', removedReason: why }, 'remove', who, why)
+}
+
+// ---- Test loot (LOOT-016, docs/design/award-import.md section 12): the awards of the addon's test sessions, saved by Import awards in a collection of
+// their own (`testAwards`) so they can be deleted again. They are never awards: nothing but Import awards reads them, and they have no Log entry. Guild
+// and Raid Leaders only; the rules refuse everyone else.
+
+/** `changeReason` is the reason of the import that last changed it (a real award has it in its Log entry), `updatedAt` when. */
+export type TestAwardRecord = AwardRecord & { test: true; changeReason?: string; updatedAt?: unknown }
+
+/** Every test award, live. */
+export function subscribeTestAwards(onData: (awards: TestAwardRecord[]) => void, onError: (error: Error) => void) {
+  return subscribeGuildCollection<TestAwardRecord>('testAwards', onData, onError, normalizeAward as Normalizer<TestAwardRecord>)
+}
+
+/** Saves one test award at its source id. Like importAward, it throws AwardAlreadyImportedError when that id is taken, and never writes over it. */
+export async function importTestAward(award: NewImportedAward, who: AuditWho): Promise<void> {
+  if (award.test !== true || award.sourceKind !== 'addon' || !IMPORT_SOURCE_ID.test(award.sourceId)) throw new Error('This is not a test award of the addon.')
+  const database = requireDb()
+  const ref = doc(database, 'guilds', guildId, 'testAwards', award.sourceId)
+  await runTransaction(database, async (transaction) => {
+    const stored = await transaction.get(ref)
+    if (stored.exists()) {
+      const rev: unknown = stored.data().sourceRev
+      throw new AwardAlreadyImportedError(award.sourceId, typeof rev === 'number' ? rev : undefined)
+    }
+    transaction.set(ref, { ...withoutUndefined(award), rev: 1, createdBy: who.uid, createdAt: serverTimestamp() })
+  })
+}
+
+/** Changes a test award from a later copy, as correctAward and removeAward change a real one, with the import's reason on the award itself. */
+export async function changeTestAward(award: AwardRecord, changes: AwardChanges, reason: string, who: AuditWho): Promise<void> {
+  const update = Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, value === undefined ? deleteField() : value]))
+  await updateDoc(doc(requireDb(), 'guilds', guildId, 'testAwards', award.id), { ...update, changeReason: reason, rev: (award.rev ?? 0) + 1, updatedBy: who.uid, updatedAt: serverTimestamp() })
+}
+
+/** Deletes these test awards for good. Nothing else is touched: a real award can't be deleted. */
+export async function deleteTestAwards(ids: readonly string[]): Promise<void> {
+  const database = requireDb()
+  for (const group of inBatches([...ids])) {
+    const batch = writeBatch(database)
+    for (const id of group) batch.delete(doc(database, 'guilds', guildId, 'testAwards', id))
+    await batch.commit()
+  }
 }
 
 /** The newest `max` entries of the audit log, live. Every guild member can read it; nobody can change or delete an entry. */

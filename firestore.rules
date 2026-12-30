@@ -573,6 +573,59 @@ service cloud.firestore {
         && (after.get('status', 'active') != 'removed' || (after.get('removedReason', null) is string && after.removedReason.trim().size() >= 1));
     }
 
+    // Test loot (LOOT-016, docs/design/award-import.md section 12): what Import awards saves from a string of the addon's test sessions. It is never an
+    // award. It has a collection of its own, `testAwards`, for Guild and Raid Leaders only, so the rules of `awards` and `auditLog` say nothing about it
+    // and stay as they are: nobody can delete a real award or a Log entry. Every document says `test: true`, which no rule of `awards` accepts, and is
+    // checked as an addon award is (validManualAward, validAwardSource), so a test import is refused what a real one is. It has no Log entry. An import
+    // of a later copy may change what an award edit may (validAwardEdit), at the next revision, with the import's reason in `changeReason`.
+    function validTestAwardFields(awardId, data) {
+      return data.keys().hasOnly(['test', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId', 'status', 'removedReason', 'changeReason', 'updatedBy', 'updatedAt'])
+        && data.keys().hasAll(['test', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'sourceKind', 'sourceId', 'sourceRev'])
+        && data.test == true
+        && data.sourceKind == 'addon'
+        && validAwardSource(data, awardId)
+        && data.rev is int
+        && data.item is string && data.item.size() >= 1 && data.item.size() <= 120
+        && data.encounter is string && data.encounter.size() <= 120
+        && data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 60
+        && data.recipientId is string && data.recipientId.matches('^[A-Za-z0-9_-]{1,100}$')
+        && validIsoDate(data.awardedAt)
+        && data.awardNote is string && data.awardNote.size() <= 500
+        && data.decision in ['roll', 'council', 'other']
+        && validPhaseNo(data.phaseNo);
+    }
+
+    function testRecipientOnRoster(guildId, data) {
+      return get(/databases/$(database)/documents/guilds/$(guildId)/roster/$(data.recipientId)).data.name == data.recipient;
+    }
+
+    function validTestAwardCreate(guildId, awardId) {
+      let data = request.resource.data;
+      return validTestAwardFields(awardId, data)
+        && !data.keys().hasAny(['status', 'removedReason', 'changeReason', 'updatedBy', 'updatedAt'])
+        && data.rev == 1
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time
+        && testRecipientOnRoster(guildId, data)
+        && data.phaseNo <= currentPhaseNo(guildId);
+    }
+
+    function validTestAwardEdit(guildId, awardId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return validTestAwardFields(awardId, after)
+        && after.diff(before).affectedKeys().hasOnly(['recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'sourceRev', 'status', 'removedReason', 'changeReason', 'rev', 'updatedBy', 'updatedAt'])
+        && after.rev == before.rev + 1
+        && after.sourceRev >= before.sourceRev
+        && after.updatedBy == request.auth.uid
+        && after.updatedAt == request.time
+        && ((unchanged(before, after, 'recipientId') && unchanged(before, after, 'recipient')) || testRecipientOnRoster(guildId, after))
+        && after.get('changeReason', null) is string && after.changeReason.size() >= 1 && after.changeReason.size() <= 300
+        && after.get('status', 'active') in ['active', 'removed']
+        && (!('removedReason' in after) || (after.removedReason is string && after.removedReason.size() <= 300))
+        && (after.get('status', 'active') != 'removed' || (after.get('removedReason', null) is string && after.removedReason.trim().size() >= 1));
+    }
+
     // A raid edit or cancellation is accepted only together with its audit entry (type 'raid'), like an award edit.
     // A cancelled raid stays on the calendar with status 'cancelled' and a reason; it can be put back to
     // 'scheduled', which clears the reason. Raids made before this change have no rev or status (scheduled).
@@ -1146,10 +1199,16 @@ service cloud.firestore {
       match /roster/{playerId} {
         allow read: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member']);
         allow create: if isGuildLeader(guildId) && rosterDependencyWritesAllowed(guildId) && hasValidRosterLink(guildId, playerId)
+          && !('offSpecialization' in request.resource.data)
           && validRosterAfterDeletion(guildId, playerId, {}, request.resource.data);
         allow update: if isGuildLeader(guildId)
           && rosterDependencyWritesAllowed(guildId)
           && hasValidRosterLink(guildId, playerId)
+          && (!('offSpecialization' in request.resource.data)
+            || (request.resource.data.offSpecialization is string
+              && request.resource.data.offSpecialization == resource.data.get('offSpecialization', null)
+              && request.resource.data.get('className', null) == resource.data.get('className', null)
+              && request.resource.data.offSpecialization != request.resource.data.get('specialization', null)))
           && validRosterAfterDeletion(guildId, playerId, resource.data, request.resource.data)
           && releasesPreviousMemberLink(guildId, playerId);
         allow delete: if false;
@@ -1249,6 +1308,14 @@ service cloud.firestore {
           && (!('priorityId' in request.resource.data) ? validManualAward(guildId, awardId) : validPriorityAward(guildId, awardId));
         allow update: if canManageRaid(guildId) && validAwardEdit(guildId, awardId);
         allow delete: if false;
+      }
+
+      // LOOT-016: test loot, never an award (see validTestAwardFields). Guild and Raid Leaders only, and they can delete it.
+      match /testAwards/{awardId} {
+        allow read: if canManageRaid(guildId);
+        allow create: if canManageRaid(guildId) && validTestAwardCreate(guildId, awardId);
+        allow update: if canManageRaid(guildId) && validTestAwardEdit(guildId, awardId);
+        allow delete: if canManageRaid(guildId);
       }
 
       match /auditLog/{entryId} {

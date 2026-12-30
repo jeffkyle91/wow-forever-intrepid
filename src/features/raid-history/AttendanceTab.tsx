@@ -3,6 +3,7 @@ import { formatRaidTime, raidTimeOf, type RaidRecord } from '../../guildApi'
 import type { AttendanceRecord } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
 import { AttendanceEditor } from './AttendanceEditor'
+import { AttendanceGrid } from './AttendanceGrid'
 import { AttendanceRecordView } from './AttendanceRecordView'
 import { prefillAttendance, unplacedCount } from './attendancePrefill'
 import { ATTENDANCE_PAGE_SIZE, earliestDate, raidDateLabel, recordableRaids, rowsFromRecord } from './attendanceRows'
@@ -16,12 +17,15 @@ const MINUTE = 60_000
  * Raid History's Attendance section (RAID-005), for Guild and Raid Leaders only: RaidHistoryTab mounts it only for them, so a Member or a VIEW AS Member
  * preview never runs its reads. It lists the raids that have started and are not cancelled, newest first, each marked Recorded or Not recorded (one
  * listener for the records of the raids shown). Opening one shows its record, with Edit attendance and its history, or the editor prefilled from its
- * starting snapshot. Opening another raid while the editor holds unsaved changes asks first.
+ * starting snapshot. Opening another raid while the editor holds unsaved changes asks first. The Grid view (slice 2) mounts the first time it is opened;
+ * both views then stay mounted, so an edit in progress survives a look at it.
  */
 export function AttendanceTab({ ctx }: { ctx: TabContext }) {
   const [now, setNow] = useState(Date.now)
   const [shown, setShown] = useState(ATTENDANCE_PAGE_SIZE)
   const [selectedId, setSelectedId] = useState('')
+  const [view, setView] = useState<'raid' | 'grid'>('raid')
+  const [gridOpened, setGridOpened] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
   // The raid someone picked while another one's editor held unsaved changes: nothing opens until they choose.
   const [asking, setAsking] = useState<RaidRecord | null>(null)
@@ -61,44 +65,62 @@ export function AttendanceTab({ ctx }: { ctx: TabContext }) {
     if (window.matchMedia('(max-width: 760px)').matches) window.setTimeout(() => detail.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0)
   }
 
+  const openFromGrid = (raid: RaidRecord) => {
+    setShown((current) => Math.max(current, raids.findIndex((entry) => entry.id === raid.id) + 1))
+    setView('raid')
+    open(raid)
+    // The click came from a page of its own, so the record comes to the top with the keyboard's place on it. (The question about unsaved changes takes both itself.)
+    if (!unsaved || raid.id === selectedId) window.setTimeout(() => {
+      detail.current?.scrollIntoView({ block: 'start' })
+      detail.current?.querySelector('h2')?.focus({ preventScroll: true })
+    }, 0)
+  }
+
   return <div className="raid-attendance">
-    <p className="raid-attendance-intro">Record who came to each raid once it has started. Only Guild and Raid Leaders can see attendance, and every save is kept in the raid's history.</p>
-    {index.error && <p className="raid-history-inline-error" role="alert">{index.error}</p>}
-    {!raids.length
-      ? <div className="empty-state raid-history-empty"><strong>No raid has started yet</strong><p>A raid appears here once it starts, unless it is cancelled.</p></div>
-      : <div className="raid-attendance-browser">
-        <section className="raid-attendance-list" aria-label="Raids that have started, newest first">
-          <ul className="raid-attendance-raids">
-            {visible.map((raid) => {
-              const recorded = index.records.has(raid.id)
-              return <li key={raid.id}>
-                <button type="button" className={raid.id === selected?.id ? 'raid-attendance-raid selected' : 'raid-attendance-raid'} aria-pressed={raid.id === selected?.id} onClick={() => open(raid)}>
-                  <strong>{raid.name}</strong>
-                  <small>{raidDateLabel(raid.date)} · {formatRaidTime(raidTimeOf(raid))}</small>
-                  {index.loaded && !index.error && <span className={`raid-attendance-mark ${recorded ? 'raid-attendance-mark-recorded' : 'raid-attendance-mark-open'}`}>{recorded ? 'Recorded' : 'Not recorded'}</span>}
-                </button>
-              </li>
-            })}
-          </ul>
-          <div className="raid-history-more">
-            <span>Showing {visible.length} of {raids.length} {raids.length === 1 ? 'raid' : 'raids'}</span>
-            {visible.length < raids.length && <button type="button" className="button button-secondary" onClick={() => setShown((current) => current + ATTENDANCE_PAGE_SIZE)}>Show more</button>}
-          </div>
-        </section>
-        <div className="raid-attendance-detail" ref={detail}>
-          {selected && asking && <div key={asking.id} className="raid-attendance-caution raid-attendance-unsaved" role="alert">
-            <strong>{selected.name}, {raidDateLabel(selected.date)}, has unsaved attendance.</strong>
-            <span>Opening {asking.name}, {raidDateLabel(asking.date)}, now would lose it.</span>
-            <div className="raid-attendance-actions">
-              <button type="button" className="button button-secondary" disabled={ctx.feedback.busy} onClick={() => answer(asking.id)}>Discard changes</button>
-              <button type="button" className="button button-primary" autoFocus onClick={() => answer(selected.id)}>Keep editing</button>
+    <div className="segmented-control raid-attendance-views" role="group" aria-label="Attendance view">
+      <button type="button" className={view === 'raid' ? 'segment selected' : 'segment'} aria-pressed={view === 'raid'} onClick={() => setView('raid')}>By raid</button>
+      <button type="button" className={view === 'grid' ? 'segment selected' : 'segment'} aria-pressed={view === 'grid'} onClick={() => { setView('grid'); setGridOpened(true) }}>Grid</button>
+    </div>
+    <div className="raid-attendance-view" hidden={view !== 'raid'}>
+      <p className="raid-attendance-intro">Record who came to each raid once it has started. Only Guild and Raid Leaders can see attendance, and every save is kept in the raid's history.</p>
+      {index.error && <p className="raid-history-inline-error" role="alert">{index.error}</p>}
+      {!raids.length
+        ? <div className="empty-state raid-history-empty"><strong>No raid has started yet</strong><p>A raid appears here once it starts, unless it is cancelled.</p></div>
+        : <div className="raid-attendance-browser">
+          <section className="raid-attendance-list" aria-label="Raids that have started, newest first">
+            <ul className="raid-attendance-raids">
+              {visible.map((raid) => {
+                const recorded = index.records.has(raid.id)
+                return <li key={raid.id}>
+                  <button type="button" className={raid.id === selected?.id ? 'raid-attendance-raid selected' : 'raid-attendance-raid'} aria-pressed={raid.id === selected?.id} onClick={() => open(raid)}>
+                    <strong>{raid.name}</strong>
+                    <small>{raidDateLabel(raid.date)} · {formatRaidTime(raidTimeOf(raid))}</small>
+                    {index.loaded && !index.error && <span className={`raid-attendance-mark ${recorded ? 'raid-attendance-mark-recorded' : 'raid-attendance-mark-open'}`}>{recorded ? 'Recorded' : 'Not recorded'}</span>}
+                  </button>
+                </li>
+              })}
+            </ul>
+            <div className="raid-history-more">
+              <span>Showing {visible.length} of {raids.length} {raids.length === 1 ? 'raid' : 'raids'}</span>
+              {visible.length < raids.length && <button type="button" className="button button-secondary" onClick={() => setShown((current) => current + ATTENDANCE_PAGE_SIZE)}>Show more</button>}
             </div>
-          </div>}
-          {selected
-            ? <RaidAttendance key={selected.id} raid={selected} ctx={ctx} onUnsaved={noteUnsaved} />
-            : <p className="raid-attendance-pick">Pick a raid to record its attendance or see its record.</p>}
-        </div>
-      </div>}
+          </section>
+          <div className="raid-attendance-detail" ref={detail}>
+            {selected && asking && <div key={asking.id} className="raid-attendance-caution raid-attendance-unsaved" role="alert">
+              <strong>{selected.name}, {raidDateLabel(selected.date)}, has unsaved attendance.</strong>
+              <span>Opening {asking.name}, {raidDateLabel(asking.date)}, now would lose it.</span>
+              <div className="raid-attendance-actions">
+                <button type="button" className="button button-secondary" disabled={ctx.feedback.busy} onClick={() => answer(asking.id)}>Discard changes</button>
+                <button type="button" className="button button-primary" autoFocus onClick={() => answer(selected.id)}>Keep editing</button>
+              </div>
+            </div>}
+            {selected
+              ? <RaidAttendance key={selected.id} raid={selected} ctx={ctx} onUnsaved={noteUnsaved} />
+              : <p className="raid-attendance-pick">Pick a raid to record its attendance or see its record.</p>}
+          </div>
+        </div>}
+    </div>
+    {gridOpened && <div className="raid-attendance-view" hidden={view !== 'grid'}><AttendanceGrid ctx={ctx} now={now} onOpenRaid={openFromGrid} /></div>}
   </div>
 }
 

@@ -209,8 +209,8 @@ A row **conflicts** when the app already has an award with its source id, and th
   - pseudo recipients are Skipped until section 10 changes;
   - an award imported before shows as Duplicate, Stale or Conflict ([Conflicts](#conflicts));
   - an award's `label` (draft 5, 2026-11-17: the name the loot master gave it in the addon) is the dungeon of its "dungeon · boss" text, in place of the priority's dungeon or the raid's. It's read when the award is created; a later rename isn't a conflict (open question 4);
-  - an award's `master` (draft 9, ADDON-004, #221: the full name of the loot master who made it) is its Recorded by. This repository's copy of the spec is draft 8; drafts 9 and 10 come with ADDON-004's second part, and the importer reads `master` as draft 9 defines it.
-  - an award with `test` true (draft 10, ADDON-004: made by the addon's sync test, `/im sync test`, never in a raid) is Skipped before any other category, "a test award from the addon; never saved", and nothing of it is written; any other `test` value is an Error. No export of the addon holds one, so this is the importer's second lock.
+  - an award's `master` (draft 9, ADDON-004, #221: the full name of the loot master who made it) is its Recorded by. This repository's copy of the spec is draft 8; drafts 9 to 11 come with the addon's own PRs, and the importer reads `master` as draft 9 defines it.
+  - an award with `test` true is test loot (section 12): it's saved to the test loot and never as an award. The addon marks the awards of a Test session this way (draft 11, LOOT-016), and its sync test does too (draft 10, ADDON-004; no export holds those). Any other `test` value is an Error.
 - **A sample** from the draft's test files is in [`award-import-samples/awards-string.txt`](award-import-samples/awards-string.txt). It's one line, and all its names are invented.
 - **How it's built** (2026-11-28, `feat/award-import-addon`, `src/features/loot/awardsString.ts` and `awardImport.ts`):
   - **One paste box.** The importer tells a string from a sheet by the envelope prefix (`IM1:`, or `IM` and another number, which reads as "made by a newer version"). A paste whose first row is the sheet's header (it holds every required column) stays a sheet, even when a note holds "IM1:". Words before a string ("Note, here's the string:") aren't a header, even when one of them is a column's name. A string that doesn't read, or is a drops or night string, shows the spec's message (`exchange-v0` section 1.1) and imports nothing. Several strings pasted at once are read together.
@@ -258,6 +258,20 @@ Items 1 to 7 are built, each with its own commit and rules tests: merged in #234
 
 - **Leaders get the columns in section 2** from the loot owner, with a link to the message recorded on #165. That's the last item on #165's acceptance list.
 - **Record loot works today.** Leaders who are comfortable entering awards by hand after the raid don't need the spreadsheet at all.
+
+## 12. Test loot (LOOT-016)
+
+Loot from a run that was only a test of the addon. Leaders try the whole path, from the drop to the site, and then delete it. Approved by the maintainer on 2026-12-27 (#259).
+
+- **Who:** Guild and Raid Leaders. Only they read it, and the VIEW AS preview never shows it.
+- **Where it's kept:** `testAwards/{sourceId}`, a collection of its own. Nothing outside Import awards reads it, so it can't reach a priority list, Recently recorded, the Log, My dashboard or Copy for addon, and it doesn't stop a character from being removed. The rules for `awards` and `auditLog` are unchanged.
+- **How it's told apart:** by the addon's `test` mark alone. A leader can't turn a real string into test loot, or test loot into awards. Two locks keep them apart: the importer sends each kind to its own writer, and each writer and its rules refuse the other kind (`test: true` is required in `testAwards` and refused in `awards`).
+- **One paste is all test or all real.** A mix imports nothing: "This paste has test loot and real loot. Paste one string at a time."
+- **The preview is the same one** (section 7), compared with the test loot saved before instead of the awards, so New, Duplicate, Conflict and Possible duplicate all get tried too. Every row has a TEST tag and the button says "as test loot".
+- **A test award holds** what an imported award holds, and `test: true`. It has no Log entry. A change a later import makes is written on the test award itself (`rev`, `changeReason`, `updatedBy`, `updatedAt`), which stands in for the Log when the next import looks for the last change.
+- **The list** opens from Import awards (Test loot, once there is some). **Delete all test loot** asks once with the number, and deletes the documents for good.
+- **Deploy** the Firestore rules before Hosting. With the old rules the page says test loot couldn't be read and saves none; real imports aren't affected.
+- **Awards already saved as real stay real.** They're removed with Fix receipt, like any other.
 
 ## Open questions
 

@@ -285,3 +285,91 @@ test("long text is cut between characters, never inside one", function()
   eq(Assign.clean(" a\tb\n ", 10), "a b")
   is_true(#Assign.cleanNotes(string.rep("word ", 1000)) <= Assign.MAX_NOTES)
 end)
+
+test("a team's own notes belong to one team, one raid and one boss, and leave the sheet's notes alone; Undo takes them back", function()
+  local store, Assign, clock = fresh()
+  local global = store.boss("barrow", "sonya").notes
+  eq(store.teamNotes("blue", "barrow", "sonya"), "")
+  eq(select(2, store.teamNotes("blue", "barrow", "sonya")), 0)
+  eq(store.setTeamNotes("blue", "barrow", "sonya", ""), false) -- (nothing new: nothing to send)
+  eq(store.setTeamNotes("blue", "barrow", "sonya", "Ness heals left; 100% ~ ^ |\n\nWren calls.\n\n"), true)
+  eq(store.teamNotes("blue", "barrow", "sonya"), "Ness heals left; 100% ~ ^ |\n\nWren calls.")
+  eq(select(2, store.teamNotes("blue", "barrow", "sonya")), 1798500000)
+  eq(store.teamNotes("red", "barrow", "sonya"), "")
+  eq(store.teamNotes("blue", "barrow", "umbrinoth"), "")
+  eq(store.boss("barrow", "sonya").notes, global)
+  deep_eq(store.book("n.blue.barrow"), { "N:blue:barrow:sonya" })
+  deep_eq(store.book("t.blue.barrow"), {}) -- (what 0.0.61 compares does not change with them)
+  -- another addon, and a /reload
+  local other = fresh(nil, "Bram Tollet")
+  local doc = store.get("N:blue:barrow:sonya")
+  eq(other.take("N:blue:barrow:sonya", doc.at, doc.text), true)
+  eq(other.teamNotes("blue", "barrow", "sonya"), store.teamNotes("blue", "barrow", "sonya"))
+  eq(other.digest(), store.digest())
+  clock.now = clock.now + 5
+  store.setTeamNotes("blue", "barrow", "sonya", "")
+  eq(store.teamNotes("blue", "barrow", "sonya"), "")
+  store.undo()
+  store.undo()
+  eq(store.canUndo(), false)
+  eq(store.teamNotes("blue", "barrow", "sonya"), "")
+  -- too long: cut, and still one document that reads
+  store.setTeamNotes("blue", "barrow", "sonya", string.rep("Placeholder line.\n", 200))
+  is_true(#store.teamNotes("blue", "barrow", "sonya") <= Assign.MAX_NOTES)
+  is_true(Assign.read("N:blue:barrow:sonya", store.get("N:blue:barrow:sonya").text) ~= nil)
+  eq(Assign.parseId("N:blue:barrow"), nil)
+end)
+
+test("a team's color: the one picked, else the one in its name, else the one it came with, else green", function()
+  local store, Assign = fresh()
+  local function color(id) return Assign.colorOf(store.team(id)) end
+  for _, team in ipairs(Assign.TEAMS) do eq(color(team.id), team.id) end
+  eq(Assign.colorOf(nil), "green")
+  store.renameTeam("blue", "Night Owls")
+  eq(color("blue"), "blue")
+  store.renameTeam("blue", "Purple Owls")
+  eq(color("blue"), "purple")
+  local id = store.addTeam("Late Night", 10)
+  eq(color(id), "green")
+  eq(store.setTeamColor(id, "teal"), true)
+  eq(store.setTeamColor(id, "teal"), false)
+  eq(store.setTeamColor(id, "plaid"), false)
+  eq(store.setTeamColor("nobody", "teal"), false)
+  store.renameTeam(id, "Red Eye")
+  eq(color(id), "teal") -- (picked: a new name does not change it)
+  eq(store.team(id).name, "Red Eye")
+  store.undo()
+  store.undo()
+  eq(color(id), "green")
+  -- 0.0.61 wrote a team without a color, and reads one with a color as before: its first four fields
+  eq(Assign.write("G:blue", { name = "Night Owls", size = 10, order = 10 }, "Bram Tollet"), "Bram Tollet^Night Owls;10;10;")
+  eq(Assign.write("G:blue", { name = "Night Owls", size = 10, order = 10, color = "red" }, "Bram Tollet"), "Bram Tollet^Night Owls;10;10;;red")
+  eq(Assign.read("G:blue", "Bram Tollet^Night Owls;10;10;").color, nil)
+  eq(Assign.read("G:blue", "Bram Tollet^Night Owls;10;10;;red").color, "red")
+  eq(Assign.read("G:blue", "Bram Tollet^Night Owls;10;10;;plaid").color, nil) -- (a color of a later build)
+  eq(Assign.read("G:blue", "Bram Tollet^Night Owls;10;10;;plaid").name, "Night Owls")
+end)
+
+test("whether a sheet was changed: its name, jobs and notes count, spaces at the ends and its place in the raid do not", function()
+  local store, Assign = fresh()
+  local function sonya(change)
+    local boss = store.boss("barrow", "sonya")
+    if change then change(boss) end
+    return boss
+  end
+  is_true(Assign.sameSheet(sonya(), sonya()))
+  is_true(Assign.sameSheet(sonya(), sonya(function(boss) boss.name, boss.notes, boss.order = boss.name .. " ", boss.notes .. "\n", 999 end)))
+  for _, change in ipairs({ function(boss) boss.name = "Sonya" end, function(boss) boss.notes = "" end, function(boss) table.remove(boss.jobs) end,
+    function(boss) boss.jobs[1].label = "Tank" end, function(boss) boss.jobs[1].who = "any" end,
+    function(boss) boss.jobs[1], boss.jobs[2] = boss.jobs[2], boss.jobs[1] end, function(boss) boss.jobs[7] = { label = "Decurse", who = "any" } end }) do
+    eq(Assign.sameSheet(sonya(), sonya(change)), false)
+  end
+end)
+
+test("raid chat: a team's own notes say which team", function()
+  local store, Assign = fresh()
+  deep_eq(Assign.noteLines(store.boss("barrow", "sonya"), "Blue", "Ness heals left.\nWren | calls."),
+    { "Sonya Darkhallow, Blue - Ness heals left.", "Sonya Darkhallow, Blue - Wren / calls." })
+  deep_eq(Assign.noteLines(store.boss("barrow", "sonya"), "Blue", ""), {})
+  eq(Assign.noteLines(store.boss("barrow", "sonya"))[1], "Sonya Darkhallow - Tank her close to a wall, she kicks. Swap tanks after every Shadow Strike.")
+end)

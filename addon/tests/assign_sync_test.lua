@@ -287,3 +287,118 @@ test("a raid of 20 with nothing yet: every council job, the sheets and a roster 
   is_true(longest <= 255)
   scene.clean()
 end)
+
+local function notes(mine, team) return (mine.store.teamNotes(team or "blue", "barrow", "sonya")) end
+
+test("a team's own notes go out with Share and by themselves when they change; the leader sees who has them; who joins later gets them", function()
+  local scene = scene_()
+  local leader = scene.add("Jorren Ashvale", { officer = true, leads = true })
+  local raider = scene.add("Mirelle Dunmore")
+  scene.world.advance(6)
+  leader.store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the left wall.")
+  leader.store.setTeamColor("blue", "purple")
+  leader.sync.share("blue", "barrow")
+  scene.world.advance(8)
+  eq(notes(raider), "Ness heals from the left wall.")
+  eq(leader.sync.summary().have, 2)
+  leader.store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the right wall.")
+  leader.store.setTeamColor("blue", "red")
+  eq(leader.sync.summary().have, 1)
+  scene.world.advance(1.5)
+  eq(notes(raider), "Ness heals from the right wall.")
+  eq(raider.store.team("blue").color, "red")
+  scene.world.advance(3)
+  eq(leader.sync.summary().have, 2)
+  local late = scene.add("Bram Tollet")
+  scene.world.advance(16)
+  eq(notes(late), "Ness heals from the right wall.")
+  eq(leader.sync.summary().have, 3)
+  -- more than Share sends to the group: asked for by whisper
+  for _, boss in ipairs(leader.store.bosses("barrow")) do
+    leader.store.setTeamNotes("red", "barrow", boss.id, string.rep("Placeholder words. ", 60))
+  end
+  leader.sync.share("red", "barrow")
+  scene.world.advance(40)
+  for _, mine in ipairs({ raider, late }) do eq(mine.store.bookDigest("n.red.barrow"), leader.store.bookDigest("n.red.barrow")) end
+  eq(leader.sync.summary().have, 3)
+  scene.clean()
+end)
+
+test("team notes: a leader who is no officer writes those of the plan the raid uses and no others; a raider writes none", function()
+  local scene = scene_()
+  local officer = scene.add("Bram Tollet", { officer = true })
+  local leader = scene.add("Jorren Ashvale", { leads = true })
+  local raider = scene.add("Mirelle Dunmore")
+  scene.world.advance(6)
+  leader.store.setTeamNotes("blue", "barrow", "sonya", "Ours.")
+  leader.sync.share("blue", "barrow")
+  scene.world.advance(8)
+  eq(notes(officer), "Ours.")
+  eq(notes(raider), "Ours.")
+  eq(leader.sync.summary().have, 3)
+  leader.store.setTeamNotes("red", "barrow", "sonya", "Theirs.")
+  leader.store.setTeamColor("blue", "red")
+  raider.store.setTeamNotes("blue", "barrow", "sonya", "Mine.")
+  local doc = raider.store.get("N:blue:barrow:sonya")
+  raider.game.env.C_ChatInfo.SendAddonMessage("IMAsn1", "D~1~N:blue:barrow:sonya~" .. doc.at .. "~" .. doc.sum .. "~1~1~" .. doc.text, "RAID")
+  scene.world.advance(60)
+  eq(notes(officer, "red"), "")
+  eq(notes(officer), "Ours.")
+  eq(officer.store.team("blue").color, nil)
+  is_true(officer.sync.stats().refused > 0)
+  scene.clean()
+end)
+
+test("beside 0.0.61, which knows no team notes: it gets the plan as before, counts as having it, and the guild goes quiet", function()
+  -- (the client of 0.0.61: it says no N message, and one that reaches it, or an N document, does nothing)
+  local function unknown(text) return string.sub(text, 1, 2) == "N~" or string.find(text, "^D~1~N:") ~= nil end
+  for _, oldLeads in ipairs({ false, true }) do
+    local scene = scene_({ drop = function(delivery) return (delivery.to == "Orrin Vale" or delivery.from == "Orrin Vale") and unknown(delivery.text) end })
+    local officer = scene.add("Jorren Ashvale", { officer = true, leads = not oldLeads })
+    local raider = scene.add("Mirelle Dunmore")
+    local old = scene.add("Orrin Vale", { officer = true, leads = oldLeads })
+    scene.world.advance(6)
+    officer.store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the left wall.")
+    officer.store.setName("blue", "barrow", "sonya", "t1", "Mirelle Dunmore")
+    local sharer = oldLeads and old or officer
+    if oldLeads then scene.world.advance(150) end -- (the guild's sync brings the name to the old one first)
+    sharer.sync.share("blue", "barrow")
+    scene.world.advance(12)
+    eq(t1(old), "Mirelle Dunmore")
+    eq(t1(raider), "Mirelle Dunmore")
+    eq(notes(old), "")
+    eq(sharer.sync.summary().have, 3)
+    officer.store.setName("blue", "barrow", "sonya", "t1", "Bram Tollet")
+    scene.world.advance(8)
+    eq(t1(old), "Bram Tollet")
+    eq(sharer.sync.summary().have, 3)
+    scene.world.advance(400)
+    eq(notes(raider), "Ness heals from the left wall.")
+    local sends = scene.world.sends
+    scene.world.advance(900)
+    eq(scene.world.sends, sends)
+    scene.clean()
+  end
+end)
+
+test("what 0.0.61 reads of a shared plan is unchanged: the same A and S messages, with one more before each", function()
+  local scene = scene_()
+  local leader = scene.add("Jorren Ashvale", { officer = true, leads = true })
+  scene.add("Mirelle Dunmore")
+  scene.world.advance(6)
+  leader.store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the left wall.")
+  leader.sync.share("blue", "barrow")
+  scene.world.advance(8)
+  local seen = {}
+  for _, delivery in ipairs(scene.world.delivered) do
+    local kind = string.sub(delivery.text, 1, 1)
+    if kind == "A" or kind == "S" then
+      is_true(string.find(delivery.text, "^[AS]~1~[a-z0-9]+~[a-z0-9]+~%x+~%x+$") ~= nil)
+      eq(seen.last, "N")
+      seen[kind] = true
+    end
+    seen.last = kind
+  end
+  is_true(seen.A and seen.S)
+  scene.clean()
+end)

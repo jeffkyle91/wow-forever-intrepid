@@ -4,8 +4,9 @@
 -- or two players never overwrite each other (net/AssignSync carries them). The ids:
 --   B:<raid>:<boss>          the boss sheet: its name, its place in the raid, its jobs and its notes. The same for every team.
 --   T:<team>:<raid>:<boss>   one team's names for the jobs of one boss
+--   N:<team>:<raid>:<boss>   one team's own notes on one boss, beside the sheet's, which are every team's (0.0.62)
 --   P:<name key>             one player: name, class, main spec, off spec and the teams they are on (the Roster)
---   G:<team>                 a team that was renamed, added or removed
+--   G:<team>                 a team that was renamed, colored, added or removed
 -- A document is kept as text: "<who changed it>^<record>^<record>", the fields of a record joined by ";" and every character with a
 -- meaning written as %XX (Assign.escape). A document that does not read is as good as none.
 --
@@ -16,6 +17,7 @@
 --   store.bosses("barrow")                         --> { { id, raid, name, order, jobs = { { id, label, who }, ... }, notes }, ... }
 --   store.names("blue", "barrow", "sonya")         --> { t1 = "Mirelle Dunmore", ... }
 --   store.setName("blue", "barrow", "sonya", "t1", "Mirelle Dunmore")
+--   store.teamNotes("blue", "barrow", "sonya"), store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the left wall.")
 --   store.take(id, at, text)                       --> true when it is newer than ours and reads
 --   store.index(), store.digest(), store.book(id)  -- what net/AssignSync compares: a book is the part of the ids that travels together
 
@@ -50,6 +52,22 @@ Assign.TEAMS = {
   { id = "white", name = "White", size = 10 }, { id = "green", name = "Green", size = 20 }, { id = "pink", name = "Pink", size = 20 },
   { id = "brown", name = "Brown", size = 40 },
 }
+
+-- The colors a team's plan can have (ui/AssignWindow.SHADES says how each looks), in the order of the list.
+Assign.COLORS = { { "blue", "Blue" }, { "teal", "Teal" }, { "green", "Green" }, { "yellow", "Yellow" }, { "orange", "Orange" }, { "red", "Red" },
+  { "pink", "Pink" }, { "purple", "Purple" }, { "brown", "Brown" }, { "white", "White" } }
+local COLOR_NAME = {}
+for _, entry in ipairs(Assign.COLORS) do COLOR_NAME[entry[1]] = entry[2] end
+
+-- The color of a team: the one picked for it, else the one in its name ("Red Team"), else the one it came with, else green.
+function Assign.colorOf(team)
+  if not team then return "green" end
+  if team.color then return team.color end
+  for word in string.gmatch(string.lower(team.name or ""), "%a+") do
+    if COLOR_NAME[word] then return word end
+  end
+  return COLOR_NAME[team.id] and team.id or "green"
+end
 
 -- A boss without a sheet starts with two jobs.
 local USUAL = { { "mt", "Main tank", "tank" }, { "ot", "Off tank", "tank" } }
@@ -258,12 +276,14 @@ function Assign.parseId(id)
   if key and Assign.keyOf(key) == key then return "P", key end
   local own = string.match(id, "^G:([a-z0-9]+)$")
   if own then return "G", own end
+  local team3, raid3, boss3 = string.match(id, "^N:([a-z0-9]+):([a-z0-9]+):([a-z0-9]+)$")
+  if team3 then return "N", team3, raid3, boss3 end
 end
 
--- The book of an id: the ids that travel together ("b.barrow", "t.blue.barrow", "r" the roster, "g" the teams).
+-- The book of an id: the ids that travel together ("b.barrow", "t.blue.barrow", "n.blue.barrow", "r" the roster, "g" the teams).
 function Assign.bookOf(id)
   local kind, a, b = Assign.parseId(id)
-  if kind == "B" then return "b." .. a elseif kind == "T" then return "t." .. a .. "." .. b end
+  if kind == "B" then return "b." .. a elseif kind == "T" then return "t." .. a .. "." .. b elseif kind == "N" then return "n." .. a .. "." .. b end
   return kind == "P" and "r" or kind == "G" and "g" or nil
 end
 
@@ -292,8 +312,9 @@ local WRITERS = {
     table.sort(teams)
     return { record(clean(data.name, Assign.MAX_NAME), data.class or "", data.main or "", data.off or "", data.gone and "x" or ""), table.concat(teams, ",") }
   end,
-  G = function(data)
-    return { record(clean(data.name, 24), string.format("%.0f", data.size), string.format("%.0f", data.order or 0), data.gone and "x" or "") }
+  N = function(data) return { escape(Assign.cleanNotes(data.notes)) } end,
+  G = function(data) -- (0.0.61 reads the first four fields)
+    return { record(clean(data.name, 24), string.format("%.0f", data.size), string.format("%.0f", data.order or 0), data.gone and "x" or "", data.color) }
   end,
 }
 
@@ -346,8 +367,9 @@ local READERS = {
     local head = fieldsOf(records[1] or "")
     local size, order = tonumber(head[2]), tonumber(head[3])
     if not head[1] or head[1] == "" or not order or not (size == 10 or size == 20 or size == 40) then return nil end
-    return { name = clean(head[1], 24), size = size, order = order, gone = head[4] == "x" or nil }
+    return { name = clean(head[1], 24), size = size, order = order, gone = head[4] == "x" or nil, color = COLOR_NAME[head[5]] and head[5] or nil }
   end,
+  N = function(records) return { notes = Assign.cleanNotes(unescape(records[1] or "")) } end,
 }
 
 -- A document's content and who changed it, or nil when it does not read: it may come from another computer.
@@ -369,6 +391,18 @@ local function copyJobs(jobs)
   local list = {}
   for i, job in ipairs(jobs) do list[i] = { id = job.id or job[1], label = job.label or job[2], who = job.who or job[3] } end
   return list
+end
+
+-- Whether two sheets say the same: name, jobs and notes.
+function Assign.sameSheet(a, b)
+  if clean(a.name, Assign.MAX_NAME) ~= clean(b.name, Assign.MAX_NAME) or #a.jobs ~= #b.jobs or Assign.cleanNotes(a.notes) ~= Assign.cleanNotes(b.notes) then
+    return false
+  end
+  for i, job in ipairs(a.jobs) do
+    local other = b.jobs[i]
+    if job.id ~= other.id or job.who ~= other.who or clean(job.label, Assign.MAX_LABEL) ~= clean(other.label, Assign.MAX_LABEL) then return false end
+  end
+  return true
 end
 
 function Assign.raid(id)
@@ -428,6 +462,7 @@ function Assign.store(db, options)
     local kind, a, b = Assign.parseId(id)
     if kind == "B" then return builtIn(a, b) end
     if kind == "T" then return { names = {} } end
+    if kind == "N" then return { notes = "" } end
     if kind == "G" then
       for i, team in ipairs(Assign.TEAMS) do
         if team.id == a then return { name = team.name, size = team.size, order = i * 10 } end
@@ -651,6 +686,16 @@ function Assign.store(db, options)
     return put("T:" .. teamId .. ":" .. raidId .. ":" .. bossId, { names = names })
   end
 
+  -- A team's own notes on a boss ("": none), and when they last changed (0: never).
+  function self.teamNotes(teamId, raidId, bossId)
+    local id = "N:" .. teamId .. ":" .. raidId .. ":" .. bossId
+    local doc = get(id)
+    return dataOf(id).notes, doc and doc.at or 0
+  end
+  function self.setTeamNotes(teamId, raidId, bossId, notes)
+    return put("N:" .. teamId .. ":" .. raidId .. ":" .. bossId, { notes = notes })
+  end
+
   -- What `name` does in a raid with a team: { { boss (name), id, jobs = { { label, who }, ... } }, ... }.
   function self.jobsOf(teamId, raidId, name)
     local key, list = keyOf(name), {}
@@ -666,7 +711,7 @@ function Assign.store(db, options)
 
   -- Teams -----------------------------------------------------------------------------------------------------
 
-  -- The teams of a size (nil: all), in order: { { id, name, size, order }, ... }.
+  -- The teams of a size (nil: all), in order: { { id, name, size, order, color (when one was picked: Assign.colorOf) }, ... }.
   function self.teams(size)
     local list, seen = {}, {}
     local function add(teamId)
@@ -706,6 +751,12 @@ function Assign.store(db, options)
     name = clean(name, 24)
     if not team or name == "" then return false end
     team.name = name
+    return put("G:" .. teamId, team)
+  end
+  function self.setTeamColor(teamId, color)
+    local team = self.team(teamId)
+    if not team or not COLOR_NAME[color] then return false end
+    team.color = color
     return put("G:" .. teamId, team)
   end
   function self.removeTeam(teamId)
@@ -810,13 +861,15 @@ function Assign.jobLines(boss, names)
   return chatLines(string.gsub(boss.name, "|", "/") .. " - ", pieces, "; ")
 end
 
--- The notes of a boss for raid chat: a line for each of theirs, longer ones in several.
-function Assign.noteLines(boss)
+-- The notes of a boss for raid chat: a line for each of theirs, longer ones in several. With `team` (its name) and `notes`, that team's
+-- own ("Sonya Darkhallow, Blue - ...").
+function Assign.noteLines(boss, team, notes)
   local lines = {}
-  for note in string.gmatch(boss.notes, "[^\n]+") do
+  local head = string.gsub(boss.name .. (team and ", " .. team or ""), "|", "/") .. " - "
+  for note in string.gmatch(team and notes or boss.notes, "[^\n]+") do
     local words = {}
     for word in string.gmatch(note, "%S+") do words[#words + 1] = word end
-    for _, line in ipairs(chatLines(string.gsub(boss.name, "|", "/") .. " - ", words, " ")) do lines[#lines + 1] = line end
+    for _, line in ipairs(chatLines(head, words, " ")) do lines[#lines + 1] = line end
   end
   return lines
 end

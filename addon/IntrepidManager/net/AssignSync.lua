@@ -14,13 +14,15 @@
 --                                           one who joined.
 --   J~1                                     to the group: "I joined or reloaded: which plan?"
 --   S~1~<team>~<raid>~<sheets>~<names>      by whisper to the one who shared: "this is what I hold of it"
+--   N~1~<team>~<raid>~<notes>               right before an A or an S, the same way: the checksum of the team's own notes. 0.0.61, which has
+--                                           no such notes, does not know it; an A or S without one says nothing of them.
 --   D~1~<id>~<at>~<check>~<seq>~<total>~<part>   a document (core/Assign), in parts: to the group when it changed, by whisper when asked
 --   W~1~<book>                              by whisper: "send me that book"; E~1~<book> ends the answer
 --   H~1~<digest>                            on GUILD: "this is the state I hold" ("0": nothing)
 --   Q~1                                     by whisper to an officer: "which books?"; I~1~<seq>~<total>~<book=digest,...> answers
 --
 -- What is taken, and from whom: from a guildmate of Officer Alt or higher everything; from the raid's leader or an assistant who is a
--- guildmate only the names of the plan the raid uses. From anybody else nothing. The newest change of a document wins.
+-- guildmate only the names and the team's own notes of the plan the raid uses. From anybody else nothing. The newest change of a document wins.
 --
 --   local sync = ns.Net.AssignSync.new({ store = Assign.store(...), saved = IntrepidManagerDB.assign,
 --     officer = fn(name), leads = fn(name), guildmate = fn(name), members = function() return { "Jorren Ashvale", ... } end,
@@ -41,7 +43,7 @@ AssignSync.LINE = 250 -- bytes of one message (the game takes 255)
 AssignSync.FLUSH = 1 -- seconds after a change before it goes out: several clicks make one message
 AssignSync.ANNOUNCE = 2 -- seconds after a change before the one who shared says the plan's checksums again
 AssignSync.ASK_DELAY = 2 -- seconds (and up to 3 more) before a member asks for what is missing of a shared plan
-AssignSync.OPEN = 10 -- a plan's names go to the group with Share when they are at most this many messages
+AssignSync.OPEN = 10 -- a plan's names, and then its team's notes, go to the group with Share while they are at most this many messages
 AssignSync.RATE = 10 -- whispers a second while sending books
 AssignSync.MAX_JOBS = 80 -- books waiting to be sent
 AssignSync.STALL = 20 -- seconds without an answer before a pull is given up
@@ -80,7 +82,8 @@ function AssignSync.new(context)
   local self = {}
   local frame, outbox
   local registered, inGroup = false, false
-  local peers = {} -- key -> { team, raid, sheets, names }: what each member said they hold
+  local peers = {} -- key -> { team, raid, sheets, names, notes (nil: 0.0.61, which has none) }: what each member said they hold
+  local noted = {} -- key -> { team, raid, notes }: the N a member said last
   local trust = {} -- key -> { officer, at }
   local incoming = {} -- sender and document -> { total, parts, got, at }
   local stats = { taken = 0, refused = 0, sent = 0, errors = 0, hellos = 0 }
@@ -123,6 +126,11 @@ function AssignSync.new(context)
   local function active() return type(saved.active) == "table" and saved.active or nil end
   local function sheetsOf(plan) return store.bookDigest("b." .. plan.raid) end
   local function namesOf(plan) return store.bookDigest("t." .. plan.team .. "." .. plan.raid) end
+  local function notesOf(plan) return store.bookDigest("n." .. plan.team .. "." .. plan.raid) end
+  local function notedBy(name, team, raid)
+    local said = noted[keyOf(name)]
+    return said and said.team == team and said.raid == raid and said.notes or nil
+  end
   local function mine(plan) return plan ~= nil and isMe(plan.from) end
 
   -- Whether a document may come from `sender`.
@@ -130,7 +138,7 @@ function AssignSync.new(context)
     if officer(sender) then return true end
     local kind, team, raid = ns.Assign.parseId(id)
     local plan = active()
-    return kind == "T" and plan ~= nil and plan.team == team and plan.raid == raid and leads(sender)
+    return (kind == "T" or kind == "N") and plan ~= nil and plan.team == team and plan.raid == raid and leads(sender)
   end
 
   -------------------------------------------------------------------------------------------------------------
@@ -204,6 +212,12 @@ function AssignSync.new(context)
   local function planText(kind, plan)
     return kind .. V .. "~" .. plan.team .. "~" .. plan.raid .. "~" .. sheetsOf(plan) .. "~" .. namesOf(plan)
   end
+  local function notesText(plan) return "N" .. V .. "~" .. plan.team .. "~" .. plan.raid .. "~" .. notesOf(plan) end
+  -- to the group: which plan it uses
+  local function tellPlan(plan, chat)
+    box().push(function() return notesText(plan) end, chat)
+    box().push(function() return planText("A", plan) end, chat)
+  end
 
   local announceToken = 0
   local function announce(delay)
@@ -211,7 +225,7 @@ function AssignSync.new(context)
     local token = announceToken
     after(delay, function()
       local chat, plan = groupChat(), active()
-      if token == announceToken and registered and chat and mine(plan) then box().push(function() return planText("A", plan) end, chat) end
+      if token == announceToken and registered and chat and mine(plan) then tellPlan(plan, chat) end
     end)
   end
 
@@ -362,10 +376,10 @@ function AssignSync.new(context)
   -- Receiving
   -------------------------------------------------------------------------------------------------------------
 
-  local function reply(plan, to) whisper(to, { planText("S", plan) }) end
+  local function reply(plan, to) whisper(to, { notesText(plan), planText("S", plan) }) end
 
   -- The raid uses a plan: keep it, ask for what differs (what the group channel brings meanwhile is not asked for), and say what we hold.
-  local wanted -- { sheets, names }: the checksums said last
+  local wanted -- { sheets, names, notes (nil: not said) }: the checksums said last
   local function onPlan(team, raid, sheets, names, sender)
     if not (officer(sender) or leads(sender)) or not ns.Assign.raid(raid) then
       stats.refused = stats.refused + 1
@@ -373,7 +387,7 @@ function AssignSync.new(context)
     end
     local before = active()
     local plan = { team = team, raid = raid, from = sender, at = GetServerTime() }
-    saved.active, wanted = plan, { sheets = sheets, names = names }
+    saved.active, wanted = plan, { sheets = sheets, names = names, notes = notedBy(sender, team, raid) }
     if not before or before.team ~= team or before.raid ~= raid then peers = {} end
     if context.shared then pcall(context.shared, plan) end
     changed()
@@ -382,6 +396,7 @@ function AssignSync.new(context)
       if active() ~= plan then return list end
       if namesOf(plan) ~= wanted.names then list[#list + 1] = "t." .. team .. "." .. raid end
       if sheetsOf(plan) ~= wanted.sheets and officer(sender) then list[#list + 1] = "b." .. raid end
+      if wanted.notes and notesOf(plan) ~= wanted.notes then list[#list + 1] = "n." .. team .. "." .. raid end
       return list
     end
     if #books() == 0 then return reply(plan, sender) end
@@ -434,12 +449,15 @@ function AssignSync.new(context)
     elseif kind == "S" and byWhisper then
       local team, raid, sheets, names = string.match(rest, "^([a-z0-9]+)~([a-z0-9]+)~(%x+)~(%x+)$")
       if team then
-        peers[keyOf(sender)] = { team = team, raid = raid, sheets = sheets, names = names }
+        peers[keyOf(sender)] = { team = team, raid = raid, sheets = sheets, names = names, notes = notedBy(sender, team, raid) }
         changed()
       end
+    elseif kind == "N" and (fromGroup or byWhisper) then
+      local team, raid, notes = string.match(rest, "^([a-z0-9]+)~([a-z0-9]+)~(%x+)$")
+      if team and isMember(sender) then noted[keyOf(sender)] = { team = team, raid = raid, notes = notes } end
     elseif kind == "J" and fromGroup then
       local plan = active()
-      if mine(plan) then whisper(sender, { planText("A", plan) }) end
+      if mine(plan) then whisper(sender, { notesText(plan), planText("A", plan) }) end
     elseif kind == "W" and byWhisper then
       if context.guildmate(sender) == false then return end
       local texts = {}
@@ -480,7 +498,8 @@ function AssignSync.new(context)
   -- The store says a document changed: by this player (`own`), or one came in.
   function self.documentChanged(id, own)
     local plan, book = active(), ns.Assign.bookOf(id)
-    local inPlan = plan ~= nil and (book == "b." .. plan.raid or book == "t." .. plan.team .. "." .. plan.raid)
+    local inPlan = plan ~= nil and (book == "b." .. plan.raid or book == "t." .. plan.team .. "." .. plan.raid
+      or book == "n." .. plan.team .. "." .. plan.raid)
     if own and plan and (inPlan or book == "r" or book == "g") then
       dirty[id] = true
       flushToken = flushToken + 1
@@ -494,7 +513,7 @@ function AssignSync.new(context)
 
   store.changed = function(id, own) self.documentChanged(id, own) end
 
-  -- Whether this player may share a plan with the raid, and change a team's names.
+  -- Whether this player may share a plan with the raid, and change a team's names and its own notes.
   function self.mayShare()
     local name = myName()
     return groupChat() ~= nil and (amOfficer() or leads(name))
@@ -515,13 +534,17 @@ function AssignSync.new(context)
     if IsEncounterInProgress() then return false, "A boss fight is on. Share it when it ends." end
     local plan = { team = team, raid = raid, from = myName(), at = GetServerTime() }
     saved.active, peers, dirty = plan, {}, {}
-    box().push(planText("A", plan), chat)
-    local texts = {}
-    for _, id in ipairs(store.book("t." .. team .. "." .. raid)) do
-      for _, message in ipairs(documentMessages(id)) do texts[#texts + 1] = message end
-    end
-    if #texts <= AssignSync.OPEN then
-      for _, message in ipairs(texts) do box().push(message, chat) end
+    tellPlan(plan, chat)
+    local room = AssignSync.OPEN -- (what does not go now is asked for by whisper)
+    for _, book in ipairs({ "t.", "n." }) do
+      local texts = {}
+      for _, id in ipairs(store.book(book .. team .. "." .. raid)) do
+        for _, message in ipairs(documentMessages(id)) do texts[#texts + 1] = message end
+      end
+      if #texts <= room then
+        for _, message in ipairs(texts) do box().push(message, chat) end
+        room = room - #texts
+      end
     end
     if context.shared then pcall(context.shared, plan) end
     changed()
@@ -538,12 +561,12 @@ function AssignSync.new(context)
   function self.summary()
     local plan = active()
     if not mine(plan) or not groupChat() then return nil end
-    local sheets, names, answer = sheetsOf(plan), namesOf(plan), { have = 0, of = 0, missing = {} }
+    local sheets, names, notes, answer = sheetsOf(plan), namesOf(plan), notesOf(plan), { have = 0, of = 0, missing = {} }
     for _, name in ipairs(context.members()) do
       local theirs = peers[keyOf(name)]
       answer.of = answer.of + 1
       if isMe(name) or (theirs and theirs.team == plan.team and theirs.raid == plan.raid and theirs.names == names
-        and (theirs.sheets == sheets or not amOfficer())) then
+        and (theirs.sheets == sheets or not amOfficer()) and (theirs.notes == nil or theirs.notes == notes)) then
         answer.have = answer.have + 1
       else
         answer.missing[#answer.missing + 1] = name

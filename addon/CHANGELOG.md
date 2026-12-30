@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Team notes and team colors in Assignments** (build 0.0.62, ADDON-007 as proposed; asked for by the loot owner on 2026-12-29). For officers and raid leaders, who write them, and for every raider, who reads them. No new files, so `/reload` is enough after 0.0.61; coming from an older build, **restart the game**. Everything planned in 0.0.61 stays. Not tried in the game yet.
+  - **Edit has two boxes: Global notes**, the same for every team, **and Team notes** for the team whose tab is open. On the plan a team's notes stand under the global ones, in the team's color with a bar beside them. Everyone can read every team's.
+  - **The raid's leader and assistants can write the team notes** of the plan their raid uses, as they can put names in it. Their Edit shows that box alone.
+  - **Each team has a color**: the bosses stand on it, every other one darker. It starts as the one in the team's name (Blue is blue). An officer picks another of ten under **...**, Color of Blue; everyone sees the same.
+  - **Post** offers global notes and team notes apart; Post jobs and notes sends all three. A team's notes say whose they are: "Sonya Darkhallow, Blue - ...".
+  - **Edit writes only the box you changed.** An officer who changes the team notes no longer writes the rest of the boss back as it was when the window opened, and is asked only when somebody changed the same part.
+  - Edit shows 6 jobs at a time (it was 9); the others scroll.
+  - **Beside 0.0.61**: it gets jobs, names and global notes as before, shows no team notes and no colors, and counts as having the plan. An officer on 0.0.61 who renames a team takes its picked color off.
+
 - **Assignments** (build 0.0.61, ADDON-007 as proposed; asked for by the loot owner on 2026-12-28, laid out like the guild's own sheet). For officers, who plan the bosses, and for every raider, who sees their own job. New files: **restart the game** after installing. Every raider needs this build to see a plan; the others can read it in raid chat. Not tried in the game yet.
   - **A new tab, Assignments: boss, job and player, notes**, one boss under the other. Each player stands on their class color, tanks, heals and raid jobs in groups. Barrow Deeps, Hyjal Summit and Onyxia are listed with their bosses; Sonya Darkhallow and the Council of Thorns come with jobs and notes to start from, the others with two tanks.
   - **Click a name to change it**: the players whose main spec fits the job come first, then off specs, then everyone else. Type to find anyone, or to write a position. Clear empties it, Undo takes back your last changes.

@@ -9,6 +9,7 @@
 --     find = "Find",                      -- the label of the box to type in; nil: no box
 --     lines = function(typed) return { { text = "MAIN SPEC", heading = true }, { text = "Bram Tollet", class = "DRUID", note = "Guardian" },
 --       { text = "Clear", color = colors.muted, current = false, keep = true } } end,   -- keep: the list stays open after the pick
+--       (swatch = { r, g, b }, darker = 0.56: at the right that color, and beside it that times it)
 --     pick = function(line, typed) end,
 --   })
 --   Enter in the box picks the first line that is not a heading.
@@ -64,6 +65,13 @@ function Chooser.new(kit, parent, options)
     entry.class = frame:CreateTexture(nil, "BORDER") -- a name on its class color, as in the plan
     entry.class:SetPoint("TOPLEFT", 0, -1)
     entry.class:SetSize(lineWidth - noteWidth - gap * 2, rowHeight - 2)
+    entry.swatch = {}
+    for i = 1, 2 do
+      local part = frame:CreateTexture(nil, "BORDER")
+      part:SetSize(math.floor(lineWidth * 0.3), rowHeight - 2)
+      part:SetPoint("TOPRIGHT", -(2 - i) * math.floor(lineWidth * 0.3) - 1, -1)
+      entry.swatch[i] = part
+    end
     kit.fill(frame, colors.hover, "HIGHLIGHT")
     entry.text = kit.label(frame, "", {})
     entry.text:SetPoint("LEFT", gap, 0)
@@ -89,6 +97,11 @@ function Chooser.new(kit, parent, options)
       local class = line.class and ns.UI.Kit.classColor(line.class)
       entry.class:SetShown(class ~= nil)
       if class then entry.class:SetColorTexture(class[1], class[2], class[3], 1) end
+      for i, part in ipairs(entry.swatch) do
+        local times = i == 2 and line.darker or 1
+        part:SetShown(line.swatch ~= nil)
+        if line.swatch then part:SetColorTexture(line.swatch[1] * times, line.swatch[2] * times, line.swatch[3] * times, 1) end
+      end
       local textWidth = line.note and lineWidth - noteWidth - gap * 3 or lineWidth - gap * 2
       entry.text:SetWidth(textWidth)
       entry.text:SetText(kit.fitAround("", tostring(line.text or ""), "", textWidth))

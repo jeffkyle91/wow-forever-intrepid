@@ -3,7 +3,7 @@
 -- does what their buttons ask. No frames but the one that listens.
 --
 -- Who may do what (the loot owner, 2026-12-28): officers (Officer Alt and higher) change everything; the raid's leader and assistants who
--- are guildmates put names in the plan their raid uses; everyone sees everything. The buttons a player may not use do not show.
+-- are guildmates put names and the team's own notes in the plan their raid uses; everyone sees everything. The buttons a player may not use do not show.
 --
 --   local assignments = ns.Game.Assignments.new({ db = IntrepidManagerDB, council = getCouncil(), out = out })
 --   assignments.hooks.onChanged = function() end      -- something a window shows changed
@@ -149,7 +149,7 @@ function Assignments.new(context)
     local myKey = keyOf(me())
     local guild -- (read only when a name is in neither the roster nor the group)
     local model = {
-      page = "plan", raid = raid.id, team = team and team.id, bosses = {},
+      page = "plan", raid = raid.id, team = team and team.id, color = Assign.colorOf(team), bosses = {},
       raids = {}, teams = {},
       mayName = team ~= nil and sync.mayName(team.id, raid.id), maySheets = sync.maySheets(), canUndo = store.canUndo(),
       mayShare = team ~= nil and grouped and sync.mayShare(), shared = shownPlan, mayPost = grouped and (sync.mayShare() or false),
@@ -162,7 +162,8 @@ function Assignments.new(context)
     end
     for _, boss in ipairs(store.bosses(raid.id)) do
       local names = team and store.names(team.id, raid.id, boss.id) or {}
-      local entry = { id = boss.id, name = boss.name, notes = boss.notes, jobs = {} }
+      local entry = { id = boss.id, name = boss.name, notes = boss.notes, jobs = {},
+        teamNotes = team and store.teamNotes(team.id, raid.id, boss.id) or "" }
       for i, job in ipairs(boss.jobs) do
         local row = { id = job.id, label = job.label, who = job.who, group = Assign.group(job.who), name = names[job.id] }
         if row.name then
@@ -373,20 +374,39 @@ function Assignments.new(context)
     return ok
   end
 
-  -- Sheets and bosses (officers).
+  -- A boss for the edit window (ui/AssignEdit): its sheet, which is every team's, with `at`, when it last changed, and the page's team with
+  -- its own notes: team = { id, name, color, notes, at }, nil without a team. `whole` = false: only the team's notes are theirs to change.
+  -- nil for who may change neither.
   function self.sheet(bossId, raidId)
-    raidId = raidId or where().id
+    local raid, team = where()
+    raidId = raidId or raid.id
     local boss = store.boss(raidId, bossId)
     if not boss then return nil end
-    boss.at = store.bossAt(raidId, bossId)
+    boss.at, boss.whole = store.bossAt(raidId, bossId), sync.maySheets()
+    if team and sync.mayName(team.id, raidId) then
+      local notes, at = store.teamNotes(team.id, raidId, bossId)
+      boss.team = { id = team.id, name = team.name, color = Assign.colorOf(team), notes = notes, at = at }
+    end
+    if not boss.whole and not boss.team then return nil end
     return boss
   end
-  -- Keep a sheet as it was edited; `at` is when it last changed as the edit began. False and why when somebody changed it meanwhile
-  -- (`force`: keep it all the same).
-  function self.saveSheet(raidId, bossId, sheet, at, force)
-    if not sync.maySheets() then return false, "Only an officer can change this." end
-    if not force and store.bossAt(raidId, bossId) ~= at then return false, "changed" end
-    store.saveBoss(raidId, bossId, sheet)
+  -- Keep a sheet as it was edited: `sheet` is what self.sheet gave, changed, and sheet.before the same unchanged. Only the part that was
+  -- changed is written, the sheet or the team's notes, so the other stays as somebody else has it by now. False and why when somebody
+  -- changed that same part meanwhile ("changed"; `force`: keep it all the same).
+  function self.saveSheet(sheet, force)
+    local raidId, bossId, before, team = sheet.raid, sheet.id, sheet.before, sheet.team
+    local newSheet = not Assign.sameSheet(sheet, before)
+    local newNotes = team ~= nil and Assign.cleanNotes(team.notes) ~= Assign.cleanNotes(before.team.notes)
+    if newSheet and not sync.maySheets() then return false, "Only an officer can change this." end
+    if newNotes and not sync.mayName(team.id, raidId) then return false, "Only an officer, the raid's leader or an assistant can change this." end
+    if not force and ((newSheet and store.bossAt(raidId, bossId) ~= sheet.at)
+      or (newNotes and select(2, store.teamNotes(team.id, raidId, bossId)) ~= team.at)) then
+      return false, "changed"
+    end
+    store.together(function() -- (one press of Undo takes back both)
+      if newSheet then store.saveBoss(raidId, bossId, { name = sheet.name, jobs = sheet.jobs, notes = sheet.notes }) end
+      if newNotes then store.setTeamNotes(team.id, raidId, bossId, team.notes) end
+    end)
     return true
   end
   local function officers(fn)
@@ -401,6 +421,10 @@ function Assignments.new(context)
   self.renameTeam = officers(function(name)
     local _, team = where()
     return team and store.renameTeam(team.id, name)
+  end)
+  self.setColor = officers(function(color)
+    local _, team = where()
+    return team and store.setTeamColor(team.id, color)
   end)
   self.addTeam = officers(function(name)
     local raid = where()
@@ -466,7 +490,7 @@ function Assignments.new(context)
     pcall(SendChatMessage, text, chat)
     C_Timer.After(Assignments.CHAT_GAP, sayNext)
   end
-  -- Post a boss to raid chat: what = "jobs", "notes" or "both".
+  -- Post a boss to raid chat: what = "jobs", "notes" (every team's), "team" (the team's own) or "all".
   function self.post(bossId, what)
     local raid, team = where()
     if not (team and inGroup() and sync.mayShare()) then return false end
@@ -476,11 +500,14 @@ function Assignments.new(context)
     end
     local boss = store.boss(raid.id, bossId)
     if not boss or chatting then return false end
-    if what ~= "notes" then
+    if what == "jobs" or what == "all" then
       for _, line in ipairs(Assign.jobLines(boss, store.names(team.id, raid.id, bossId))) do chatLines[#chatLines + 1] = line end
     end
-    if what ~= "jobs" then
+    if what == "notes" or what == "all" then
       for _, line in ipairs(Assign.noteLines(boss)) do chatLines[#chatLines + 1] = line end
+    end
+    if what == "team" or what == "all" then
+      for _, line in ipairs(Assign.noteLines(boss, team.name, (store.teamNotes(team.id, raid.id, bossId)))) do chatLines[#chatLines + 1] = line end
     end
     if #chatLines == 0 then
       out("nothing to post for " .. boss.name .. " yet.")

@@ -47,7 +47,7 @@ local function setup(who)
   scene.window = ns.UI.AssignWindow.new(scene.kit, {
     model = desk.model, rosterModel = desk.rosterModel, page = desk.page, showPage = desk.showPage, showRaid = desk.showRaid, showTeam = desk.showTeam,
     jobLines = desk.jobLines, setName = desk.setName, playerLines = desk.playerLines, addPlayer = desk.addPlayer, setPlayer = desk.setPlayer,
-    leaveTeam = desk.leaveTeam, addGroup = desk.addGroup, undo = desk.undo, removeTeam = desk.removeTeam, share = record("share"), post = desk.post,
+    leaveTeam = desk.leaveTeam, addGroup = desk.addGroup, undo = desk.undo, removeTeam = desk.removeTeam, setColor = desk.setColor, share = record("share"), post = desk.post,
     edit = record("edit"), addBoss = record("addBoss"), renameTeam = record("renameTeam"), addTeam = record("addTeam"), myJobs = record("myJobs"),
   })
   desk.hooks.onChanged = function() scene.window.repaint() end
@@ -180,8 +180,16 @@ test("a raider sees the same plan and can change nothing; their own name has a g
   eq(scene.desk.setName("sonya", "t1", "Mirelle Dunmore"), false)
   eq(scene.desk.addBoss("Mine"), false)
   eq(scene.desk.setPlayer("Bram Tollet", { main = "Balance" }), false)
-  eq(scene.desk.saveSheet("barrow", "sonya", { name = "x", jobs = {}, notes = "" }, 0), false)
-  eq(scene.desk.post("sonya", "both"), false)
+  eq(scene.desk.sheet("sonya"), nil)
+  local function sheet(name, notes) return { id = "sonya", raid = "barrow", name = name, jobs = {}, notes = "", at = 0, team = { id = "blue", notes = notes, at = 0 } } end
+  local forged = sheet("x", "")
+  forged.before = sheet("Sonya", "")
+  eq(scene.desk.saveSheet(forged, true), false)
+  forged = sheet("Sonya", "Mine.")
+  forged.before = sheet("Sonya", "")
+  eq(scene.desk.saveSheet(forged, true), false)
+  eq(scene.desk.setColor("red"), false)
+  eq(scene.desk.post("sonya", "all"), false)
   scene.desk.showPage("roster")
   eq(parts.players[1].cells.main.frame:IsEnabled(), false)
   for _, button in ipairs({ parts.addPlayer, parts.addGroup, parts.players[1].remove }) do eq(visible(scene, button), false) end
@@ -189,16 +197,34 @@ test("a raider sees the same plan and can change nothing; their own name has a g
   clean(scene)
 end)
 
-test("a leader who is no officer puts names in the raid's plan and posts, and changes no sheet, no roster and no other team", function()
+test("a leader who is no officer puts names and team notes in the raid's plan and posts, and changes no sheet, no roster and no other team", function()
   local scene = setup({ name = "Bram Tollet", leader = true })
   local sonya, parts = block(scene, "sonya"), scene.window.parts
   is_true(sonya.jobs[1].cell.frame:IsEnabled())
-  eq(visible(scene, sonya.edit), false)
   is_true(visible(scene, sonya.post))
   is_true(visible(scene, parts.share))
   eq(visible(scene, parts.addBoss), false)
+  eq(visible(scene, parts.teamMenu), false)
+  -- Edit is the team's notes and nothing else
+  is_true(visible(scene, sonya.edit))
+  local edit = scene.ns.UI.AssignEdit.new(scene.kit, { save = scene.desk.saveSheet })
+  edit.open(scene.desk.sheet("sonya"))
+  eq(text(scene, edit.window.title), "Team notes for Sonya Darkhallow")
+  for _, part in ipairs({ edit.parts.name, edit.parts.add, edit.parts.notes.region, edit.parts.remove, edit.parts.up, edit.parts.down }) do
+    eq(visible(scene, part), false)
+  end
+  for _, part in ipairs({ edit.parts.teamNotes.region, edit.parts.save, edit.parts.cancel }) do is_true(visible(scene, part)) end
+  deep_eq(scene.game.audit(), {})
+  edit.parts.teamNotes.edit:SetText("Bram keeps Barkskin for later.")
+  press(scene, edit.parts.save)
+  eq(edit.isShown(), false)
+  eq(text(scene, sonya.teamNotes), "Bram keeps Barkskin for later.")
+  eq(scene.desk.store.bossAt("barrow", "sonya"), 0) -- (the sheet is untouched)
+  eq(scene.desk.setColor("red"), false)
   scene.desk.showTeam("red")
   eq(block(scene, "sonya").jobs[1].cell.frame:IsEnabled(), false)
+  eq(visible(scene, block(scene, "sonya").edit), false)
+  eq(scene.desk.sheet("sonya"), nil)
   clean(scene)
 end)
 
@@ -222,7 +248,7 @@ test("teams and raids: only the teams of the raid's size; each keeps its own nam
   eq(select(2, scene.desk.where()).id, "red")
   -- the teams' menu
   press(scene, parts.teamMenu)
-  deep_eq(lines(scene), { "Rename Red", "Add a team", "Remove Red" })
+  deep_eq(lines(scene), { "Rename Red", "Color of Red", "Add a team", "Remove Red" })
   pick(scene, "Remove Red")
   deep_eq(teams(), { "Blue", "Yellow", "White" })
   press(scene, parts.undo)
@@ -284,7 +310,7 @@ end)
 test("Post: the jobs and the notes go to raid chat a line at a time; not during a fight, not alone", function()
   local scene = setup()
   press(scene, block(scene, "sonya").post)
-  deep_eq(lines(scene), { "Post jobs and notes", "Post jobs", "Post notes" })
+  deep_eq(lines(scene), { "Post jobs and notes", "Post jobs", "Post global notes", "Post team notes" })
   pick(scene, "Post jobs and notes")
   eq(#scene.chat, 1)
   scene.game.advance(10)
@@ -292,6 +318,21 @@ test("Post: the jobs and the notes go to raid chat a line at a time; not during 
   eq(scene.chat[1][2], "RAID")
   is_true(string.find(scene.chat[1][1], "Sonya Darkhallow - Tank 1, starts on Sonya: Jorren Ashvale; Tank 2, takes the Avatar: Bram Tollet", 1, true) == 1)
   for _, line in ipairs(scene.chat) do is_true(#line[1] <= 255) end
+  eq(scene.chat[#scene.chat][1], "Sonya Darkhallow, Blue - Wren calls the moves on voice.")
+  -- one kind of notes alone; a boss without team notes does not offer them
+  local count = #scene.chat
+  press(scene, block(scene, "sonya").post)
+  pick(scene, "Post team notes")
+  scene.game.advance(10)
+  eq(#scene.chat, count + 2)
+  press(scene, block(scene, "sonya").post)
+  pick(scene, "Post global notes")
+  scene.game.advance(10)
+  eq(#scene.chat, count + 9)
+  for i = count + 3, count + 9 do eq(string.sub(scene.chat[i][1], 1, 19), "Sonya Darkhallow - ") end
+  press(scene, block(scene, "chillhowl").post)
+  deep_eq(lines(scene), { "Post jobs and notes", "Post jobs", "Post global notes" })
+  scene.window.chooser.close()
   local before = #scene.chat
   scene.fight = true
   eq(scene.desk.post("sonya", "jobs"), false)
@@ -300,7 +341,7 @@ test("Post: the jobs and the notes go to raid chat a line at a time; not during 
   eq(scene.desk.post("sonya", "jobs"), false)
   eq(#scene.chat, before)
   scene.alone = false
-  eq(scene.desk.post("umbrinoth", "both"), false)
+  eq(scene.desk.post("umbrinoth", "all"), false)
   is_true(string.find(scene.said[#scene.said], "nothing to post", 1, true) ~= nil)
   clean(scene)
 end)
@@ -371,7 +412,7 @@ test("Edit: jobs are renamed, moved, added and removed, who they are for is pick
   local edit = scene.ns.UI.AssignEdit.new(scene.kit, {
     save = function(sheet, force)
       saved = sheet
-      return desk.saveSheet("barrow", sheet.id, sheet, sheet.at, force)
+      return desk.saveSheet(sheet, force)
     end,
     remove = function(sheet) desk.removeBoss(sheet.id) end, move = function(sheet, step) desk.moveBoss(sheet.id, step) end,
   })
@@ -439,5 +480,123 @@ test("Edit: jobs are renamed, moved, added and removed, who they are for is pick
   eq(block(scene, "sonya"), nil)
   desk.undo()
   is_true(block(scene, "sonya") ~= nil)
+  clean(scene)
+end)
+
+test("the notes on the plan: every team's in white, under them the team's own in its color with a bar; the boss grows with them", function()
+  local scene = setup()
+  local SHADES, state = scene.ns.UI.AssignWindow.SHADES, scene.game.state
+  local sonya = block(scene, "sonya")
+  eq(text(scene, sonya.teamNotes), "Ness heals from the left wall, Mirelle from the right.\nWren calls the moves on voice.")
+  is_true(visible(scene, sonya.teamNotes) and visible(scene, sonya.bar))
+  deep_eq({ unpack(state(sonya.teamNotes).textColor, 1, 3) }, SHADES.blue.notes)
+  local _, _, _, _, y = sonya.teamNotes:GetPoint(1)
+  is_true(-y >= sonya.notes:GetStringHeight())
+  is_true(sonya.height >= -y + sonya.teamNotes:GetStringHeight())
+  eq(visible(scene, block(scene, "chillhowl").teamNotes), false)
+  eq(visible(scene, block(scene, "chillhowl").bar), false)
+  -- team notes alone stand at the top
+  scene.desk.store.setTeamNotes("blue", "barrow", "chillhowl", "Left of the |stairs.")
+  local chillhowl = block(scene, "chillhowl")
+  eq(text(scene, chillhowl.teamNotes), "Left of the ||stairs.")
+  eq(select(5, chillhowl.teamNotes:GetPoint(1)), select(5, chillhowl.notes:GetPoint(1)))
+  -- another team: its own notes, here none
+  scene.desk.showTeam("red")
+  eq(visible(scene, block(scene, "sonya").teamNotes), false)
+  is_true(string.find(text(scene, block(scene, "sonya").notes), "Swap tanks", 1, true) ~= nil)
+  clean(scene)
+end)
+
+test("a team's color: every other boss is the darker one; an officer picks another from the teams' menu and the list stays open", function()
+  local scene = setup()
+  local window = scene.ns.UI.AssignWindow
+  local function ground(id)
+    local color = scene.game.state(block(scene, id).ground).color
+    return { color[1], color[2], color[3] }
+  end
+  local function shade(id, times)
+    local color = window.SHADES[id].ground
+    return { color[1] * times, color[2] * times, color[3] * times }
+  end
+  deep_eq(ground("chillhowl"), shade("blue", 1))
+  deep_eq(ground("tangleclaw"), shade("blue", window.DARKER))
+  deep_eq(ground("amethrax"), shade("blue", 1))
+  for _, color in ipairs(scene.ns.Assign.COLORS) do is_true(window.SHADES[color[1]] ~= nil) end
+  press(scene, scene.window.parts.teamMenu)
+  pick(scene, "Color of Blue")
+  eq(#lines(scene), 10)
+  eq(scene.window.chooser.shown()[1].current, true)
+  pick(scene, "Pink")
+  is_true(scene.window.chooser.isOpen())
+  deep_eq(ground("chillhowl"), shade("pink", 1))
+  deep_eq(ground("tangleclaw"), shade("pink", window.DARKER))
+  deep_eq({ unpack(scene.game.state(block(scene, "sonya").teamNotes).textColor, 1, 3) }, window.SHADES.pink.notes)
+  pick(scene, "Teal")
+  deep_eq(ground("chillhowl"), shade("teal", 1))
+  scene.window.chooser.close()
+  scene.desk.showTeam("yellow")
+  deep_eq(ground("chillhowl"), shade("yellow", 1))
+  scene.desk.showTeam("blue")
+  scene.desk.undo()
+  scene.desk.undo()
+  deep_eq(ground("chillhowl"), shade("blue", 1))
+  clean(scene)
+end)
+
+test("Edit has the global notes and the team's: only the part that was changed is written, one Undo takes back both, and only a clash in that part asks", function()
+  local scene = setup()
+  local desk = scene.desk
+  local edit = scene.ns.UI.AssignEdit.new(scene.kit, { save = desk.saveSheet })
+  local parts = edit.parts
+  local function theirs(id, data, seconds)
+    is_true(desk.store.take(id, scene.game.env.GetServerTime() + seconds, scene.ns.Assign.write(id, data, "Bram Tollet")))
+  end
+  edit.open(desk.sheet("sonya"))
+  is_true(string.find(text(scene, parts.teamLabel), "TEAM NOTES: ", 1, true) == 1 and string.find(text(scene, parts.teamLabel), "BLUE", 1, true) ~= nil)
+  is_true(string.find(parts.teamNotes.edit:GetText(), "Wren calls the moves", 1, true) ~= nil)
+  -- saved as it is: nothing is written
+  press(scene, parts.save)
+  eq(edit.isShown(), false)
+  eq(desk.store.bossAt("barrow", "sonya"), 0)
+  eq(desk.store.canUndo(), false)
+  -- only the team's notes: the sheet stays as somebody else changed it meanwhile, and nobody is asked
+  edit.open(desk.sheet("sonya"))
+  local sheet = desk.store.boss("barrow", "sonya")
+  sheet.notes = "Theirs."
+  theirs("B:barrow:sonya", sheet, 10)
+  parts.teamNotes.edit:SetText("Ours.")
+  press(scene, parts.save)
+  eq(edit.isShown(), false)
+  eq(desk.store.boss("barrow", "sonya").notes, "Theirs.")
+  eq(desk.store.teamNotes("blue", "barrow", "sonya"), "Ours.")
+  -- both: one Undo
+  edit.open(desk.sheet("sonya"))
+  parts.notes.edit:SetText("For everybody.")
+  parts.teamNotes.edit:SetText("For Blue.")
+  press(scene, parts.save)
+  eq(desk.store.boss("barrow", "sonya").notes, "For everybody.")
+  eq(text(scene, block(scene, "sonya").teamNotes), "For Blue.")
+  desk.undo()
+  eq(desk.store.boss("barrow", "sonya").notes, "Theirs.")
+  eq(desk.store.teamNotes("blue", "barrow", "sonya"), "Ours.")
+  -- a clash in the team's notes asks once; the page may show another team by then
+  edit.open(desk.sheet("sonya"))
+  theirs("N:blue:barrow:sonya", { notes = "Bram's." }, 60)
+  desk.showTeam("red")
+  parts.teamNotes.edit:SetText("Mine.")
+  press(scene, parts.save)
+  is_true(edit.isShown())
+  is_true(string.find(text(scene, parts.message), "Somebody changed this boss", 1, true) ~= nil)
+  eq(desk.store.teamNotes("blue", "barrow", "sonya"), "Bram's.")
+  press(scene, parts.save)
+  eq(desk.store.teamNotes("blue", "barrow", "sonya"), "Mine.")
+  eq(desk.store.teamNotes("red", "barrow", "sonya"), "")
+  -- no team of this size is left: the sheet alone
+  for _, id in ipairs({ "blue", "yellow", "red", "white" }) do desk.store.removeTeam(id) end
+  edit.open(desk.sheet("sonya"))
+  eq(visible(scene, parts.teamNotes.region), false)
+  parts.notes.edit:SetText("Still works.")
+  press(scene, parts.save)
+  eq(desk.store.boss("barrow", "sonya").notes, "Still works.")
   clean(scene)
 end)

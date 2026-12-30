@@ -2,20 +2,21 @@
 -- (game/Assignments builds the one and does the other).
 --
 -- The Plan page looks like the guild's own sheet (the loot owner, 2026-12-28): every boss of the raid on one page, one under the other
--- on alternating green grounds: the boss | Tanks, Heals or Raid | the job | who does it, on the color of their class | the notes. A click
+-- on grounds in the team's color, every other one darker: the boss | Tanks, Heals or Raid | the job | who does it, on the color of their
+-- class | the notes, every team's in white and under them the team's own in its color, with a bar at their left. A click
 -- on a name (or on the empty cell) opens the list of who fits the job: main spec first, then off spec, then everyone else, and a box to
 -- type in. Words that are no player ("Group 2, left side") stay plain. A name is dim while its player is not in the raid.
 -- The Roster page has the team's players with their class, main spec and off spec: that is where the list comes from.
 --
--- What a player may not do does not show: Share with raid, Post and the cells that open for the raid's leader and assistants; Edit, Add
--- boss, the teams' menu and the whole Roster's cells for officers.
+-- What a player may not do does not show: Share with raid, Post, Edit (the team's own notes) and the cells that open for the raid's leader
+-- and assistants; the rest of Edit, Add boss, the teams' menu with their colors and the whole Roster's cells for officers.
 --
 -- The callbacks (each in pcall):
 --   model(), rosterModel()           what to show (game/Assignments), page() "plan" or "roster"
 --   showPage(id), showRaid(id), showTeam(id), share(), undo(), myJobs()
 --   jobLines(boss, job, typed)       the lines of the list for a job; setName(boss, job, name)
---   edit(boss), post(boss, what)     the sheet's window; "jobs", "notes" or "both" to raid chat
---   addBoss(), renameTeam(), addTeam()   ask for a name first (the owner opens the box); removeTeam()
+--   edit(boss), post(boss, what)     the sheet's window; "jobs", "notes", "team" (its own notes) or "all" to raid chat
+--   addBoss(), renameTeam(), addTeam()   ask for a name first (the owner opens the box); removeTeam(), setColor(id) (core/Assign.COLORS)
 --   playerLines(typed), addPlayer(name, class), addGroup(), setPlayer(name, change), leaveTeam(name)
 --
 -- options.dock: the page of the main window it is built in.
@@ -27,8 +28,17 @@ ns.UI = ns.UI or {}
 ns.UI.AssignWindow = AssignWindow
 
 local NAME = "IntrepidManagerAssignments"
--- The grounds of the bosses, one after the other, and the colors of the second column, as in the guild's sheet.
-AssignWindow.GROUNDS = { { 0.075, 0.175, 0.085 }, { 0.185, 0.215, 0.095 } }
+-- How each color of core/Assign.COLORS looks: the ground of a boss (DARKER times it for every other one), dark enough for white text and
+-- the class colors, and the light one of the team's own notes.
+AssignWindow.SHADES = {
+  blue = { ground = { 0.085, 0.175, 0.335 }, notes = { 0.58, 0.8, 1 } }, teal = { ground = { 0.05, 0.255, 0.265 }, notes = { 0.5, 0.93, 0.92 } },
+  green = { ground = { 0.085, 0.235, 0.105 }, notes = { 0.62, 0.95, 0.6 } }, yellow = { ground = { 0.31, 0.255, 0.06 }, notes = { 1, 0.88, 0.42 } },
+  orange = { ground = { 0.36, 0.185, 0.05 }, notes = { 1, 0.74, 0.42 } }, red = { ground = { 0.335, 0.09, 0.085 }, notes = { 1, 0.62, 0.56 } },
+  pink = { ground = { 0.36, 0.125, 0.255 }, notes = { 1, 0.68, 0.87 } }, purple = { ground = { 0.225, 0.135, 0.36 }, notes = { 0.82, 0.71, 1 } },
+  brown = { ground = { 0.27, 0.175, 0.095 }, notes = { 0.93, 0.76, 0.56 } }, white = { ground = { 0.27, 0.28, 0.3 }, notes = { 1, 1, 1 } },
+}
+AssignWindow.DARKER = 0.56
+-- The colors of the second column, as in the guild's sheet.
 AssignWindow.GROUPS = { Tanks = { 1, 0.5, 0.22 }, Heals = { 0.38, 0.62, 1 }, Raid = { 0.56, 0.83, 0.32 } }
 AssignWindow.HEIGHT = 520 -- of the page
 
@@ -143,6 +153,20 @@ function AssignWindow.new(kit, callbacks, options)
   local teamsRoom = inner + pad - teamsX - math.floor((112 + 70 + 56 + 28) * scale) - gap * 6
   local teamTabs = {}
   local teamMenu = kit.button(body, "...", { width = math.floor(26 * scale) })
+  -- the colors of the team's plan, each with its darker one; the list stays open, so that one after the other can be tried
+  local function openColors()
+    chooser.open(teamMenu, {
+      lines = function()
+        local lines = {}
+        for i, color in ipairs(ns.Assign.COLORS) do
+          lines[i] = { text = color[2], value = color[1], current = color[1] == model.color, keep = true,
+            swatch = AssignWindow.SHADES[color[1]].ground, darker = AssignWindow.DARKER }
+        end
+        return lines
+      end,
+      pick = function(line) call("setColor", line.value) end,
+    })
+  end
   teamMenu:SetScript("OnClick", kit.safe(function()
     local current
     for _, team in ipairs(model.teams) do
@@ -151,12 +175,17 @@ function AssignWindow.new(kit, callbacks, options)
     chooser.open(teamMenu, {
       lines = function()
         local lines = {}
-        if current then lines[1] = { text = "Rename " .. current, action = "renameTeam" } end
+        if current then
+          lines[1] = { text = "Rename " .. current, action = "renameTeam" }
+          lines[2] = { text = "Color of " .. current, action = "colors" }
+        end
         lines[#lines + 1] = { text = "Add a team", action = "addTeam" }
         if current then lines[#lines + 1] = { text = "Remove " .. current, action = "removeTeam" } end
         return lines
       end,
-      pick = function(line) call(line.action) end,
+      pick = function(line)
+        if line.action == "colors" then openColors() else call(line.action) end
+      end,
     })
   end))
 
@@ -256,8 +285,8 @@ function AssignWindow.new(kit, callbacks, options)
     local block = { jobs = {}, groups = {} }
     local frame = CreateFrame("Frame", nil, planPane)
     frame:SetWidth(rowWidth)
-    local ground = AssignWindow.GROUNDS[(index - 1) % 2 + 1]
-    block.ground = kit.fill(frame, ground)
+    block.ground = kit.fill(frame, BLACK)
+    block.darker = index % 2 == 0 and AssignWindow.DARKER or 1
     block.name = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     block.name:SetWidth(bossWidth - gap * 4)
     block.name:SetJustifyH("CENTER")
@@ -271,7 +300,13 @@ function AssignWindow.new(kit, callbacks, options)
     block.post:SetScript("OnClick", kit.safe(function()
       local id = block.id
       chooser.open(block.post, {
-        lines = function() return { { text = "Post jobs and notes", what = "both" }, { text = "Post jobs", what = "jobs" }, { text = "Post notes", what = "notes" } } end,
+        lines = function()
+          local lines = { { text = "Post jobs and notes", what = "all" }, { text = "Post jobs", what = "jobs" }, { text = "Post global notes", what = "notes" } }
+          for _, boss in ipairs(model.bosses) do
+            if boss.id == id and (boss.teamNotes or "") ~= "" then lines[4] = { text = "Post team notes", what = "team" } end
+          end
+          return lines
+        end,
         pick = function(line) call("post", id, line.what) end,
       })
     end))
@@ -279,6 +314,10 @@ function AssignWindow.new(kit, callbacks, options)
     block.notes:SetPoint("TOPLEFT", notesX, -gap - 2)
     block.notes:SetJustifyV("TOP")
     block.notes:SetSpacing(3)
+    block.teamNotes = kit.label(frame, "", { width = notesWidth - gap * 2, wrap = true })
+    block.teamNotes:SetJustifyV("TOP")
+    block.teamNotes:SetSpacing(3)
+    block.bar = frame:CreateTexture(nil, "ARTWORK")
     block.frame = frame
     blocks[index] = block
     return block
@@ -323,13 +362,34 @@ function AssignWindow.new(kit, callbacks, options)
     end
   end
 
+  -- The notes: every team's, and under them the team's own. Their height.
+  local function paintNotes(block, boss, shade)
+    local text = boss.teamNotes or ""
+    block.notes:SetText((string.gsub(boss.notes, "|", "||")))
+    block.teamNotes:SetText((string.gsub(text, "|", "||")))
+    block.teamNotes:SetShown(text ~= "")
+    block.bar:SetShown(text ~= "")
+    local top = boss.notes ~= "" and math.ceil(block.notes:GetStringHeight()) or 0
+    if text == "" then return top end
+    if top > 0 then top = top + gap * 2 end
+    local height_ = math.ceil(block.teamNotes:GetStringHeight())
+    block.teamNotes:SetPoint("TOPLEFT", notesX + gap * 2, -gap - 2 - top)
+    block.teamNotes:SetTextColor(shade.notes[1], shade.notes[2], shade.notes[3])
+    block.bar:SetPoint("TOPLEFT", notesX, -gap - 2 - top)
+    block.bar:SetSize(2, height_)
+    block.bar:SetColorTexture(shade.notes[1], shade.notes[2], shade.notes[3], 1)
+    return top + height_
+  end
+
   local function paintPlan()
     local y = 0
+    local shade = AssignWindow.SHADES[model.color] or AssignWindow.SHADES.green
     for index, boss in ipairs(model.bosses) do
       local block = blocks[index] or makeBlock(index)
       block.id = boss.id
       block.name:SetText((string.gsub(boss.name, "|", "||")))
-      block.notes:SetText((string.gsub(boss.notes, "|", "||")))
+      block.ground:SetColorTexture(shade.ground[1] * block.darker, shade.ground[2] * block.darker, shade.ground[3] * block.darker, 1)
+      local notesHeight = paintNotes(block, boss, shade)
       local runs = {}
       for i, job in ipairs(boss.jobs) do
         local entry = jobRow(block, i)
@@ -361,10 +421,10 @@ function AssignWindow.new(kit, callbacks, options)
       end
       for i = #runs + 1, #block.groups do block.groups[i]:Hide() end
 
-      local mayEdit, mayPost = model.maySheets == true, model.mayPost == true
+      local mayEdit, mayPost = model.maySheets == true or model.mayName == true, model.mayPost == true
       local nameHeight = math.ceil(block.name:GetStringHeight())
       local buttonsHeight = (mayEdit or mayPost) and m.button + gap or 0
-      local blockHeight = math.max(#boss.jobs * rowHeight, math.ceil(block.notes:GetStringHeight()) + 4, nameHeight + buttonsHeight + 4) + gap * 2
+      local blockHeight = math.max(#boss.jobs * rowHeight, notesHeight + 4, nameHeight + buttonsHeight + 4) + gap * 2
       block.frame:SetHeight(blockHeight)
       block.frame:SetPoint("TOPLEFT", 0, -y)
       block.name:ClearAllPoints()

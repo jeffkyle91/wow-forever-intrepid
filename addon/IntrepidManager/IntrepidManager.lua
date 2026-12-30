@@ -702,22 +702,19 @@ local function makeAssignWindows(windows)
   local function askName(title, confirm, text, limit, fn)
     windows.text.ask({ title = title, lines = {}, text = text, maxLetters = limit, confirm = confirm }, fn)
   end
-  local edited -- the raid and the time of the sheet in the edit window
   windows.assignEdit = ns.UI.AssignEdit.new(windows.kit, {
-    save = function(sheet, force) return desk.saveSheet(edited.raid, sheet.id, sheet, edited.at, force) end,
-    remove = function(sheet) desk.removeBoss(sheet.id, edited.raid) end,
+    save = desk.saveSheet,
+    remove = function(sheet) desk.removeBoss(sheet.id, sheet.raid) end, -- (the page may show another raid by now)
     move = function(sheet, step)
-      desk.moveBoss(sheet.id, step, edited.raid) -- (the page may show another raid by now)
-      local fresh = desk.sheet(sheet.id, edited.raid)
-      if fresh then edited.at, sheet.order = fresh.at, fresh.order end -- (its place changed, by this window: no reason to warn)
+      desk.moveBoss(sheet.id, step, sheet.raid)
+      local fresh = desk.sheet(sheet.id, sheet.raid)
+      if fresh then sheet.at = fresh.at end -- (its place changed, by this window: no reason to warn)
       windows.assign.reveal(sheet.id)
     end,
   })
   local function edit(id)
     local sheet = desk.sheet(id)
-    if not sheet then return end
-    edited = { raid = sheet.raid, at = sheet.at }
-    windows.assignEdit.open(sheet)
+    if sheet then windows.assignEdit.open(sheet) end
   end
   windows.assignBox = ns.UI.AssignBox.new(windows.kit, { open = function() windows.main.open("assign") end })
   windows.assign = ns.UI.AssignWindow.new(windows.kit, {
@@ -743,7 +740,7 @@ local function makeAssignWindows(windows)
       askName("Rename the team", "Rename", team.name, 24, function(name) desk.renameTeam(name) end)
     end,
     addTeam = function() askName("Add a team", "Add", "", 24, function(name) desk.addTeam(name) end) end,
-    removeTeam = function() desk.removeTeam() end,
+    removeTeam = function() desk.removeTeam() end, setColor = desk.setColor,
     playerLines = desk.playerLines, addPlayer = desk.addPlayer, addGroup = desk.addGroup, setPlayer = desk.setPlayer, leaveTeam = desk.leaveTeam,
   }, { dock = windows.main.dock("assign") })
   -- several changes that come in one after the other are painted once

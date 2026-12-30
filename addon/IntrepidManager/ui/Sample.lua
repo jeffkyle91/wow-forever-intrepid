@@ -421,6 +421,7 @@ function Sample.assignments(Assign, now)
   for _, entry in ipairs(names) do store.setPlayer(entry[1], { class = entry[2], main = entry[3], off = entry[4], team = "blue" }) end
   for job, name in pairs({ t1 = "Jorren Ashvale", t2 = "Bram Tollet", h1 = "Mirelle Dunmore", h2 = "Ness Coyle", call = "Wren Calloway",
     rez = "Mirelle Dunmore" }) do store.setName("blue", "barrow", "sonya", job, name) end
+  store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the left wall, Mirelle from the right.\nWren calls the moves on voice.")
   store.setName("blue", "barrow", "chillhowl", "mt", "Bram Tollet")
   store.setName("blue", "barrow", "chillhowl", "ot", "Garrick Vole")
   local tangleclaw = store.boss("barrow", "tangleclaw")

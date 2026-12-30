@@ -53,7 +53,7 @@ return function(story)
       prioritiesModel = Sample.priorities,
       councilModel = function() return Sample.council() end,
       settingsModel = function()
-        return { rank = "Officer Alt", minimapShown = true, version = "0.0.61", answers = not extra.raider and answers(Sample) or nil,
+        return { rank = "Officer Alt", minimapShown = true, version = "0.0.62", answers = not extra.raider and answers(Sample) or nil,
           ignored = not extra.raider and { { id = 501, name = "Fixture Scarab", quality = 2, icon = 133501 },
             { id = 502, name = "Old Key of the Placeholder Vault", quality = 1, icon = 133502 } } or nil,
           quick = not extra.raider and { on = true, choice = "date", label = "Alt run" } or nil }

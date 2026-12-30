@@ -346,7 +346,7 @@ function Demo.new(context)
     docked.assign = ns.UI.AssignWindow.new(kit, {
       model = desk.model, rosterModel = desk.rosterModel, page = desk.page, showPage = desk.showPage, showRaid = desk.showRaid, showTeam = desk.showTeam,
       jobLines = desk.jobLines, setName = desk.setName, playerLines = desk.playerLines, addPlayer = desk.addPlayer, setPlayer = desk.setPlayer,
-      leaveTeam = desk.leaveTeam, undo = desk.undo, removeTeam = desk.removeTeam,
+      leaveTeam = desk.leaveTeam, undo = desk.undo, removeTeam = desk.removeTeam, setColor = desk.setColor,
       share = function() say("the plan would go to the raid.") end, post = function() say("the boss would be posted to raid chat.") end,
       edit = function() say("the window to change the boss would open.") end, addBoss = function() say("a box would ask for the boss's name.") end,
       renameTeam = function() say("a box would ask for the team's name.") end, addTeam = function() say("a box would ask for the team's name.") end,

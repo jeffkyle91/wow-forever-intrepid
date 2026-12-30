@@ -1,11 +1,14 @@
--- Intrepid Manager: the window an officer changes a boss's sheet in (the Assignments tab's Edit): its name, its jobs and its notes. Frames
--- only. The sheet is the same for every team; the names on the jobs are not in it, and stay with their job when it is renamed or moved.
+-- Intrepid Manager: the window a boss is changed in (the Assignments tab's Edit): its name, its jobs, the global notes, and under them the
+-- notes of the team on the page. Frames only. All but the team's notes is the same for every team; the names on the jobs are not in it, and
+-- stay with their job when it is renamed or moved. The raid's leader and assistants who are no officers see the team's notes alone.
 --
 --   local edit = ns.UI.AssignEdit.new(kit, {
 --     save = function(sheet, force) return true end,   -- or false and why: "changed" when somebody changed the boss meanwhile
 --     remove = function(sheet) end, move = function(sheet, step) end,
 --   })
---   edit.open(sheet)   -- sheet = { id, raid, name, jobs = { { id, label, who }, ... }, notes, at } (game/Assignments.sheet): kept as a copy
+--   edit.open(sheet)   -- (game/Assignments.sheet; kept as a copy) sheet = { id, raid, name, jobs = { { id, label, who }, ... }, notes, at,
+--     whole = false (only the team's notes), team = { id, name, color, notes, at } or nil }. save gets it changed, with `before`, the
+--     same as it was opened.
 
 local _, ns = ...
 
@@ -14,12 +17,12 @@ ns.UI = ns.UI or {}
 ns.UI.AssignEdit = AssignEdit
 
 local NAME = "IntrepidManagerAssignEdit"
-local VISIBLE = 9
+local VISIBLE = 6
 
 function AssignEdit.new(kit, callbacks)
   callbacks = callbacks or {}
   local m, colors = kit.m, kit.colors
-  local Assign = ns.Assign
+  local Assign, Kit = ns.Assign, ns.UI.Kit
   local self = {}
   local pad, gap = m.pad, m.gap
   local width = m.name == "roomy" and 680 or 560
@@ -30,10 +33,15 @@ function AssignEdit.new(kit, callbacks)
   local addTop = listTop + listHeight + gap
   local notesHead = addTop + m.button + gap * 2
   local notesTop = notesHead + m.header
-  local notesHeight = m.name == "roomy" and 170 or 130
-  local messageTop = notesTop + notesHeight + gap
-  local barTop = messageTop + m.header + gap
-  local height = barTop + m.button + pad + 28
+  local notesHeight = m.name == "roomy" and 140 or 112
+  local teamHead = notesTop + notesHeight + gap * 2
+  -- the parts under the global notes, by the line the team's heading is on; the window's height
+  local function below(head)
+    local messageTop = head + m.header + notesHeight + gap
+    local barTop = messageTop + m.header + gap
+    return { notes = head + m.header, message = messageTop, bar = barTop, height = barTop + m.button + pad + 28 }
+  end
+  local height = below(teamHead).height
 
   local window = kit.window({ name = NAME, title = "Edit boss", width = width, height = height, strata = "DIALOG" })
   local body = window.body
@@ -130,23 +138,37 @@ function AssignEdit.new(kit, callbacks)
 
   local addButton = kit.button(body, "Add job", { width = 90 })
   addButton:SetPoint("TOPLEFT", pad, -addTop)
-  local notesLabel = kit.label(body, "NOTES", { color = colors.muted, width = 200 })
+  local notesLabel = kit.label(body, "GLOBAL NOTES", { color = colors.muted, width = 200 })
   notesLabel:SetPoint("TOPLEFT", pad + gap, -notesHead)
   local notes = kit.textArea(body, inner, notesHeight)
   notes.region:SetPoint("TOPLEFT", pad, -notesTop)
   notes.edit:SetMaxLetters(Assign.MAX_NOTES)
+  local teamLabel = kit.label(body, "", { color = colors.muted, width = inner - gap * 2 })
+  local teamNotes = kit.textArea(body, inner, notesHeight)
+  teamNotes.edit:SetMaxLetters(Assign.MAX_NOTES)
   local message = kit.label(body, "", { width = inner, color = colors.warn })
-  message:SetPoint("TOPLEFT", pad, -messageTop)
   local saveButton = kit.button(body, "Save", { primary = true, width = 90 })
-  saveButton:SetPoint("TOPRIGHT", -pad, -barTop)
   local cancelButton = kit.button(body, "Cancel", { width = 80 })
-  cancelButton:SetPoint("TOPRIGHT", -pad - 90 - gap, -barTop)
   local removeButton = kit.button(body, "Remove boss", { width = 100 })
-  removeButton:SetPoint("TOPLEFT", pad, -barTop)
   local upButton = kit.button(body, "Move up", { width = 76 })
-  upButton:SetPoint("TOPLEFT", pad + 100 + gap, -barTop)
   local downButton = kit.button(body, "Move down", { width = 86 })
-  downButton:SetPoint("TOPLEFT", pad + 176 + gap * 2, -barTop)
+  local officers = { nameLabel, nameBox, jobHead, whoHead, list.frame, addButton, notesLabel, notes.region, removeButton, upButton, downButton }
+
+  -- The whole window, or only the team's notes.
+  local function place(whole)
+    local head = whole and teamHead or pad
+    local at = below(head)
+    for _, part in ipairs(officers) do part:SetShown(whole) end
+    teamLabel:SetPoint("TOPLEFT", pad + gap, -head)
+    teamNotes.region:SetPoint("TOPLEFT", pad, -at.notes)
+    message:SetPoint("TOPLEFT", pad, -at.message)
+    saveButton:SetPoint("TOPRIGHT", -pad, -at.bar)
+    cancelButton:SetPoint("TOPRIGHT", -pad - 90 - gap, -at.bar)
+    removeButton:SetPoint("TOPLEFT", pad, -at.bar)
+    upButton:SetPoint("TOPLEFT", pad + 100 + gap, -at.bar)
+    downButton:SetPoint("TOPLEFT", pad + 176 + gap * 2, -at.bar)
+    window.frame:SetHeight(at.height)
+  end
 
   function paint()
     for index, job in ipairs(draft.jobs) do
@@ -167,14 +189,30 @@ function AssignEdit.new(kit, callbacks)
     list.setContentHeight(#draft.jobs * rowHeight)
   end
 
+  local function copy(sheet)
+    local mine = { id = sheet.id, raid = sheet.raid, name = sheet.name, notes = sheet.notes, at = sheet.at, jobs = {} }
+    for i, job in ipairs(sheet.jobs) do mine.jobs[i] = { id = job.id, label = job.label, who = job.who } end
+    local team = sheet.team
+    mine.team = team and { id = team.id, name = team.name, notes = team.notes, at = team.at } or nil
+    return mine
+  end
   function self.open(sheet)
-    draft = { id = sheet.id, raid = sheet.raid, name = sheet.name, order = sheet.order, notes = sheet.notes, at = sheet.at, jobs = {} }
-    for i, job in ipairs(sheet.jobs) do draft.jobs[i] = { id = job.id, label = job.label, who = job.who } end
+    local team, whole = sheet.team, sheet.whole ~= false
+    draft = copy(sheet)
+    draft.before = copy(sheet)
     force = false
     chooser.close()
-    window.setTitle("Edit " .. (string.gsub(sheet.name, "|", "||")))
+    place(whole)
+    window.setTitle((whole and "Edit " or "Team notes for ") .. (string.gsub(sheet.name, "|", "||")))
     nameBox:SetText(sheet.name)
     notes.edit:SetText(sheet.notes)
+    teamLabel:SetShown(team ~= nil)
+    teamNotes.region:SetShown(team ~= nil)
+    teamNotes.edit:SetText(team and team.notes or "")
+    if team then
+      local shade = ns.UI.AssignWindow.SHADES[team.color] or ns.UI.AssignWindow.SHADES.green
+      teamLabel:SetText("TEAM NOTES: " .. Kit.colored(shade.notes, (string.gsub(string.upper(team.name), "|", "||"))))
+    end
     message:SetText("")
     paint()
     list.scrollTo(0)
@@ -191,6 +229,7 @@ function AssignEdit.new(kit, callbacks)
   end))
   saveButton:SetScript("OnClick", kit.safe(function()
     draft.name, draft.notes = nameBox:GetText() or "", notes.edit:GetText() or ""
+    if draft.team then draft.team.notes = teamNotes.edit:GetText() or "" end
     local done, why = callbacks.save(draft, force)
     if done then
       window.hide()
@@ -212,7 +251,7 @@ function AssignEdit.new(kit, callbacks)
   window.hide()
 
   self.window, self.chooser, self.isShown = window, chooser, window.isShown
-  self.parts = { name = nameBox, rows = rows, add = addButton, notes = notes, message = message, save = saveButton, cancel = cancelButton,
+  self.parts = { name = nameBox, rows = rows, add = addButton, notes = notes, teamLabel = teamLabel, teamNotes = teamNotes, message = message, save = saveButton, cancel = cancelButton,
     remove = removeButton, up = upButton, down = downButton }
   return self
 end

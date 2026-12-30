@@ -6,8 +6,8 @@ local FILES = { "core/Crc32", "core/Names", "core/Assign", "core/PriorityView", 
 local NOW = 1798500000
 
 return function(story)
-  story.describe("Assignments", "Who does what on each boss, for each raid team, laid out as the guild's own sheet: the boss, Tanks / Heals / Raid, "
-    .. "the job, the player on the color of their class, the notes. The leader presses Share with raid once; every change after that reaches "
+  story.describe("Assignments", "Who does what on each boss, for each raid team, laid out as the guild's own sheet, on the team's color: the boss, Tanks / Heals / Raid, "
+    .. "the job, the player on the color of their class, the notes for every team and under them the team's own. The leader presses Share with raid once; every change after that reaches "
     .. "everybody's addon about a second later.")
 
   -- who: "officer" (the leader who shared the plan) or a raider's name
@@ -47,7 +47,7 @@ return function(story)
     }, { settings = {} })
     windows.assign = ns.UI.AssignWindow.new(kit, {
       model = desk.model, rosterModel = desk.rosterModel, page = desk.page, showPage = desk.showPage, showRaid = desk.showRaid, showTeam = desk.showTeam,
-      jobLines = desk.jobLines, setName = desk.setName, playerLines = desk.playerLines,
+      jobLines = desk.jobLines, setName = desk.setName, playerLines = desk.playerLines, setColor = desk.setColor,
       edit = function(id) windows.edit.open(desk.sheet(id)) end,
     }, { dock = main.dock("assign") })
     windows.edit = ns.UI.AssignEdit.new(kit, {})
@@ -74,9 +74,16 @@ return function(story)
   windows.assign.chooser.close()
   game.fire(sonya.edit, "OnClick", "LeftButton")
   main.hide() -- (the edit window by itself: in the game it stands beside the plan)
-  story.snap("Edit: an officer changes a boss's jobs and notes")
+  story.snap("Edit: an officer changes a boss's jobs, the notes for every team and this team's own")
+  windows.edit.open({ id = "sonya", raid = "barrow", name = "Sonya Darkhallow", jobs = {}, notes = "", at = 0, whole = false, team = desk.sheet("sonya").team })
+  story.snap("Edit for the raid's leader who is no officer: this team's notes")
   windows.edit.close()
   main.open("assign")
+  windows.assign.reveal("chillhowl")
+  game.fire(windows.assign.parts.teamMenu, "OnClick", "LeftButton")
+  windows.assign.chooser.pick(windows.assign.chooser.shown()[2])
+  story.snap("The team's color, from the menu beside the teams")
+  windows.assign.chooser.close()
   desk.showPage("roster")
   story.snap("The roster of a team: class, main spec and off spec")
 

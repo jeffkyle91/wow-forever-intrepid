@@ -47,7 +47,7 @@ test("there are shared cases for both boxes", function()
   is_true(boxes.night and boxes.awards)
 end)
 
--- (the invites box, spec section 15, is read by the addon once it has its Invites tab, ADDON-006: until then its cases are the site's and the tool's)
+-- (the invites box, spec section 15, is read by the addon once it has its Invites tab, ADDON-008: until then its cases are the site's and the tool's)
 for _, case in ipairs(cases) do
   if CHECKS[case.box] then test("shared case " .. case.file, function()
     local text = read_file(FIXTURES .. case.file)

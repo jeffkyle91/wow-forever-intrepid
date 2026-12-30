@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { newExchangeId, readSingleEnvelope, WEB_PRODUCER } from '../../src/shared/lib/exchangeString.ts'
+import { signupRoster } from '../../src/shared/raids/signupSpec.ts'
 import { buildInvites, encodeInvites, inviteTeams, type InviteInput, type InvitesModel } from '../../src/features/scheduled-raids/inviteString.ts'
 
 // docs/spec/exchange-v0.md section 15; its fixture is the authority. Every name in it and here is invented.
@@ -65,6 +66,14 @@ describe('buildInvites', () => {
     const { model, text } = built()
     assert.equal(model.raid.size, 20)
     assert.doesNotMatch(text, /"c1"|uid|linked/)
+  })
+
+  it('has the role each signed up with for this raid, and the main spec for whoever has not answered', () => {
+    const spec = { kind: 'off', className: 'Warrior', specialization: 'Arms', role: 'Melee' } as const
+    const answered = signupRoster(roster as Parameters<typeof signupRoster>[0], [{ id: 'u1', characterId: 'c1', status: 'accept', spec }, { id: 'u2', characterId: 'c2', status: 'accept' }])
+    const { model } = built((input) => ({ ...input, roster: answered }))
+    assert.deepEqual(model.players.map((entry) => entry.role), ['Melee', 'Healer', 'Ranged'])
+    assert.equal(built().model.players[0].role, 'Tank')
   })
 
   it('leaves the bench out when nobody is on it', () => assert.equal(built((input) => ({ ...input, lineup: { ...input.lineup, bench: [] } })).model.bench, undefined))

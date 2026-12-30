@@ -1,9 +1,10 @@
-// "Copy invite list" (ADDON-006): one team of a scheduled raid's lineup, as the invites string of docs/spec/exchange-v0.md section 15, which a leader
+// "Copy invite list" (ADDON-008): one team of a scheduled raid's lineup, as the invites string of docs/spec/exchange-v0.md section 15, which a leader
 // pastes into the addon's Invites tab. Everything comes from the lineup and the roster the page already holds; nothing is saved. Pure, so Node tests it.
 //
 // Who is on it:
 // - `players`: the characters in the team's lineup. Someone waiting for a lineup decision (overflow) is not in it yet, so they are left out and named.
 // - `bench`: the lineup size's assigned bench, one list for every team of that size, kept apart: the addon invites them only when the leader says so.
+// - The roster passed in has the class and role each signed up with for this raid (signupRoster), as the Groups tab does: an off-spec healer is a Healer.
 // - The game invites by full name, so a character with no surname on the roster goes in the list (the leader sees who is missing) but is named in a
 //   warning: the addon cannot invite them.
 

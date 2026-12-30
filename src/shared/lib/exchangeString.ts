@@ -1,6 +1,6 @@
 // The envelope of the exchange strings the addon and the Raid Desk pass by paste (docs/spec/exchange-v0.md sections 1 to 3): the CRC-32 that seals
 // them, the reader the app's importers share, and the writer the strings the app makes share (canonical JSON in an envelope). The night string
-// (features/loot/nightString.ts) and the invites string (features/scheduled-raids/inviteString.ts, ADDON-006) are written with it; the drop list
+// (features/loot/nightString.ts) and the invites string (features/scheduled-raids/inviteString.ts, ADDON-008) are written with it; the drop list
 // import (LOOT-008) reads drops strings with readEnvelopes, and the award import (LOOT-005) awards strings.
 //
 // The Python reference reader (addon/tools/exchange_fixtures.py) and the addon's Lua reader give the same answers on every case of

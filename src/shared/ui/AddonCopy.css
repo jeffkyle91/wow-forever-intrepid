@@ -1,4 +1,4 @@
-/* The dialogs that copy a string for the addon: Copy for addon (features/loot, ADDON-002) and Copy invite list (features/scheduled-raids, ADDON-006). The form is the same .modal-form as Record loot; these are its few extras, in the same colors. */
+/* The dialogs that copy a string for the addon: Copy for addon (features/loot, ADDON-002) and Copy invite list (features/scheduled-raids, ADDON-008). The form is the same .modal-form as Record loot; these are its few extras, in the same colors. */
 .addon-copy-intro { margin: 0; color: #526158; font-size: 11px; line-height: 1.45; }
 .addon-copy-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; color: #526158; font-size: 11px; line-height: 1.45; }
 .addon-copy-counts { color: #626e7b; }

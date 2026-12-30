@@ -212,7 +212,7 @@ function InvitationTable({ report, rows, loading, error, retry }: { report: Snap
             <td>{account.displayName ?? 'Not recorded'}</td>
             <td>{characterName(invitationCharacter, Boolean(account.invitationMainId))}</td>
             <td>{account.invited ? `Invited${account.invitationOrder === null ? '' : ` · #${account.invitationOrder + 1}`}` : 'Not invited'}</td>
-            <td>{characterName(signupCharacter, Boolean(account.signup))}</td>
+            <td>{characterName(signupCharacter, Boolean(account.signup))}{account.signup?.spec && <> · {account.signup.spec.specialization} {account.signup.spec.className} ({account.signup.spec.kind === 'off' ? 'off-spec' : 'main spec'})</>}</td>
             <td>{account.signup ? `${account.signup.status}${account.signup.benchKind === 'self' ? ' · voluntary bench' : ''}` : 'No response'}</td>
           </tr>)}
           {!rows.length && !notWritten && <EmptyRow colSpan={5} title="No captured invitations or sign-ups" detail="No account response records were present in this snapshot." />}

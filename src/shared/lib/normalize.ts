@@ -34,6 +34,7 @@ const requestStatuses: readonly unknown[] = ['pending', 'approved', 'rejected'] 
 // A role the UI does not know (anything but Tank, Healer, Melee or Ranged) is passed through as a string.
 export function normalizePlayer(id: string, data: RawDoc): PlayerRecord | null {
   if (!id || !isText(data.name)) return null
+  if (data.offSpecialization !== undefined && (!isText(data.offSpecialization) || !data.offSpecialization)) return null
   const player = { ...data, id, className: text(data.className), specialization: text(data.specialization), role: text(data.role) } as PlayerRecord
   if (data.linkedUid != null && !isText(data.linkedUid)) delete player.linkedUid
   if (data.mainId != null && !isText(data.mainId)) delete player.mainId

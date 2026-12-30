@@ -4,6 +4,7 @@ import type { Role } from '../../shared/game/classes.ts'
 import type { PlayerRecord } from '../../shared/game/players.ts'
 import type { RaidInvitation } from '../../shared/raids/planning.ts'
 import type { RaidSignup, SignupStatus } from '../../raidSignups.ts'
+import { signupCharacter } from '../../shared/raids/signupSpec.ts'
 
 /** The role columns, in the order the team cards list roles (RAID-012): Tanks, Healers, Ranged, Melee. Only an Accept response goes in a column. */
 export const boardColumns = [
@@ -25,7 +26,7 @@ export const boardSections = [
 export type BoardSectionKey = typeof boardSections[number]['key']
 
 /** One name on the board: the character the member responded with (or, for Not responded, their invited main), and the main's name when that character is an alt. */
-export type BoardEntry = { uid: string; character: PlayerRecord; mainName?: string }
+export type BoardEntry = { uid: string; character: PlayerRecord; mainName?: string; specKind?: 'main' | 'off' }
 export type BoardClassGroup = { className: string; entries: BoardEntry[] }
 export type BoardColumn = { role: Role; label: string; count: number; classes: BoardClassGroup[] }
 export type BoardSection = { key: BoardSectionKey; label: string; entries: BoardEntry[] }
@@ -44,19 +45,20 @@ const byName = (a: BoardEntry, b: BoardEntry) => a.character.name.localeCompare(
 
 export function signupBoard(responses: readonly RaidSignup[], invitations: readonly RaidInvitation[], roster: readonly PlayerRecord[]): SignupBoard {
   const characters = new Map(roster.map((character) => [character.id, character]))
-  const entry = (uid: string, character: PlayerRecord): BoardEntry => {
+  const entry = (uid: string, character: PlayerRecord, specKind?: 'main' | 'off'): BoardEntry => {
     const main = character.mainId && character.mainId !== character.id ? characters.get(character.mainId) : undefined
     // The roster's own rule for an alt (shared/game/alts.ts): it links to a main that exists and is not itself an alt.
-    return main && !main.mainId ? { uid, character, mainName: main.name } : { uid, character }
+    return { uid, character, ...(main && !main.mainId ? { mainName: main.name } : {}), ...(specKind ? { specKind } : {}) }
   }
   const accepted = new Map<Role, BoardEntry[]>(boardColumns.map(({ role }) => [role, []]))
   const listed = new Map<BoardSectionKey, BoardEntry[]>(boardSections.map(({ key }) => [key, []]))
   let unshown = 0
   for (const response of responses) {
-    const character = characters.get(response.characterId)
+    const original = characters.get(response.characterId)
+    const character = original && signupCharacter(original, response)
     const list = response.status === 'accept' ? character && accepted.get(character.role) : listed.get(response.status)
     if (!character || !list) { unshown += 1; continue }
-    list.push(entry(response.id, character))
+    list.push(entry(response.id, character, response.spec?.kind))
   }
   // An invitation names the member's account and their main. The main shown is the account's current linked main, as the workbench's available roster does.
   const responded = new Set(responses.map((response) => response.id))

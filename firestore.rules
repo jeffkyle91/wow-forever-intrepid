@@ -1199,10 +1199,16 @@ service cloud.firestore {
       match /roster/{playerId} {
         allow read: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member']);
         allow create: if isGuildLeader(guildId) && rosterDependencyWritesAllowed(guildId) && hasValidRosterLink(guildId, playerId)
+          && !('offSpecialization' in request.resource.data)
           && validRosterAfterDeletion(guildId, playerId, {}, request.resource.data);
         allow update: if isGuildLeader(guildId)
           && rosterDependencyWritesAllowed(guildId)
           && hasValidRosterLink(guildId, playerId)
+          && (!('offSpecialization' in request.resource.data)
+            || (request.resource.data.offSpecialization is string
+              && request.resource.data.offSpecialization == resource.data.get('offSpecialization', null)
+              && request.resource.data.get('className', null) == resource.data.get('className', null)
+              && request.resource.data.offSpecialization != request.resource.data.get('specialization', null)))
           && validRosterAfterDeletion(guildId, playerId, resource.data, request.resource.data)
           && releasesPreviousMemberLink(guildId, playerId);
         allow delete: if false;

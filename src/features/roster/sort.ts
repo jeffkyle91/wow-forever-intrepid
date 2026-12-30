@@ -1,7 +1,7 @@
-export type SortKey = 'default' | 'name' | 'class' | 'specialization' | 'role' | 'team' | 'raiderType' | 'access' | 'publicComment' | 'leadershipComment'
+export type SortKey = 'default' | 'name' | 'class' | 'specialization' | 'offSpecialization' | 'role' | 'team' | 'raiderType' | 'access' | 'publicComment' | 'leadershipComment'
 export type SortDirection = 'asc' | 'desc'
 
-type PlayerLike = { id: string; name: string; surname?: string; className: string; specialization?: string; role: string; linkedUid?: string }
+type PlayerLike = { id: string; name: string; surname?: string; className: string; specialization?: string; offSpecialization?: string; role: string; linkedUid?: string }
 type SortValues<T> = (player: T, key: SortKey) => string | undefined
 
 export function sortRoster<T extends PlayerLike>(players: T[], key: SortKey, direction: SortDirection, teamOf: (playerId: string) => string | undefined, teamOrder: string[], extraValue?: SortValues<T>): T[] {
@@ -13,6 +13,7 @@ export function sortRoster<T extends PlayerLike>(players: T[], key: SortKey, dir
     if (key === 'name') return player.name
     if (key === 'class') return player.className
     if (key === 'specialization') return player.specialization
+    if (key === 'offSpecialization') return player.offSpecialization
     if (key === 'role') return player.role
     if (key === 'team') {
       const team = teamOf(player.id)

@@ -46,13 +46,14 @@ function RequirementRow({ requirement }: { requirement: RequirementResult }) {
   </li>
 }
 
-export function RaidCoveragePanel({ view, teams, groupNames, players, assignments, targets: providedTargets }: {
+export function RaidCoveragePanel({ view, teams, groupNames, players, assignments, targets: providedTargets, signupSpecs = false }: {
   view: RaidView
   teams: TeamOption[]
   groupNames: Record<FixedRaidGroup, string>
   players: CoverageMember[]
   assignments: Record<string, StandingTeam>
   targets?: CoverageTarget[]
+  signupSpecs?: boolean
 }) {
   const [selected, setSelected] = useState('')
   const targets = providedTargets ?? coverageTargets(view, teams, groupNames)
@@ -71,7 +72,7 @@ export function RaidCoveragePanel({ view, teams, groupNames, players, assignment
         <label>Team <select value={target.key} onChange={(event) => setSelected(event.target.value)}>{targets.map((entry) => <option key={entry.key} value={entry.key}>{entry.name}</option>)}</select></label>
         <span>{report.memberCount} assigned {report.memberCount === 1 ? 'player' : 'players'}</span>
       </div>
-      <p className="cov-note">Based on players assigned to this team, not raid sign-ups. Available means an eligible provider is assigned, not that the spell is active or every player receives it. Talents are not tracked: talent effects show Potential unless the catalog assumes them for the assigned specialization. Party groups are not tracked, so party-only effects show Party Unknown. Separate requirements do not imply that all effects can be maintained simultaneously.</p>
+      <p className="cov-note">{signupSpecs ? 'Based on players assigned to this team, using their selected signup specs where available.' : 'Based on players assigned to this team, not raid sign-ups.'} Available means an eligible provider is assigned, not that the spell is active or every player receives it. Talents are not tracked: talent effects show Potential unless the catalog assumes them for the assigned specialization. Party groups are not tracked, so party-only effects show Party Unknown. Separate requirements do not imply that all effects can be maintained simultaneously.</p>
       {hidden > 0 && <p className="cov-note">{hidden} encounter-specific effects (resistance auras, totems and protection buffs) are not part of the standard checklist.</p>}
       {report.catalogErrors.length > 0
         ? <div className="cov-error" role="alert">

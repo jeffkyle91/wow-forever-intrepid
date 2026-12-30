@@ -7,6 +7,7 @@ import type { RaidSignup, SignupStatus } from '../../src/raidSignups.ts'
 import { effectiveRaidSignups } from '../../src/shared/raids/availability.ts'
 import { boardColumns, boardSections, signupBoard, type SignupBoard } from '../../src/features/scheduled-raids/signupGroups.ts'
 import { defaultRaidRowTab, raidRowTabs, tabForKey } from '../../src/features/scheduled-raids/rowTabs.ts'
+import { readSignupSpec, signupRoster } from '../../src/shared/raids/signupSpec.ts'
 
 // Ten specs, repeated: the 10-player pattern below gives one of each response to known roles and classes.
 const specs: Pick<PlayerRecord, 'className' | 'specialization' | 'role'>[] = [
@@ -62,6 +63,19 @@ function assertConsistent(board: SignupBoard) {
 }
 
 describe('the Signups board groups a raid by role, class and response', () => {
+  test('a saved off-spec drives the board and scheduled coverage without changing the standing roster', () => {
+    const { roster, invitations } = guild(10)
+    const player = roster[9]
+    const response: RaidSignup = { id: player.linkedUid!, characterId: player.id, status: 'accept', spec: { kind: 'off', className: 'Warrior', specialization: 'Protection', role: 'Tank' } }
+    const projected = signupRoster(roster, [response])
+    assert.equal(projected[9].role, 'Tank')
+    assert.equal(projected[9].specialization, 'Protection')
+    assert.equal(roster[9].specialization, 'Fury')
+    assert.equal(column(signupBoard([response], invitations, roster), 'Tanks').count, 1)
+    assert.equal(readSignupSpec({ ...response.spec, role: 'Unknown' }), null)
+    const absent = effectiveRaidSignups([response], [{ id: 'absence', userId: response.id, startDate: '2090-01-01', endDate: '2090-01-01', displayName: 'Invented', createdAt: null }], roster, '2090-01-01')
+    assert.deepEqual(absent[0].spec, response.spec)
+  })
   test('10 players: one of each response, with the role columns split by class', () => {
     const { roster, invitations } = guild(10)
     const board = signupBoard(respond(roster, (index) => pattern[index]), invitations, roster)

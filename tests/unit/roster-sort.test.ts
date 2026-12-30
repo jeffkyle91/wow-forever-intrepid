@@ -76,6 +76,16 @@ describe('sortRoster', () => {
     assert.deepEqual(sortRoster(players, 'access', 'desc', () => undefined, []).map((p) => p.name), ['Isolde', 'tamsin', 'Rorik'])
   })
 
+  it('sorts off-specs in both directions with unset values last', () => {
+    const players = [
+      { ...roster[0], offSpecialization: 'Fury' },
+      { ...roster[1], offSpecialization: 'Holy' },
+      { ...roster[2] },
+    ]
+    assert.deepEqual(sortRoster(players, 'offSpecialization', 'asc', () => undefined, []).map((p) => p.name), ['Rorik', 'Isolde', 'tamsin'])
+    assert.deepEqual(sortRoster(players, 'offSpecialization', 'desc', () => undefined, []).map((p) => p.name), ['Isolde', 'Rorik', 'tamsin'])
+  })
+
   it('keeps alts directly under their main when sorting by a different class', () => {
     const players = [
       { id: 'm1', name: 'Aldric', className: 'Warrior', role: 'Tank' },

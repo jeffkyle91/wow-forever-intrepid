@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatRaidTime, isRaidCancelled, raidTimeOf, type PlayerRecord } from '../../guildApi'
-import { saveRaidSignup, signupLabels, signupStatuses, subscribeRaidSignups, type RaidSignup, type SignupStatus } from '../../raidSignups'
+import { saveRaidSignup, signupLabels, signupStatuses, subscribeRaidSignups, type RaidSignup, type SignupSpecChoice, type SignupStatus } from '../../raidSignups'
 import type { TabContext } from '../tabs/types'
 import { Modal } from '../ui/Modal'
 import { signupCharacters } from './roster'
@@ -43,8 +43,8 @@ export function RaidSignupModal({ raidId, close, live, onEdit }: { raidId: strin
       {readError ? <p role="alert">{readError}</p> : signups === null ? <p role="status">Loading sign-ups…</p> : <>
         {!showingPreview ? <>
         {unavailable && <p role="status">You are marked unavailable: <strong>Absent</strong>. Edit or remove all unavailable events so none cover this raid date to change your response. Your response will remain Absent until you choose another response.</p>}
-        {mine && !unavailable && <p role="status">Your saved response: <strong>{signupLabels[mine.status]}</strong> · {live.data.roster.find((player) => player.id === mine.characterId)?.name ?? 'Character no longer on roster'}</p>}
-        {characters.length ? <SignupForm key={`${live.identity.uid}:${mine?.characterId ?? ''}:${mine?.status ?? ''}`} raidId={raidId} live={live} characters={characters} mine={mine} closed={Boolean(closed) || unavailable} />
+        {mine && !unavailable && <p role="status">Your saved response: <strong>{signupLabels[mine.status]}</strong> · {live.data.roster.find((player) => player.id === mine.characterId)?.name ?? 'Character no longer on roster'}{mine.spec && ` · ${mine.spec.specialization} ${mine.spec.className} (${mine.spec.kind === 'off' ? 'off-spec' : 'main spec'})`}</p>}
+        {characters.length ? <SignupForm key={`${live.identity.uid}:${mine?.characterId ?? ''}:${mine?.status ?? ''}:${JSON.stringify(mine?.spec ?? null)}`} raidId={raidId} live={live} characters={characters} mine={mine} closed={Boolean(closed) || unavailable} />
           : <p>A Guild Leader must link your account to a main character before you can sign up.</p>}
         <button type="button" className="button button-secondary" disabled={live.feedback.busy} onClick={() => setPreview(true)}>View scheduled roster</button>
         </> : <>
@@ -61,10 +61,12 @@ export function RaidSignupModal({ raidId, close, live, onEdit }: { raidId: strin
 
 function SignupForm({ raidId, live, characters, mine, closed }: { raidId: string; live: TabContext; characters: PlayerRecord[]; mine?: RaidSignup; closed: boolean }) {
   const [characterId, setCharacterId] = useState(mine?.characterId ?? characters[0].id)
+  const [specChoice, setSpecChoice] = useState<SignupSpecChoice>(mine?.spec ? 'saved' : 'main')
   const [error, setError] = useState('')
   const saving = useRef(false)
   const { busy, setBusy, setNotice, setMutationError } = live.feedback
   const characterValid = characters.some((player) => player.id === characterId)
+  const character = characters.find((player) => player.id === characterId)
 
   async function save(status: SignupStatus) {
     if (busy || closed || saving.current) return
@@ -73,7 +75,7 @@ function SignupForm({ raidId, live, characters, mine, closed }: { raidId: string
     setBusy(true)
     setError('')
     try {
-      await saveRaidSignup(raidId, live.identity.uid, characterId, status)
+      await saveRaidSignup(raidId, live.identity.uid, characterId, status, specChoice)
       setMutationError('')
       setNotice('Raid response saved.')
     } catch (failure) {
@@ -87,15 +89,23 @@ function SignupForm({ raidId, live, characters, mine, closed }: { raidId: string
   }
 
   return <div className="raid-signup-form">
-    <label>Character<select value={characterId} onChange={(event) => setCharacterId(event.target.value)} disabled={busy || closed}>
+    <label>Character<select value={characterId} onChange={(event) => { setCharacterId(event.target.value); setSpecChoice('main') }} disabled={busy || closed}>
       {!characterValid && <option value={characterId}>Choose a linked character</option>}
       {characters.map((player, index) => <option key={player.id} value={player.id}>{player.name}{index === 0 ? ' (Main)' : ' (Alt)'}</option>)}
     </select></label>
+    {character && <label>Raid specialization<select value={specChoice} onChange={(event) => {
+      const choice = event.target.value
+      if (choice === 'main' || choice === 'off' || choice === 'saved') setSpecChoice(choice)
+    }} disabled={busy || closed}>
+      {mine?.characterId === characterId && mine.spec && <option value="saved">Saved: {mine.spec.specialization} {mine.spec.className} ({mine.spec.kind === 'off' ? 'off-spec' : 'main spec'})</option>}
+      <option value="main">Main spec: {character.specialization || 'Not set'} ({character.role})</option>
+      {character.offSpecialization && <option value="off">Off-spec: {character.offSpecialization}</option>}
+    </select></label>}
     <div className="raid-signup-responses" role="group" aria-label="Save your raid response">
       {signupStatuses.map((status) => <button type="button" key={status}
         className="button button-secondary raid-response-button"
         data-response={status}
-        aria-pressed={mine?.characterId === characterId && mine.status === status}
+        aria-pressed={mine?.characterId === characterId && mine.status === status && (mine.spec ? specChoice === 'saved' : specChoice === 'main')}
         disabled={busy || closed || !characterValid}
         onClick={() => void save(status)}>{signupLabels[status]}</button>)}
     </div>

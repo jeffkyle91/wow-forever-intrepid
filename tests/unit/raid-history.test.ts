@@ -270,6 +270,13 @@ describe('published raid history helpers', () => {
     assert.equal(row.account.signup?.benchKind, 'self')
   })
 
+  it('reads a captured signup specialization and rejects malformed choices', () => {
+    const raw = { uid: 'account-a', displayName: 'Invented', invited: false, invitationOrder: null, invitationMainId: null,
+      signup: { characterId: 'char-a', status: 'accept', spec: { kind: 'off', className: 'Warrior', specialization: 'Protection', role: 'Tank' } } }
+    assert.deepEqual(readSnapshotAccount('account-a', raw).signup?.spec, raw.signup.spec)
+    assert.throws(() => readSnapshotAccount('account-a', { ...raw, signup: { ...raw.signup, spec: { ...raw.signup.spec, role: 'invalid' } } }), SnapshotDataError)
+  })
+
   it('rejects incomplete manifests, lineups, characters, and account records', () => {
     assert.throws(() => readSnapshotManifest('raid-a', { ...manifestRaw(), capturedAt: undefined }), SnapshotDataError)
     assert.throws(() => readSnapshotLineup(10, { ...lineupRaw(10), teams: [] }), SnapshotDataError)

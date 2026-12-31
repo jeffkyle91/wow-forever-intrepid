@@ -1,9 +1,13 @@
-IM1:invites:j:601:{"schema":1,"id":"i-4hq8zt02mc","at":1798664400,"by":"Raid
-Desk/web","raid":{"id":"raid-1230","date":"2026-12-30","name":"Wednesday Tes
-t Night","size":20},"team":"Green Team","players":[{"name":"Jorren","surname
-":"Ashvale","class":"Warrior","role":"Tank"},{"name":"Mirelle","surname":"Du
-nmore","class":"Priest","role":"Healer"},{"name":"Tobin","surname":"Ashvale"
-,"class":"Rogue","role":"Melee"},{"name":"Zo\u00eb","surname":"\u00c6rinwald
-","class":"Mage","role":"Ranged"},{"name":"Pell","class":"Hunter","role":"Ra
-nged"}],"bench":[{"name":"Bram","surname":"Tollet","class":"Paladin","role":
-"Healer"}]}:7f9f5bc6
+IM1:invites:j:944:{"schema":1,"id":"i-4hq8zt02mc","at":1798664400,"by":"Raid
+Desk/web","lists":[{"raid":{"id":"raid-1230","date":"2026-12-30","name":"Wed
+nesday Test Night","size":40},"team":"Brown Team","players":[{"name":"Bram",
+"surname":"Tollet","class":"Paladin","role":"Healer"},{"name":"Jorren","surn
+ame":"Ashvale","class":"Warrior","role":"Tank"},{"name":"Mirelle","surname":
+"Dunmore","class":"Priest","role":"Healer"}]},{"raid":{"id":"raid-1230","dat
+e":"2026-12-30","name":"Wednesday Test Night","size":20},"team":"Green Team"
+,"players":[{"name":"Jorren","surname":"Ashvale","class":"Warrior","role":"T
+ank"},{"name":"Mirelle","surname":"Dunmore","class":"Priest","role":"Healer"
+},{"name":"Tobin","surname":"Ashvale","class":"Rogue","role":"Melee"},{"name
+":"Zo\u00eb","surname":"\u00c6rinwald","class":"Mage","role":"Ranged"},{"nam
+e":"Pell","class":"Hunter","role":"Ranged"}],"bench":[{"name":"Bram","surnam
+e":"Tollet","class":"Paladin","role":"Healer"}]}]}:1eec659b

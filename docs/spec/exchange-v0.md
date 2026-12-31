@@ -652,7 +652,7 @@ A **player**, on the team or on the bench:
 
 ### 15.2 What the addon does with it
 
-The addon keeps the lists of the last string pasted and matches them with the group, and with whispers, on the full name only (section 2). It never invites anyone because of the string alone: the leader picks one list, which turns the whisper answers on, or presses a player's Invite. "inv" and "invite" count, with nothing else in the whisper. A player on the picked list gets an invite; the bench, a player of another list of the night and a guildmate on none of them get a whisper that says so, and an Invite button for the leader. The answers end when the leader turns them off and with the raid's day.
+The addon keeps the lists of the last string pasted and matches them with the group, and with whispers, on the full name only (section 2). It never invites anyone because of the string alone: the leader picks one list, which turns the whisper answers on, or presses a player's Invite. "inv" and "invite" count, with nothing else in the whisper. A player on the picked list gets an invite; the bench, a player of the raid's other team or of a later raid, and any other guildmate get a whisper that says so, and an Invite button for the leader. The answers end when the leader turns them off and with the raid's day.
 
 ### 15.3 Tests
 

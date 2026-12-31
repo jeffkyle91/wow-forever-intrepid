@@ -277,6 +277,20 @@ test("raid chat: people with the same job together, nobody's jobs left out, ever
     end
   end
   deep_eq(Assign.noteLines({ name = "A|B", notes = "one | two\n\nthree" }), { "A/B - one / two", "A/B - three" })
+  -- twenty healers with the same job: on several lines, each with the job's words, and everybody named once
+  local crowd = { name = "Onyxia", jobs = {} }
+  who = {}
+  for i = 1, 20 do
+    crowd.jobs[i] = { id = "h" .. i, label = "Heals the raid" }
+    who["h" .. i] = string.format("Placeholder Surname%02d", i)
+  end
+  lines = Assign.jobLines(crowd, who)
+  for _, line in ipairs(lines) do
+    is_true(#line <= Assign.CHAT)
+    eq(string.sub(line, 1, 25), "Onyxia - Heals the raid: ")
+  end
+  all = table.concat(lines, " ")
+  for i = 1, 20 do eq(select(2, string.gsub(all, string.format("Surname%02d", i), "")), 1) end
 end)
 
 test("long text is cut between characters, never inside one", function()

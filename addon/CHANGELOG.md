@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Every guild member gets the boss plans, and nobody outside the guild can ask for them** (build 0.0.66, ADDON-007 as proposed; found in the review before the CurseForge update). For everyone who installs the addon. No new files, so `/reload` is enough after 0.0.61 or 0.0.62; coming from an older build, **restart the game**. Not tried in the game yet.
+  - **An officer's addon sends the plans to everyone who logs in without them.** Until now it answered only the first member with the same old copy, and the next ones, every new install among them, kept an empty tab until an officer logged in or changed something.
+  - **Just after a login, before the game has listed the guild, nobody is sent the plans.** A guildmate's addon gets its answer a few seconds later; somebody outside the guild gets none. Until now an addon message made for it could read the names and notes in those seconds.
+  - **Post keeps every line within what chat takes** when many people have the same job.
+  - (0.0.63 to 0.0.65 are builds of the raid invites and the roll call that were never given out.)
+
 - **Team notes and team colors in Assignments** (build 0.0.62, ADDON-007 as proposed; asked for by the loot owner on 2026-12-29). For officers and raid leaders, who write them, and for every raider, who reads them. No new files, so `/reload` is enough after 0.0.61; coming from an older build, **restart the game**. Everything planned in 0.0.61 stays. Not tried in the game yet.
   - **Edit has two boxes: Global notes**, the same for every team, **and Team notes** for the team whose tab is open. On the plan a team's notes stand under the global ones, in the team's color with a bar beside them. Everyone can read every team's.
   - **The raid's leader and assistants can write the team notes** of the plan their raid uses, as they can put names in it. Their Edit shows that box alone.

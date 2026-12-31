@@ -54,6 +54,7 @@ AssignSync.SETTLE = 10 -- seconds after the last change before the guild hears o
 AssignSync.KEEP = 12 * 3600 -- seconds a shared plan is kept over a /reload
 AssignSync.TRUST = 30 -- seconds an officer's rank is kept before the guild roster is read again
 AssignSync.DOUBT = 5 -- the same for somebody who is none
+AssignSync.LISTED_WAIT, AssignSync.LISTED_TRIES = 5, 3 -- seconds, and how often, an answer waits for the game to list the guild
 AssignSync.MAX_PARTS = 60
 
 local THROTTLED, LOCKDOWN = 3, 11 -- Enum.SendAddonMessageResult
@@ -289,7 +290,9 @@ function AssignSync.new(context)
 
   local lastHello, helloToken, answerToken = nil, 0, 0
   local heardDigest = {} -- digest -> true: an officer said it
-  local asked, answered = {}, {} -- "<theirs>/<ours>" -> true: asked for or answered already, again would change nothing
+  local asked = {} -- "<theirs>/<ours>" -> true: asked for already, again would change nothing
+  local answered = {} -- "<who>/<theirs>/<ours>" -> true: answered already. Only for officers with plans, who answer back: two copies that
+  -- never become the same would go on for ever. Members, and officers with nothing yet, are answered each time they log in.
   local function amOfficer() return officer(myName()) end
 
   local function hello()
@@ -336,12 +339,13 @@ function AssignSync.new(context)
         end })
       end)
     end
-    if ours ~= "0" and not answered[pair] and amOfficer() then
+    local mark = theirs and digest ~= "0" and keyOf(sender) .. "/" .. pair or nil
+    if ours ~= "0" and not (mark and answered[mark]) and amOfficer() then
       answerToken = answerToken + 1
       local token = answerToken
       after(2 + 6 * random(), function()
         if token ~= answerToken then return end
-        answered[pair] = true
+        if mark then answered[mark] = true end
         hello()
       end)
     end
@@ -377,6 +381,16 @@ function AssignSync.new(context)
   -------------------------------------------------------------------------------------------------------------
 
   local function reply(plan, to) whisper(to, { notesText(plan), planText("S", plan) }) end
+
+  -- Answers `sender` only when they are a guildmate. Just after a login the game may not have listed the guild yet: then it asks again
+  -- a few times, and somebody it never lists gets no answer.
+  local function forGuildmate(sender, answer, tries)
+    local known = context.guildmate(sender)
+    if known == true then return answer() end
+    if known == nil and (tries or 0) < AssignSync.LISTED_TRIES then
+      after(AssignSync.LISTED_WAIT, function() forGuildmate(sender, answer, (tries or 0) + 1) end)
+    end
+  end
 
   -- The raid uses a plan: keep it, ask for what differs (what the group channel brings meanwhile is not asked for), and say what we hold.
   local wanted -- { sheets, names, notes (nil: not said) }: the checksums said last
@@ -459,19 +473,20 @@ function AssignSync.new(context)
       local plan = active()
       if mine(plan) then whisper(sender, { notesText(plan), planText("A", plan) }) end
     elseif kind == "W" and byWhisper then
-      if context.guildmate(sender) == false then return end
-      local texts = {}
-      for _, id in ipairs(store.book(rest)) do
-        for _, message in ipairs(documentMessages(id)) do texts[#texts + 1] = message end
-      end
-      texts[#texts + 1] = "E" .. V .. "~" .. rest
-      whisper(sender, texts, rest)
+      forGuildmate(sender, function()
+        local texts = {}
+        for _, id in ipairs(store.book(rest)) do
+          for _, message in ipairs(documentMessages(id)) do texts[#texts + 1] = message end
+        end
+        texts[#texts + 1] = "E" .. V .. "~" .. rest
+        whisper(sender, texts, rest)
+      end)
     elseif kind == "E" and byWhisper then
       if pulling and pulling.books and keyOf(pulling.from) == keyOf(sender) and pulling.books[pulling.at] == rest then askNext() end
     elseif kind == "H" and chat == "GUILD" then
       if string.find(rest, "^%x+$") then onHello(rest, sender) end
     elseif kind == "Q" and byWhisper then
-      if context.guildmate(sender) ~= false then sendIndex(sender) end
+      forGuildmate(sender, function() sendIndex(sender) end)
     elseif kind == "I" and byWhisper then
       local seq, total, part = string.match(rest, "^(%d+)~(%d+)~(.*)$")
       if seq then onIndex(tonumber(seq), tonumber(total), part, sender) end

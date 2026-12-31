@@ -33,7 +33,10 @@ local function scene_(options)
       store = mine.store, saved = mine.db.assign,
       officer = function(who) return scene.officers[who] == true and not scene.strangers[name] end,
       leads = function(who) return scene.leaders[who] == true end,
-      guildmate = function(who) return not scene.strangers[who] and not scene.strangers[name] end,
+      guildmate = function(who)
+        if scene.unlisted then return nil end -- (as after a login: the game has not listed the guild yet)
+        return not scene.strangers[who] and not scene.strangers[name]
+      end,
       members = function()
         local names = {}
         for _, client in ipairs(scene.world.clients) do
@@ -400,5 +403,78 @@ test("what 0.0.61 reads of a shared plan is unchanged: the same A and S messages
     seen.last = kind
   end
   is_true(seen.A and seen.S)
+  scene.clean()
+end)
+
+test("everybody who logs in with the same old copy gets the plans, one after the other, a new officer too; then it is quiet", function()
+  local scene = scene_()
+  local officer = scene.add("Jorren Ashvale", { officer = true, alone = true })
+  officer.store.setName("blue", "barrow", "sonya", "t1", "Mirelle Dunmore")
+  officer.store.setPlayer("Mirelle Dunmore", { class = "WARRIOR", main = "Protection", team = "blue" })
+  scene.world.advance(300)
+  local late = {}
+  for i, name in ipairs({ "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Wren Calloway", "Orrin Vale" }) do -- (all with nothing)
+    late[i] = scene.add(name, { alone = true, officer = i >= 4 })
+    scene.world.advance(200)
+    eq(t1(late[i]), "Mirelle Dunmore")
+    eq(late[i].store.digest(), officer.store.digest())
+  end
+  -- several at once: the officers say it a few times at most, not once for each
+  local hellos = 0
+  for _, mine in ipairs(scene.clients) do hellos = hellos + mine.sync.stats().hellos end
+  local many = {}
+  for i = 1, 20 do many[i] = scene.add("Raider Placeholder" .. i, { alone = true }) end
+  scene.world.advance(400)
+  for _, mine in ipairs(many) do eq(mine.store.digest(), officer.store.digest()) end
+  local after = 0
+  for _, mine in ipairs(scene.clients) do after = after + mine.sync.stats().hellos end
+  is_true(after - hellos - #many <= 9) -- (three officers, one each half a minute at most)
+  -- one who comes back with the old copy gets it again
+  local back = scene.add("Bram Tollet", { client = late[2].joined, alone = true })
+  scene.world.advance(200)
+  eq(back.store.digest(), officer.store.digest())
+  local sends = scene.world.sends
+  scene.world.advance(1800)
+  eq(scene.world.sends, sends)
+  scene.clean()
+end)
+
+test("while the game has not listed the guild, nobody is sent the plans; a guildmate gets them once it has", function()
+  local scene = scene_()
+  local officer = scene.add("Jorren Ashvale", { officer = true })
+  scene.add("Mirelle Dunmore")
+  scene.add("Tavian Holt", { guild = false })
+  scene.world.advance(100)
+  officer.store.setName("blue", "barrow", "sonya", "t1", "Bram Tollet")
+  officer.store.setTeamNotes("blue", "barrow", "sonya", "Ours alone")
+  scene.world.advance(100)
+  local function ask(name)
+    local from = #scene.world.delivered
+    for _, text in ipairs({ "Q~1", "W~1~t.blue.barrow", "W~1~n.blue.barrow" }) do officer.game.send("CHAT_MSG_ADDON", "IMAsn1", text, "WHISPER", name) end
+    return function()
+      local got = 0
+      for i = from + 1, #scene.world.delivered do
+        local delivery = scene.world.delivered[i]
+        if delivery.to == name and string.find(delivery.text, "^[DI]~") then got = got + 1 end
+      end
+      return got
+    end
+  end
+  scene.unlisted = true
+  local guildmate, stranger = ask("Mirelle Dunmore"), ask("Tavian Holt")
+  scene.world.advance(4)
+  eq(guildmate(), 0)
+  eq(stranger(), 0)
+  scene.unlisted = false
+  scene.world.advance(20)
+  eq(guildmate(), 3)
+  eq(stranger(), 0)
+  -- never listed: they are never answered
+  scene.unlisted = true
+  guildmate = ask("Mirelle Dunmore")
+  scene.world.advance(60)
+  scene.unlisted = false
+  scene.world.advance(60)
+  eq(guildmate(), 0)
   scene.clean()
 end)

@@ -844,13 +844,15 @@ local function chatLines(head, text, separator)
 end
 
 -- The jobs of a boss for raid chat ("Sonya Darkhallow - Tank 1: Jorren Ashvale; Heals the raid: ..."), people with the same job
--- together. Jobs nobody has are left out.
+-- together, as many as fit on a line. Jobs nobody has are left out.
 function Assign.jobLines(boss, names)
   local pieces, at = {}, {}
+  local head = string.gsub(boss.name, "|", "/") .. " - "
   for _, job in ipairs(boss.jobs) do
     local name = names[job.id]
     if name then
-      if at[job.label] then
+      local before = at[job.label] and pieces[at[job.label]]
+      if before and #head + #before + #", " + #name <= Assign.CHAT then
         pieces[at[job.label]] = pieces[at[job.label]] .. ", " .. name
       else
         at[job.label] = #pieces + 1
@@ -858,7 +860,7 @@ function Assign.jobLines(boss, names)
       end
     end
   end
-  return chatLines(string.gsub(boss.name, "|", "/") .. " - ", pieces, "; ")
+  return chatLines(head, pieces, "; ")
 end
 
 -- The notes of a boss for raid chat: a line for each of theirs, longer ones in several. With `team` (its name) and `notes`, that team's

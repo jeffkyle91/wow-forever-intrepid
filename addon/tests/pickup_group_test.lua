@@ -60,6 +60,7 @@ local function group(guilds)
     for _, file in ipairs(tocFiles()) do game.load("IntrepidManager/" .. file, ns) end
     game.send("ADDON_LOADED", "IntrepidManager")
     game.send("PLAYER_ENTERING_WORLD", true, false)
+    player.ns = ns
     function player.say(text) env.SlashCmdList.INTREPIDMANAGER(text) end
     function player.output() return table.concat(game.printed, "\n") end
     -- presses the visible button with these words
@@ -225,6 +226,54 @@ test("a pass does not follow a player out of the run: a loading screen, a new le
     scene.rolls(5)
     eq(#scene[2].calls, 0)
   end
+end)
+
+-- the leader's plan of a boss with Mirelle on the first job, shared with the group by its button
+local MY_JOBS = "IntrepidManagerMyJobs"
+local function plan(scene)
+  local env = scene[1].game.env
+  local store = scene[1].ns.Assign.store(env.IntrepidManagerDB, { now = env.GetServerTime, me = function() return NAMES[1] end })
+  is_true(store.setName("blue", "barrow", "sonya", "t1", NAMES[2]))
+  is_true(store.setTeamNotes("blue", "barrow", "sonya", "Ours alone"))
+  scene[1].say("assign")
+  return scene[1].press("Share with raid")
+end
+local function docs(player)
+  local n = 0
+  for _ in pairs(player.game.env.IntrepidManagerDB.assign.docs or {}) do n = n + 1 end
+  return n
+end
+
+test("a stranger's boss plan opens no window and is not kept, and a stranger gets none of the guild's", function()
+  local scene = group(strangers())
+  is_true(plan(scene))
+  scene.wait(60)
+  eq(scene.see(MY_JOBS), "no,no,no,no")
+  for i = 2, 5 do
+    eq(docs(scene[i]), 0)
+    eq(scene[i].game.env.IntrepidManagerDB.assign.active, nil)
+  end
+  -- the others ask for all of it by whisper: only the officer's own guildmates would get an answer
+  local before = #scene.world.delivered
+  for i = 2, 5 do
+    for _, text in ipairs({ "Q~1", "W~1~t.blue.barrow", "W~1~n.blue.barrow", "W~1~b.barrow", "J~1" }) do
+      scene[1].game.send("CHAT_MSG_ADDON", "IMAsn1", text, text == "J~1" and "PARTY" or "WHISPER", NAMES[i])
+    end
+  end
+  scene.wait(20)
+  for i = before + 1, #scene.world.delivered do
+    local delivery = scene.world.delivered[i]
+    is_true(not (delivery.prefix == "IMAsn1" and string.find(delivery.text, "^[DI]")))
+  end
+  eq(scene.calls(), "0,0,0,0,0")
+  scene.clean()
+  -- the same in the guild's own group: everyone has the plan, and the one with a job sees it
+  scene = group()
+  is_true(plan(scene))
+  scene.wait(60)
+  eq(scene.see(MY_JOBS), "yes,no,no,no")
+  for i = 2, 5 do is_true(docs(scene[i]) > 0) end
+  scene.clean()
 end)
 
 test("messages a stranger makes up open nothing and answer nothing, in every channel", function()

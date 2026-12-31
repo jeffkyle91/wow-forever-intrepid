@@ -1,10 +1,10 @@
 # Exchange strings, v0 (ADDON-001)
 
-Status: **draft 13, 2026-12-31** (ADDON-008, proposed). Draft 13 makes the invites string hold every team of a night's raids (`lists`), where draft 12 had one team: nothing had read or published a string of draft 12 yet, so its schema stays 1. Draft 12 (2026-12-30) adds the invites string ([section 15](#15-the-invites-string-app-to-addon)), a new kind: no other string changes, and an addon or a page from before it answers E_KIND. Drafts 9 to 11 are on the addon's branches (ADDON-004, LOOT-016) and not here yet. Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
+Status: **draft 14, 2026-12-31** (RAID-005, proposed). Draft 14 adds the attendance string ([section 16](#16-the-attendance-string-addon-to-app)), a new kind: no other string changes. Draft 13 (2026-12-31, ADDON-008) makes the invites string hold every team of a night's raids (`lists`), where draft 12 had one team: nothing had read or published a string of draft 12 yet, so its schema stays 1. Draft 12 (2026-12-30) adds the invites string ([section 15](#15-the-invites-string-app-to-addon)), a new kind: no other string changes, and an addon or a page from before it answers E_KIND. Drafts 9 to 11 are on the addon's branches (ADDON-004, LOOT-016) and not here yet. Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
 Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side is built too: "Copy for addon" (#207) and the importer (#238, LOOT-005).
 
-This spec covers the two strings that stage v0 needs, the drops string of LOOT-008 ([section 14](#14-the-drops-string-addon-to-app)) and the invites string of ADDON-008 ([section 15](#15-the-invites-string-app-to-addon)):
+This spec covers the two strings that stage v0 needs, the drops string of LOOT-008 ([section 14](#14-the-drops-string-addon-to-app)) the invites string of ADDON-008 ([section 15](#15-the-invites-string-app-to-addon)) and the attendance string of RAID-005 ([section 16](#16-the-attendance-string-addon-to-app)):
 
 | String | Direction | Made by | Pasted into |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@ This spec covers the two strings that stage v0 needs, the drops string of LOOT-0
 | **awards** | addon to app, after the raid or after a boss | the addon's export window | the Raid Desk's importer (LOOT-005) |
 | **drops** | addon to app, after a raid night or a dungeon run | the addon's drops window (`/im drops`) | the Raid Desk's drop list import (LOOT-008) |
 | **invites** | app to addon, before the raid | the Raid Desk's "Copy invite list" button on a scheduled raid | the addon's Invites tab (`/im invites`) |
+| **attendance** | addon to app, after a raid | the addon's Attendance tab (`/im attendance`) | the Raid Desk's attendance editor (RAID-005) |
 
 Council messages, response buttons, timers, assignments, strategies and the list of items still owed from earlier nights get their own specs later. Readers ignore unknown fields ([section 9](#9-versioning)), so new fields never break an older reader.
 
@@ -30,7 +31,7 @@ IM1:<kind>:<encoding>:<length>:<payload>:<crc>
 | Part | Value |
 | --- | --- |
 | `IM1` | Fixed. "Intrepid Manager, envelope version 1." Changes only if the envelope itself changes. |
-| `kind` | `night`, `awards`, `drops` ([section 14](#14-the-drops-string-addon-to-app)) or `invites` ([section 15](#15-the-invites-string-app-to-addon)). |
+| `kind` | `night`, `awards`, `drops` ([section 14](#14-the-drops-string-addon-to-app)), `invites` ([section 15](#15-the-invites-string-app-to-addon)) or `attendance` ([section 16](#16-the-attendance-string-addon-to-app)). |
 | `encoding` | `j`: the payload is JSON ([section 3](#3-the-payload-json)). `jz` is reserved for a compressed form and is not defined. |
 | `length` | The number of characters in the payload, in decimal, without leading zeros. An empty payload has length `0`. |
 | `payload` | Exactly `length` characters. It may contain `:`. |
@@ -61,7 +62,7 @@ A reader (the addon's import box, the app's importer) runs these steps in order 
 6. Compute the CRC. A different value → **E_CHECKSUM**.
 7. Decode the payload ([section 3](#3-the-payload-json)). Anything that is not a JSON object, or that breaks the rules of section 3 → **E_PAYLOAD**.
 8. A `schema` the reader does not know → **E_SCHEMA**. A missing `schema` is E_PAYLOAD.
-9. Check the content ([section 5](#5-the-night-string-app-to-addon), [6](#6-the-awards-string-addon-to-app), [14](#14-the-drops-string-addon-to-app) or [15](#15-the-invites-string-app-to-addon)).
+9. Check the content ([section 5](#5-the-night-string-app-to-addon), [6](#6-the-awards-string-addon-to-app), [14](#14-the-drops-string-addon-to-app), [15](#15-the-invites-string-app-to-addon) or [16](#16-the-attendance-string-addon-to-app)).
    - A broken top level → **E_PAYLOAD**.
    - A broken row → a row error: the reader rejects that row and keeps the rest.
 10. Look for another `IM1:` after the end of this envelope.
@@ -76,7 +77,7 @@ The same codes and messages are used on both sides:
 | --- | --- |
 | E_NOT_IM | This is not an Intrepid Manager string. |
 | E_VERSION | This string was made by a newer version. Update the addon (or reload the Raid Desk) and try again. |
-| E_KIND | This is a (or an, before a vowel) *kind* string; this box takes *expected* strings. Then, for the kind that was found: night → "Paste night strings into the addon."; awards → "Paste awards strings into the Raid Desk importer."; drops → "Paste drops strings into the Raid Desk's drop list import."; invites → "Paste invites strings into the addon's Invites tab." |
+| E_KIND | This is a (or an, before a vowel) *kind* string; this box takes *expected* strings. Then, for the kind that was found: night → "Paste night strings into the addon."; awards → "Paste awards strings into the Raid Desk importer."; drops → "Paste drops strings into the Raid Desk's drop list import."; invites → "Paste invites strings into the addon's Invites tab."; attendance → "Paste attendance strings into the Raid Desk's attendance editor." |
 | E_ENCODING | This string uses a format this version cannot read. Update the addon (or reload the Raid Desk). |
 | E_MALFORMED | This string is damaged. Copy it again from the source. |
 | E_TRUNCATED | Only part of the string arrived (*got* of *expected* characters). Copy it again, all of it. |
@@ -480,9 +481,9 @@ Measured with `python3 addon/tools/exchange_fixtures.py measure` on synthetic da
 ## 12. Tests both sides run
 
 - **Readers:**
-  - every file in [fixtures/cases/](fixtures/cases/) gives the result [fixtures/cases/cases.json](fixtures/cases/cases.json) names: an E_ code, or OK with the listed row errors. Where a case gives `sameAs`, it must also decode to that model; where it gives `envelopes`, the importer must find that many strings; where it gives `layer: content`, the error comes from the content checks of step 9 (section 5, 6, 14 or 15), so code that has only the envelope steps (1 to 8) accepts the string;
+  - every file in [fixtures/cases/](fixtures/cases/) gives the result [fixtures/cases/cases.json](fixtures/cases/cases.json) names: an E_ code, or OK with the listed row errors. Where a case gives `sameAs`, it must also decode to that model; where it gives `envelopes`, the importer must find that many strings; where it gives `layer: content`, the error comes from the content checks of step 9 (section 5, 6, 14, 15 or 16), so code that has only the envelope steps (1 to 8) accepts the string;
   - the good fixtures decode to their `.model.json`.
-- **Producers:** encoding a `.model.json` gives the fixture string byte for byte (the app for the night and invites strings, the addon for the awards and drops strings).
+- **Producers:** encoding a `.model.json` gives the fixture string byte for byte (the app for the night and invites strings, the addon for the awards, drops and attendance strings).
 - **Content checks:** every case in [fixtures/content-cases.json](fixtures/content-cases.json) names a good model (`night-small` or `awards-small`, from its `.model.json`), a list of edits and the answer. Apply the edits, then run the content checks of step 9: the answer is `E_PAYLOAD` (a top-level field is wrong) or `OK` with the sorted `rowErrors` (none when the key is missing). An edit is `["set", path, value]`, `["delete", path]` or `["append", path, value]`; a path is a list of keys and 1-based list positions, so `["roster", 3, "name"]` is the name of the third roster entry, the one the row error `roster:3` names. The cases are built from data in the tool, so a TypeScript importer reads the same file.
 - **Marks:** every case in [fixtures/marks-cases.json](fixtures/marks-cases.json) gives its expected marks and warnings.
 - **CRC-32:** [fixtures/crc32-vectors.json](fixtures/crc32-vectors.json).
@@ -657,3 +658,57 @@ The addon keeps the lists of the last string pasted and matches them with the gr
 ### 15.3 Tests
 
 [fixtures/invites-small](fixtures/invites-small.model.json) is an invented night: a 40 with three players, and a 20 with a team of five and one on the bench. The app writes it byte for byte (`tests/unit/invite-string.test.ts`). The `invites-` cases in [fixtures/cases/](fixtures/cases/) run in the addon's invites box. The fixture is 960 characters; a night with a full 40, two full 20s and ten on each bench stays under 15,000.
+
+## 16. The attendance string (addon to app)
+
+Who was there for one raid of the night, for a Guild or Raid Leader to check and save on the Raid Desk (RAID-005's addon evidence). The addon takes the roll by itself, from the lineup the invites string gave it, and makes the string on its Attendance tab; [`attendanceString.ts`](../../src/features/raid-history/attendanceString.ts) reads it and [`attendanceFill.ts`](../../src/features/raid-history/attendanceFill.ts) fills the editor's list from it. It holds facts and no credit: what being late or leaving early costs is the Raid Desk's to say. It names everybody who was in the raid, also players who are not in the guild. No published addon build makes it yet, so this section may still change without a new schema.
+
+### 16.1 Content
+
+Top level, in canonical order:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `schema` | integer | yes | `1` |
+| `id` | id | yes | `r-`, the time in base 36, `-` and four random characters. New for each copy. |
+| `at` | time | yes | When it was made. |
+| `by` | text, 60 | yes | `IntrepidManager/` and the build. |
+| `raid`, `team` | object, text of 60 | yes | As in the invites string ([section 15.1](#151-content)): the 40 and the 20 of a night have a string each, with the same `raid.id` and another `size`. |
+| `start` | time | yes | When the raid really started: the first fight inside with more than half of the team inside. The scheduled time is the Raid Desk's. |
+| `how` | text | yes | `fight` (trash), `boss`, or `hand` (a leader pressed Start now). |
+| `last` | time | yes | The last look at the group. |
+| `blind` | true | no | The game did not say where the players were: everybody online counted as inside. |
+| `checks` | list | yes | 1 to 60 checks in order, the first of them the start. |
+| `people` | list | yes | 1 to 150: the team, the assigned bench, then whoever else was inside. |
+
+A **check** has `at`; `kind`, `start` for the first and `boss` or `look` (made by hand) for the others; and for a boss its `name` (text, 100) and encounter `id` (integer, 1 or more) when the game gave them. A wipe makes no check.
+
+A **person**:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `name` | text, 160 | yes | The full name, or the first name alone when the roster has no surname: then the addon cannot know them in the group. Somebody on neither list has the name the game shows, which may end in `-` and a realm. |
+| `class` | text, 40 | no | The Raid Desk's word for a player of the lists, the game's token (`PALADIN`) for the others. |
+| `list` | text | no | `team` or `bench`; absent for somebody on neither. |
+| `asked`, `invited` | time | no | The first whisper for an invite, and the first invite the addon sent. |
+| `first`, `last` | time | no | When they were first and last seen inside since the start, to about a minute: both, or neither when they never were. `first` is when they really came, also within the 10 minutes of grace. |
+| `there` | list | yes | The numbers of the checks they were there for, from 1, in order. Whoever was inside within 10 minutes of the start has check 1. |
+
+**Content checks** (step 9 of section 1.1):
+- **The whole string is E_PAYLOAD** when anything outside `people` breaks its rule (the people point at the checks, so a broken check stops the string), or `people` is not a list of 1 to 150.
+- **A person** that breaks a rule of the table is the row error `person:N`, by position from 1: also one with `first` after `last`, with only one of the two, with a number in `there` that is no check or out of order, or with checks and no `first`.
+- **Duplicates** are not errors: the Raid Desk counts two entries of one person as one ([section 16.2](#162-what-the-raid-desk-does-with-it)).
+
+### 16.2 What the Raid Desk does with it
+
+A leader pastes it into the attendance editor of its raid, one string or several at once (the 40's and the 20's). A string of another raid (`raid.id`) is left out and named. The names are matched on the full name only ([section 2](#2-shared-rules)), and for somebody on neither list also without the realm; each character counts for its person, so a main and an alt are one. Then, for each person:
+
+- **On the team:** there from the start is In; later is Late, by the whole minutes from `start` to `first` (under 15, 15 to 60, over 60); never seen turns In or Late into Absent, last-minute and leaves any other mark.
+- **On the bench or on neither list:** seen at any time is In, since nobody expected them earlier. A bench player who was never seen keeps their mark; that they asked is shown, and a leader ticks "ready".
+- **In two strings of one raid:** the better of the two results, where missing as one of the team counts before waiting on the other's bench. The order they are pasted in makes no difference.
+
+Leaving early and a missed boss are shown beside the player and change nothing. Nothing is saved until the leader saves the list, and every row can be changed first. Whoever the string cannot place (no surname on the roster, not on the roster, two characters with one name) is named for the leader to set by hand.
+
+### 16.3 Tests
+
+[fixtures/attendance-small](fixtures/attendance-small.model.json) is an invented 20: a team of five, one of the bench who was called in and a guest. The `attendance-` cases in [fixtures/cases/](fixtures/cases/) run in the Raid Desk's box (`tests/unit/attendance-string.test.ts`). The addon's own tests write the fixture byte for byte from the roll it stands for.

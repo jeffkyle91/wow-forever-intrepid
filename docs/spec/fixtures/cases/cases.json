@@ -1,8 +1,111 @@
 [
   {
+    "file": "cases/attendance-bad-altered.txt",
+    "box": "attendance",
+    "expect": "E_CHECKSUM"
+  },
+  {
+    "file": "cases/attendance-bad-blank-team.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-first-check.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-how.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-missing-raid.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-newer-schema.txt",
+    "box": "attendance",
+    "expect": "E_SCHEMA"
+  },
+  {
+    "file": "cases/attendance-bad-no-checks.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-no-people.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-no-start.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-second-start.txt",
+    "box": "attendance",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
+    "file": "cases/attendance-bad-truncated.txt",
+    "box": "attendance",
+    "expect": "E_TRUNCATED"
+  },
+  {
+    "file": "cases/attendance-bad-wrong-kind.txt",
+    "box": "attendance",
+    "expect": "E_KIND"
+  },
+  {
+    "file": "cases/attendance-ok-blind.txt",
+    "box": "attendance",
+    "expect": "OK"
+  },
+  {
+    "file": "cases/attendance-ok-row-errors.txt",
+    "box": "attendance",
+    "expect": "OK",
+    "rowErrors": [
+      "person:1",
+      "person:2",
+      "person:3",
+      "person:4",
+      "person:5",
+      "person:6"
+    ]
+  },
+  {
+    "file": "cases/attendance-ok-two-strings.txt",
+    "box": "attendance",
+    "expect": "OK",
+    "envelopes": 2
+  },
+  {
+    "file": "cases/attendance-ok-wrapped.txt",
+    "box": "attendance",
+    "expect": "OK",
+    "sameAs": "attendance-small"
+  },
+  {
     "file": "cases/awards-bad-altered.txt",
     "box": "awards",
     "expect": "E_CHECKSUM"
+  },
+  {
+    "file": "cases/awards-bad-attendance-string.txt",
+    "box": "awards",
+    "expect": "E_KIND"
   },
   {
     "file": "cases/awards-bad-checksum-colon.txt",

@@ -1,15 +1,16 @@
 // The envelope of the exchange strings the addon and the Raid Desk pass by paste (docs/spec/exchange-v0.md sections 1 to 3): the CRC-32 that seals
-// them and the reader the app's importers share. The night string's writer (features/loot/nightString.ts) uses the CRC from here; the drop list
-// import (LOOT-008) reads drops strings with readEnvelopes, and the award import (LOOT-005) will read awards strings with it.
+// them, the reader the app's importers share, and the writer the strings the app makes share (canonical JSON in an envelope). The night string
+// (features/loot/nightString.ts) and the invites string (features/scheduled-raids/inviteString.ts, ADDON-008) are written with it; the drop list
+// import (LOOT-008) reads drops strings with readEnvelopes, and the award import (LOOT-005) awards strings.
 //
 // The Python reference reader (addon/tools/exchange_fixtures.py) and the addon's Lua reader give the same answers on every case of
 // docs/spec/fixtures/cases/: the unit tests run them all. A string is untrusted until its preview is confirmed: this only says whether it reads.
 // No runtime imports, so Node runs its tests directly.
 
-export type ExchangeKind = 'night' | 'awards' | 'drops'
+export type ExchangeKind = 'night' | 'awards' | 'drops' | 'invites'
 
 /** The newest schema of each kind this version reads (section 9): a newer one is E_SCHEMA. */
-export const EXCHANGE_SCHEMAS: Record<ExchangeKind, number> = { night: 1, awards: 1, drops: 1 }
+export const EXCHANGE_SCHEMAS: Record<ExchangeKind, number> = { night: 1, awards: 1, drops: 1, invites: 1 }
 
 export type ExchangeCode =
   | 'E_NOT_IM' | 'E_VERSION' | 'E_KIND' | 'E_ENCODING' | 'E_MALFORMED' | 'E_TRUNCATED' | 'E_CHARS' | 'E_CHECKSUM' | 'E_PAYLOAD' | 'E_SCHEMA' | 'E_MULTIPLE'
@@ -46,6 +47,66 @@ export function crc32(text: string): string {
   let c = 0xffffffff
   for (const byte of bytes) c = lookup[(c ^ byte) & 0xff]! ^ (c >>> 8)
   return ((c ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0')
+}
+
+// ---- Writing (sections 1 and 3)
+
+export type Plain = { [key: string]: unknown }
+
+/**
+ * One object with its fields in canonical order. An absent value (undefined or null) and `false` are left out (section 3: producers never write null,
+ * and write a boolean only when it is true). A field the spec does not have is a programming error, as in the reference tool.
+ */
+export function ordered(value: object, fields: readonly string[], where: string): Plain {
+  const source = value as Plain
+  const unknown = Object.keys(source).filter((key) => !fields.includes(key))
+  if (unknown.length > 0) throw new Error(`${where}: unknown fields ${unknown.join(', ')}`)
+  const out: Plain = {}
+  for (const key of fields) {
+    const field = source[key]
+    if (field === undefined || field === null || field === false) continue
+    out[key] = field
+  }
+  return out
+}
+
+// Integers only, and no text a reader must refuse as a whole: a lone surrogate is E_PAYLOAD (section 3), and neither Lua nor Firestore can store one.
+function checkValues(value: unknown, where: string): void {
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) throw new Error(`${where}: ${value} is not an integer`)
+  } else if (typeof value === 'string') {
+    if (hasLoneSurrogate(value)) throw new Error(`${where}: a lone surrogate`)
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => checkValues(item, `${where}[${index}]`))
+  } else if (value !== null && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) checkValues(item, `${where}.${key}`)
+  }
+}
+
+/**
+ * Canonical JSON (section 3): no spaces, and ASCII only. JSON.stringify writes `"`, `\`, the short escapes (\b \f \n \r \t) and \u00xx for the other
+ * control characters; then `|`, DEL and every non-ASCII character become \uxxxx in lowercase hex. Without the `u` flag, a character above U+FFFF matches
+ * as its two halves, each escaped, which is the surrogate pair the spec asks for. `|` and DEL can only occur inside strings, so replacing them
+ * everywhere is safe.
+ */
+export function canonicalJson(value: unknown): string {
+  checkValues(value, 'string')
+  return JSON.stringify(value).replace(/[\u007f-￿|]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+}
+
+/** The envelope around a payload (section 1): the checksum covers everything from the `I` of IM1 to the `:` before it. */
+export function envelope(kind: ExchangeKind, payload: string): string {
+  const head = `IM1:${kind}:j:${payload.length}:${payload}:`
+  return head + crc32(head)
+}
+
+/** The producer every string of the web app names (`by`, section 2). The app has no version constant, so it names the web app only, never a person. */
+export const WEB_PRODUCER = 'RaidDesk/web'
+
+/** A new string id: the kind's letter, `-` and twelve random letters and digits. */
+export function newExchangeId(letter: string, random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  return `${letter}-` + [...random(new Uint8Array(12))].map((byte) => alphabet[byte % alphabet.length]).join('')
 }
 
 // ---- Reading (section 1.1)
@@ -185,14 +246,15 @@ export function readSingleEnvelope(text: string, box: ExchangeKind, check?: Cont
 
 // ---- The messages (section 1.1's table, the same on both sides)
 
-const KIND_LABEL: Record<ExchangeKind, string> = { night: 'night', awards: 'awards', drops: 'drops' }
+const KIND_LABEL: Record<ExchangeKind, string> = { night: 'night', awards: 'awards', drops: 'drops', invites: 'invites' }
 const WHERE_IT_GOES: Record<ExchangeKind, string> = {
   night: 'Paste night strings into the addon.',
   awards: 'Paste awards strings into the Raid Desk importer.',
   drops: "Paste drops strings into the Raid Desk's drop list import.",
+  invites: "Paste invites strings into the addon's Invites tab.",
 }
 const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a')
-const isKind = (value: string | undefined): value is ExchangeKind => value === 'night' || value === 'awards' || value === 'drops'
+const isKind = (value: string | undefined): value is ExchangeKind => value !== undefined && Object.hasOwn(EXCHANGE_SCHEMAS, value)
 
 /** What the person who pasted reads: the spec's message for the code, with its details in parentheses where the table has them. */
 export function exchangeMessage(error: ExchangeReadError, box: ExchangeKind): string {
@@ -214,6 +276,6 @@ export function exchangeMessage(error: ExchangeReadError, box: ExchangeKind): st
     case 'E_CHECKSUM': return 'The string was changed after it was copied. Copy it again from the source.'
     case 'E_PAYLOAD': return `The string is complete but its contents cannot be read (${error.detail || 'unknown'}). Tell the addon maintainers.`
     case 'E_SCHEMA': return `This string uses schema ${error.detail}; this version reads up to ${EXCHANGE_SCHEMAS[box]}. Update the addon (or reload the Raid Desk).`
-    case 'E_MULTIPLE': return 'More than one string was pasted. Paste one night string.'
+    case 'E_MULTIPLE': return `More than one string was pasted. Paste one ${KIND_LABEL[box]} string.`
   }
 }

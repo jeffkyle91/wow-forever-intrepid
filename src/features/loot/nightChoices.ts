@@ -1,11 +1,10 @@
 // The choices of the "Copy for addon" dialog (ADDON-002, issue #193) that need no React: which raids the picker offers, which one it starts on, and the
-// count line. Pure, with no imports, so Node tests it.
+// count line. Pure, so Node tests it.
 
-/**
- * The producer named in every night string (`by`, docs/spec/exchange-v0.md section 5.1). The app has no version or release constant (package.json
- * says 0.0.0 and the build defines none), so it names the web app only, never a person.
- */
-export const NIGHT_BY = 'RaidDesk/web'
+import { WEB_PRODUCER } from '../../shared/lib/exchangeString.ts'
+
+/** The producer named in every night string (`by`, docs/spec/exchange-v0.md section 5.1): the web app's own. */
+export const NIGHT_BY = WEB_PRODUCER
 
 // What the picker reads of a raid. RaidRecord (guildApi.ts) satisfies it.
 type Raid = { id: string; date: string; time?: string; status?: string }

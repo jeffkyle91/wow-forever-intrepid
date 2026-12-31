@@ -32,6 +32,7 @@
 //     receipt for that line: the raid's date, as the award keeps it), only when that is a day on the calendar written YYYY-MM-DD. Otherwise the
 //     line is still awarded, with no date: the addon then shows RECEIVED without one.
 
+import { newExchangeId } from '../../shared/lib/exchangeString.ts'
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
 import { isCalendarDate, phaseNoOf } from '../../shared/game/phases.ts'
@@ -94,10 +95,7 @@ const receivedOn = (award: Award | undefined): { awardedAt?: string } => {
 }
 
 /** A new id for a night string: `n-` and twelve random letters and digits. */
-export function newNightId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-  return 'n-' + [...random(new Uint8Array(12))].map((byte) => alphabet[byte % alphabet.length]).join('')
-}
+export const newNightId = (random?: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array): string => newExchangeId('n', random)
 
 export function buildNight(input: NightInput): NightResult {
   const warnings: string[] = []

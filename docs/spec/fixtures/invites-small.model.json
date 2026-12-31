@@ -5,7 +5,7 @@
   "by": "RaidDesk/web",
   "lists": [
     {
-      "raid": { "id": "raid-1230", "date": "2026-12-30", "name": "Wednesday Test Night", "size": 40 },
+      "raid": { "id": "raid-1230", "date": "2026-12-30", "name": "Hollow Test Barrow", "size": 40 },
       "team": "Brown Team",
       "players": [
         { "name": "Bram", "surname": "Tollet", "class": "Paladin", "role": "Healer" },
@@ -14,7 +14,7 @@
       ]
     },
     {
-      "raid": { "id": "raid-1230", "date": "2026-12-30", "name": "Wednesday Test Night", "size": 20 },
+      "raid": { "id": "raid-1230", "date": "2026-12-30", "name": "Test Summit", "size": 20 },
       "team": "Green Team",
       "players": [
         { "name": "Jorren", "surname": "Ashvale", "class": "Warrior", "role": "Tank" },

@@ -21,7 +21,7 @@ const roster = [
 type NightRaid = InviteInput['raids'][number]
 const lineup = (size: 10 | 20 | 40, teams: NightRaid['lineups'][number]['teams'], bench: string[] = []) => ({ size, teams, bench })
 const night = (): NightRaid => ({
-  raid: { id: 'raid-1230', date: '2026-12-30', time: '20:00', name: 'Wednesday Test Night', size: 40, zones: [{ size: 20 }, { size: 40 }] },
+  raid: { id: 'raid-1230', date: '2026-12-30', time: '20:00', name: 'Wednesday Test Night', size: 40, zones: [{ name: 'Test Summit', size: 20 }, { name: 'Hollow Test Barrow', size: 40 }] },
   lineups: [
     lineup(10, [{ key: 'blue', name: 'Blue Team', characterIds: ['c1'] }]),
     lineup(20, [
@@ -73,12 +73,22 @@ describe('buildInvites', () => {
     const bare: NightRaid = { raid: { id: 'raid-bare', date: '2026-12-30', name: 'Bare Test Raid', size: 10 }, lineups: [], roster }
     const { model, warnings } = built(night(), later, bare)
     assert.deepEqual(model.lists.map((list) => list.raid.id), ['raid-1230', 'raid-1230', 'raid-1230', 'raid-late'])
+    assert.deepEqual(model.lists.map((list) => list.raid.name), ['Hollow Test Barrow', 'Test Summit', 'Test Summit', 'Late Test Raid'])
     assert.deepEqual(warnings, ['Nobody is in a lineup yet, so not on the list: Bare Test Raid.'])
+  })
+
+  it('names two zones of one size with a plus, a zone once, and cuts what is too long', () => {
+    const named = (...zones: string[]) => built({ ...night(), raid: { ...night().raid, zones: [...zones.map((name) => ({ name, size: 40 as const })), { name: 'Test Summit', size: 20 }] } }).model.lists[0].raid.name
+    assert.equal(named('Hollow Test Barrow', ' Test Lair ', 'Test Lair'), 'Hollow Test Barrow + Test Lair')
+    assert.equal(named('  '), 'Wednesday Test Night')
+    const long = named('Æ'.repeat(80), 'B'.repeat(80))!
+    assert.equal(long.length, 120)
+    assert.match(long, /^Æ{80} \+ B{34}\.\.\.$/)
   })
 
   it('uses the size of a raid without zones, and nothing in the string identifies an account', () => {
     const { model, text } = built({ ...night(), raid: { ...night().raid, zones: undefined, size: 10 } })
-    assert.deepEqual(model.lists.map((list) => list.team), ['Blue Team'])
+    assert.deepEqual(model.lists.map((list) => [list.team, list.raid.name]), [['Blue Team', 'Wednesday Test Night']])
     assert.doesNotMatch(text, /"c1"|uid|linked/)
   })
 
@@ -136,10 +146,11 @@ describe('inviteNight', () => {
 })
 
 describe('inviteListLabel', () => {
-  it("names the size and the team, and the raid when the night has more than one", () => {
+  it('names the size, the raid and the team, and numbers a later list of the same words', () => {
     const [first, second] = small.lists
-    assert.equal(inviteListLabel(first, small.lists), '40-player, Brown Team')
-    assert.equal(inviteListLabel(second, [first, { ...second, raid: { ...second.raid, id: 'raid-late' } }]), 'Wednesday Test Night: 20-player, Green Team')
+    const later = { ...second, raid: { ...second.raid, id: 'raid-late' } }
+    assert.equal(inviteListLabel(first, small.lists), '40-player Hollow Test Barrow, Brown Team')
+    assert.deepEqual([second, later].map((list) => inviteListLabel(list, [first, second, later])), ['20-player Test Summit, Green Team', '20-player Test Summit, Green Team (2)'])
   })
 })
 

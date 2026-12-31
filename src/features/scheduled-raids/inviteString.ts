@@ -5,6 +5,8 @@
 // What is in it:
 // - One list per team that has somebody in its lineup, for every raid size a raid uses: the raids by start time, the larger size first (the 40 is
 //   before the 20), then the lineup's own team order.
+// - A list's raid has the name of the place its size goes to ("Onyxia's Lair" for the 40), not the scheduled raid's title, which covers all its sizes:
+//   the addon says it in the whispers it answers.
 // - A list's `players`: the characters in the team's lineup. Someone waiting for a lineup decision (overflow) is not in it yet, so they are left out
 //   and named.
 // - A list's `bench`: the lineup size's assigned bench, the same for every team of that size, kept apart: the addon invites nobody from it by itself.
@@ -41,7 +43,7 @@ export function encodeInvites(model: InvitesModel): string {
 // Structural types, so Node runs the tests directly: PlayerRecord, RaidRecord and ScheduledLineup satisfy them.
 type Player = { id: string; name: string; surname?: string; className: string; role?: string }
 type Team = { key: string; name: string; characterIds: readonly string[]; overflowCharacterIds?: readonly string[] }
-type Raid = { id: string; date: string; time?: string; name: string; size: Size; zones?: readonly { size: Size }[]; status?: string }
+type Raid = { id: string; date: string; time?: string; name: string; size: Size; zones?: readonly { name: string; size: Size }[]; status?: string }
 type Lineup = { size: Size; teams: readonly Team[]; bench: readonly string[] }
 export type InviteInput = {
   id: string
@@ -66,10 +68,22 @@ export function inviteNight<T extends Raid>(raids: readonly T[], date: string, u
   return raids.filter((raid) => raid.date === date && raid.status !== 'cancelled').sort((a, b) => (a.time ?? usualTime).localeCompare(b.time ?? usualTime) || a.id.localeCompare(b.id))
 }
 
-/** What a list is called in the dialog: "40-player, Brown Team", with the raid's name before it when the night has more raids than one. */
+const MAX_RAID_NAME = 120
+
+/** Where a raid's lineup of a size goes: the names of its zones of that size ("Onyxia's Lair", or two with a plus), or the raid's own name when it has none. */
+function placeName(raid: Raid, size: Size): string | undefined {
+  const zones = new Set((raid.zones ?? []).flatMap((zone) => (zone.size === size ? text(zone.name) ?? [] : [])))
+  const name = [...([...zones].join(' + ') || text(raid.name) || '')]
+  return text((name.length > MAX_RAID_NAME ? [...name.slice(0, MAX_RAID_NAME - 3), '...'] : name).join(''))
+}
+
+const plainLabel = (list: InviteList) => `${list.raid.size}-player ${list.raid.name ?? 'raid'}, ${list.team}`
+
+/** What a list is called in the dialog: "40-player Onyxia's Lair, Brown Team"; a later list of the night with the same words has its number after them. */
 export function inviteListLabel(list: InviteList, lists: readonly InviteList[]): string {
-  const label = `${list.raid.size}-player, ${list.team}`
-  return lists.some((other) => other.raid.id !== list.raid.id) ? `${list.raid.name ?? list.raid.date}: ${label}` : label
+  const label = plainLabel(list)
+  const same = lists.filter((other) => plainLabel(other) === label)
+  return same.indexOf(list) > 0 ? `${label} (${same.indexOf(list) + 1})` : label
 }
 
 /** The night's string, with what the leader should know before copying it (who the addon cannot invite, who is not on a list, and which raid has none). */
@@ -109,7 +123,7 @@ export function buildInvites(input: InviteInput): InviteResult {
           seen.add(key)
         }
         lists.push({
-          raid: { id: raid.id, date: raid.date, name: text(raid.name), size: lineup.size },
+          raid: { id: raid.id, date: raid.date, name: placeName(raid, lineup.size), size: lineup.size },
           team: team.name,
           players: players.map(invitee),
           bench: bench.length > 0 ? bench.map(invitee) : undefined,

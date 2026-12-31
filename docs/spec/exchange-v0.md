@@ -632,7 +632,7 @@ A **list**:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `raid` | object | yes | The raid, as in [section 5.1](#51-content): `id`, `date`, `name` (120, optional), `size` (10, 20 or 40, optional). `size` is the lineup's: a raid with zones of several sizes has lists of each. |
+| `raid` | object | yes | The raid, as in [section 5.1](#51-content): `id`, `date`, `name` (120, optional), `size` (10, 20 or 40, optional). `size` is the lineup's: a raid with zones of several sizes has lists of each. `name` is the zone of that size ("Onyxia's Lair"; two with ` + ` between them), or the scheduled raid's own name when it has no zones. |
 | `team` | text, 60 | yes | The team's name in the lineup ("Green Team"). |
 | `players` | list | yes | 1 to 100 players: the characters in the team's lineup. A member still waiting for a lineup decision is not in it. |
 | `bench` | list | no | 0 to 100 players: the assigned bench of that raid size, the same in the lists of all its teams. Absent when there is none. |
@@ -656,4 +656,4 @@ The addon keeps the lists of the last string pasted and matches them with the gr
 
 ### 15.3 Tests
 
-[fixtures/invites-small](fixtures/invites-small.model.json) is an invented night: a 40 with three players, and a 20 with a team of five and one on the bench. The app writes it byte for byte (`tests/unit/invite-string.test.ts`). The `invites-` cases in [fixtures/cases/](fixtures/cases/) run in the addon's invites box. The fixture is 970 characters; a night with a full 40, two full 20s and ten on each bench stays under 15,000.
+[fixtures/invites-small](fixtures/invites-small.model.json) is an invented night: a 40 with three players, and a 20 with a team of five and one on the bench. The app writes it byte for byte (`tests/unit/invite-string.test.ts`). The `invites-` cases in [fixtures/cases/](fixtures/cases/) run in the addon's invites box. The fixture is 960 characters; a night with a full 40, two full 20s and ten on each bench stays under 15,000.

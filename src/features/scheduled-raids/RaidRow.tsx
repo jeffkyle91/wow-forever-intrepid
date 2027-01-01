@@ -79,7 +79,7 @@ function RaidRowPanel({ raid, ctx, closed, sizes, size, hideAlts, setHideAlts, c
       <div className="scheduled-raids-actions">
         <button className="button button-secondary" onClick={() => ctx.openModal(({ close, live }) => <RaidSignupModal raidId={raid.id} close={close} live={live} />)}>Your sign-up / roster</button>
         <button className="button button-secondary" onClick={() => ctx.navigate('afk', raid.id)}>Open Guild Calendar</button>
-        {tab === 'groups' && ctx.identity.canEditRaidData && raid.status !== 'cancelled' && <button type="button" className="button button-secondary" onClick={() => ctx.openModal(({ close, live }) => <InviteListModal raid={raid} size={size} close={close} live={live} />)}><ClipboardCopy size={15} /> Copy invite list</button>}
+        {tab === 'groups' && ctx.identity.canEditRaidData && raid.status !== 'cancelled' && <button type="button" className="button button-secondary" onClick={() => ctx.openModal(({ close, live }) => <InviteListModal raid={raid} close={close} live={live} />)}><ClipboardCopy size={15} /> Copy invite list</button>}
         {tab === 'groups' && <div className="scheduled-workbench-toolbar">
           <div className="segmented-control" role="group" aria-label={`Scheduled lineup size for ${raid.name}`}>{([10, 20, 40] as const).map((option) => <button type="button" key={option} disabled={!sizes.includes(option)} className={option === size ? 'segment selected' : 'segment'} aria-pressed={option === size} onClick={() => ctx.shell.setRaidView(option)}>{option}<span>player</span></button>)}</div>
           <div className="segmented-control" role="group" aria-label={`Available characters for ${raid.name}`}>

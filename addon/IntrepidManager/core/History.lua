@@ -4,7 +4,10 @@
 -- The log it is given is the loot master's awards log (game/Exchange) followed by the awards this client saw in other loot masters'
 -- sessions (core/Seen, since 0.0.33): a row of those has seen = true and master, the loot master who announced it. A raider's history
 -- is only those. Since 0.0.36 the loot master's practice awards (game/Exchange's practice log) are in it too: a row of those has
--- practice = true, and its state says Practice (they are never exported).
+-- practice = true, and its state says Practice (they are never exported). Since 0.0.48 an officer's history has the receipts too (core/
+-- Collected: other loot masters' awards their addons passed on): a row of those has collected = true and master, and shows as the
+-- loot master's own rows do. A receipt the officer also heard live (a row of core/Seen of the same loot master, loot session and
+-- item, within History.SAME_SESSION) shows once: the receipt, the loot master's own record.
 --
 -- A raid here is a dungeon or raid of the game and a time, never a raid of the Raid Desk: the awards made in one place, each within
 -- History.GAP of the one before, are one raid ("Molten Core - Wed, Dec 9, 2026, 8:05 PM"). The place is the dungeon or raid the loot
@@ -16,8 +19,12 @@
 -- raids of that evening (Molten Core, then Onyxia's Lair); a raid never spans two nights. A night or a raid is what the loot master
 -- exports for the Raid Desk on its own.
 --
+-- The sync test's awards (build 0.0.49, net/SyncTest: test = true) are never in the history's rows, raids or nights, its counts,
+-- winners or months: History.tests builds them apart, into TEST nights of their own (history.tests), which the window lists after
+-- the real ones. History.merge leaves out any award with test = true.
+--
 --   local history = History.build(log, clock)   -- log: the awards, oldest first; clock(at): date("*t", at), the local time
---   History.merge(awards, seen, practice)        -- the awards log, the seen log and the practice log as one log for build
+--   History.merge(awards, seen, practice, collected) -- the awards log, the seen log, the practice log and the receipts as one log
 --   history.rows                                 -- newest first
 --   history.raids                                -- newest first, each with its rows' count
 --   history.nights                               -- newest first, each with its raids in the order they happened
@@ -28,6 +35,9 @@
 --   History.winners(history)                     -- every winner once, with their awards' count: the raider filter
 --   History.periods(history)                     -- the choices of the date filter
 --   History.idsOf(history, "night", key)          -- the award ids of a night or a raid: what its Export holds
+--   History.trials(list, clock)                  -- the awards of test sessions (trial = true) as a history of their own: TEST nights
+--   History.join(a, b)                           -- two such histories as one: a's rows, raids and nights, then b's
+--   History.tests(list, clock)                   -- the sync test's awards as a history of their own: TEST nights, rows and raids
 --
 -- A search is words. A row matches when every word starts a word of the row: the winner, the item, the place, or the date (written
 -- "Wed, Dec 9, 2026" and "2026-12-09"). So "dec 9" finds December 9 and not December 19, and "jorren cloak" finds Jorren's cloak.
@@ -39,7 +49,10 @@ local History = {}
 ns.History = History
 
 History.GAP = 6 * 3600 -- the longest wait between two awards of one raid
+History.SAME_SESSION = 12 * 3600 -- a receipt and an award heard live further apart than this are two awards (as core/Seen has it)
 History.NO_PLACE = "Outside a dungeon or raid"
+History.TEST = "TEST" -- the place, state and night of the sync test's awards (net/SyncTest)
+History.TEST_STATE = "Test"
 
 local DAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
 local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
@@ -135,6 +148,7 @@ local function rowOf(award, clock)
     pseudo = award.pseudo, place = award.place, removed = award.status == "removed", received = delivery.state == "received",
     encounter = filled(award.encounter), note = filled(award.note), votes = type(award.votes) == "table" and award.votes or nil,
     seen = award.seen == true or nil, master = filled(award.master), practice = award.practice == true or nil,
+    collected = award.collected == true or nil,
     session = award.session, decision = award.decision, label = filled(award.label),
     roll = type(award.roll) == "number" and award.roll or nil,
   }
@@ -175,13 +189,55 @@ local function rowOf(award, clock)
   return row
 end
 
--- The awards log, the awards seen (core/Seen) and the practice awards as one list for History.build (build puts them in time
--- order).
-function History.merge(awards, seen, practice)
-  local list = {}
+-- The loot master, loot session in the addon and item number an award was heard live by, or made with: what tells a receipt the
+-- officer also heard live (the name without a realm, as the chat may add one).
+local function liveKey(award)
+  if type(award.master) ~= "string" or type(award.sid) ~= "string" or type(award.n) ~= "number" then return nil end
+  local name = string.match(award.master, "^([^%-]*)") or award.master
+  local key = ns.Names and ns.Names.key(name) or string.lower(name)
+  return key .. "\0" .. award.sid .. "\0" .. string.format("%.0f", award.n)
+end
+
+-- The awards log, the awards seen (core/Seen), the practice awards and the receipts (core/Collected) as one list for History.build
+-- (build puts them in time order). An award seen that a receipt is (see the top of the file) is left out; each receipt is a copy
+-- with collected = true. An award with test = true (the sync test's, never in any of these) is left out all the same, and so is a test
+-- session's (trial = true): those are History.trials'.
+local function real(list)
+  local out = {}
+  for _, award in ipairs(list or {}) do
+    if not (type(award) == "table" and (award.test ~= nil or award.trial ~= nil)) then out[#out + 1] = award end
+  end
+  return out
+end
+
+function History.merge(awards, seen, practice, collected)
+  awards, seen, practice, collected = real(awards), real(seen), real(practice), real(collected)
+  local list, received = {}, {}
   for _, award in ipairs(awards or {}) do list[#list + 1] = award end
-  for _, award in ipairs(seen or {}) do list[#list + 1] = award end
+  for _, award in ipairs(collected or {}) do
+    local key = type(award) == "table" and liveKey(award)
+    if key then
+      received[key] = received[key] or {}
+      table.insert(received[key], award.at)
+    end
+  end
+  for _, award in ipairs(seen or {}) do
+    local key = type(award) == "table" and liveKey(award)
+    local same = false
+    for _, at in ipairs(key and received[key] or {}) do
+      if type(at) == "number" and type(award.at) == "number" and math.abs(at - award.at) <= History.SAME_SESSION then same = true end
+    end
+    if not same then list[#list + 1] = award end
+  end
   for _, award in ipairs(practice or {}) do list[#list + 1] = award end
+  for _, award in ipairs(collected or {}) do
+    if type(award) == "table" then
+      local copy = {}
+      for key, value in pairs(award) do copy[key] = value end
+      copy.collected = true
+      list[#list + 1] = copy
+    end
+  end
   return list
 end
 
@@ -262,6 +318,72 @@ function History.build(log, clock)
   local newestRows = {}
   for i = #rows, 1, -1 do newestRows[#newestRows + 1] = rows[i] end
   return { rows = newestRows, raids = newestFirst(raids), nights = newestFirst(nights) }
+end
+
+-- The sync test's awards (net/SyncTest: test = true; any other is left out) as a history of their own, built as History.build
+-- builds one: every row with test = true, the state Test and the place TEST; every raid and night with test = true, a key of its
+-- own ("test:...") and the label "TEST - Wed, Dec 9, 2026, 8:05 PM". Never mixed with the real history: the window lists these
+-- nights after the real ones, and nothing real counts them.
+function History.tests(list, clock)
+  local copies = {}
+  for _, award in ipairs(list or {}) do
+    if type(award) == "table" and award.test == true then
+      local copy = {}
+      for key, value in pairs(award) do copy[key] = value end
+      copy.label = History.TEST -- (whatever it says: a raid of its own)
+      copies[#copies + 1] = copy
+    end
+  end
+  local built = History.build(copies, clock)
+  for _, row in ipairs(built.rows) do
+    row.test = true
+    row.state = History.TEST_STATE
+  end
+  for _, groups in ipairs({ built.raids, built.nights }) do
+    for _, group in ipairs(groups) do
+      group.test = true
+      group.key = "test:" .. group.key
+    end
+  end
+  return built
+end
+
+-- The awards of test sessions (the box Test session in the Loot session tab, since 0.0.57: trial = true; any other is left out) as a
+-- history of their own: every row, raid and night with test = true and trial = true, a key of its own ("trial:...") and the place
+-- "TEST - Scholomance" (the session's name or the place it was in). A row keeps its state (Awarded, Given, Taken back).
+function History.trials(list, clock)
+  local copies = {}
+  for _, award in ipairs(list or {}) do
+    if type(award) == "table" and award.trial == true then
+      local copy = {}
+      for key, value in pairs(award) do copy[key] = value end
+      local where = filled(award.label) or filled(award.place)
+      copy.label = History.TEST .. (where and (" - " .. where) or "")
+      copies[#copies + 1] = copy
+    end
+  end
+  local built = History.build(copies, clock)
+  for _, row in ipairs(built.rows) do row.test, row.trial = true, true end
+  for _, groups in ipairs({ built.raids, built.nights }) do
+    for _, group in ipairs(groups) do
+      group.test, group.trial = true, true
+      group.key = "trial:" .. group.key
+    end
+  end
+  return built
+end
+
+-- Two histories as one, for the window: the rows, raids and nights of `a`, then those of `b` (either may be nil).
+function History.join(a, b)
+  if not (a and b) then return a or b end
+  local both = {}
+  for _, name in ipairs({ "rows", "raids", "nights" }) do
+    both[name] = {}
+    for _, from in ipairs({ a, b }) do
+      for _, entry in ipairs(from[name]) do table.insert(both[name], entry) end
+    end
+  end
+  return both
 end
 
 -- Does the row have every word of the search (as the start of one of its words)?

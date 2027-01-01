@@ -53,7 +53,7 @@ local function setup(options)
       return scene.model
     end,
     rows = function(n) return scene.answers[n] or {} end,
-    bags = record("bags"), remove = record("remove"), start = record("start"), finish = record("finish"), reset = record("reset"),
+    bags = record("bags"), remove = record("remove"), ignore = record("ignore"), start = record("start"), finish = record("finish"), reset = record("reset"),
     award = record("award"), unaward = record("unaward"), trade = record("trade"), versions = record("versions"),
     importNight = record("importNight"), exportAwards = record("exportAwards"), history = record("history"), vote = record("vote"),
     decide = record("decide"),
@@ -729,6 +729,18 @@ test("the state of the session in a pill left of the status line: gray before th
   local SessionPanel = scene.ns.UI.SessionPanel
   deep_eq({ SessionPanel.pillState(model("none", 0)), SessionPanel.pillState(model("building", 1)),
     SessionPanel.pillState(model("running", 1)), SessionPanel.pillState(model("closed", 1)) }, { nil, "ready", "progress", "complete" })
+  -- everybody answered while time is left: green, before the end
+  scene.model = model("running", 2, { allAnswered = true, waiting = {}, answers = 4, expected = 4, hellos = 2, group = 2 })
+  for _, data in ipairs(scene.model.items) do data.asked, data.counts = 2, { b = 1, u = 0, o = 0, p = 1, total = 2 } end
+  scene.panel.update(scene.model)
+  local words, shade = pillShows(scene)
+  eq(words, "ALL ANSWERED")
+  deep_eq(shade, color(scene, "good"))
+  eq(text(scene, scene.parts.status), "Everyone answered - 42 s left")
+  deep_eq(state(scene, scene.parts.leftRows[1].count).textColor, color(scene, "good"))
+  eq(SessionPanel.statusText(model("running", 2, { waiting = { "Bram Tollet", "you" }, answers = 2, expected = 4, hellos = 2, group = 2 })),
+    "Running - 42 s left - 2/4 responses logged - waiting for Bram Tollet, you")
+  eq(SessionPanel.stillText({ waiting = { "A", "B", "C", "D", "E" } }), " - waiting for A, B, C +2")
   -- a warning still takes the line, in red, beside the pill
   scene.model = model("closed", 2, { notice = "2 awarded items are not given yet." })
   scene.panel.update(scene.model)
@@ -801,4 +813,17 @@ test("Decided by Roll: the ROLL column shows each raider's roll, the top one in 
   scene.panel.update(scene.model)
   eq(shown(scene, scene.parts.headRoll), false)
   deep_eq(scene.errors, {})
+end)
+
+test("Ignore is on every item before the start, where the count shows after it; a press names the item", function()
+  local scene = setup({ model = model("building", 2) })
+  scene.panel.show()
+  local row = scene.parts.leftRows[2]
+  eq(shown(scene, row.ignore), true)
+  eq(text(scene, row.ignore), "Ignore")
+  press(scene, row.ignore)
+  deep_eq(scene.calls, { { "ignore", 2 } })
+  scene.model = model("running", 2)
+  scene.panel.update(scene.model)
+  eq(shown(scene, row.ignore), false)
 end)

@@ -25,7 +25,7 @@ Council.MAX_ITEMS = 20
 Council.GRACE = 3 -- seconds the loot master still takes an answer after the timer: it takes time to arrive
 Council.MAX_ROLL = 100 -- a roll is 1 to this (Decided by Roll)
 
--- The buttons of a raider's answer, best claim first. The code is what travels.
+-- The usual answers, best claim first. The code is what travels.
 Council.RESPONSES = {
   { code = "b", label = "Best in slot", short = "BiS" },
   { code = "u", label = "Upgrade", short = "Upgrade" },
@@ -44,15 +44,6 @@ local WORDS = {
   o = "o", os = "o", off = "o", offspec = "o", ["off-spec"] = "o",
   p = "p", pass = "p",
 }
-
--- The code a typed word stands for ("bis", "up", "os", "pass" and a few more), or nil.
-function Council.codeOf(word)
-  if type(word) ~= "string" then return nil end
-  return WORDS[string.lower(word)]
-end
-
-function Council.response(code) return BY_CODE[code] end
-function Council.label(code) return BY_CODE[code] and BY_CODE[code].label or tostring(code) end
 
 -- An item string as the game's links carry it: "item:12345" or "item:12345::::::::70:::::".
 function Council.isItem(text)
@@ -109,6 +100,173 @@ function Council.cutText(text, limit)
   return text
 end
 
+---------------------------------------------------------------------------------------------------------------
+-- The answers of a session: the four above, or the loot master's own (Settings, ANSWERS; since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+-- A set of answers is a list like Council.RESPONSES with byCode: 1 to Council.MAX_CHOICES answers, best claim first, then Pass, which
+-- is always there and always last. An answer renamed or moved keeps its code; a new one takes the first free letter. A set is made
+-- once and never changed: an edit makes a new one, so a session keeps the answers it started with.
+Council.MAX_CHOICES = 6 -- besides Pass
+Council.MAX_CHOICE = 16 -- characters of an answer's name
+Council.MAX_CHOICE_BYTES = 28 -- so that a full set fits in one message (net/CouncilWire, L)
+local NEW_CODES = "buocdefghijklmnqrstvwxyz"
+
+-- Whether `code` can be an answer's code (one small letter): which ones a session takes is the session's own business.
+function Council.isCode(code) return type(code) == "string" and string.find(code, "^%l$") ~= nil end
+
+-- "Minor upgrade" as it is compared: small letters, no spaces or hyphens.
+local function squeeze(text) return (string.gsub(string.lower(text), "[%s%-]", "")) end
+
+-- An answer's name made fit for the button, the messages and the saved variables, or nil when nothing is left.
+function Council.cleanChoice(text)
+  if type(text) ~= "string" then return nil end
+  text = string.gsub(text, "[%c|~:;,=]", " ")
+  text = string.gsub(text, "%s+", " ")
+  text = Council.cutText(string.match(text, "^ *(.-) *$"), Council.MAX_CHOICE)
+  while #text > Council.MAX_CHOICE_BYTES do text = string.gsub(text, "[^\128-\191][\128-\191]*$", "") end
+  text = string.match(text, "^(.-) *$")
+  if text == "" then return nil end
+  return text
+end
+
+-- The set of `list` ({ { code, label }, ... } without Pass), or nil and why.
+function Council.newSet(list)
+  if type(list) ~= "table" or #list < 1 then return nil, "One answer besides Pass has to stay." end
+  if #list > Council.MAX_CHOICES then return nil, "At most " .. Council.MAX_CHOICES .. " answers besides Pass." end
+  local set, words = { byCode = {} }, { pass = true }
+  for i, entry in ipairs(list) do
+    local label = Council.cleanChoice(entry.label)
+    if not label then return nil, "An answer needs a name." end
+    if not Council.isCode(entry.code) or entry.code == "p" or set.byCode[entry.code] then return nil, "Unknown answer." end
+    if words[squeeze(label)] then return nil, "There is an answer " .. label .. " already." end
+    words[squeeze(label)] = true
+    local usual = BY_CODE[entry.code]
+    set[i] = { code = entry.code, label = label, short = usual and usual.label == label and usual.short or label, rank = i }
+    set.byCode[entry.code] = set[i]
+  end
+  local pass = { code = "p", label = "Pass", short = "Pass", rank = #set + 1 }
+  set[#set + 1], set.byCode.p = pass, pass
+  return set
+end
+
+-- A set as text: "b=Best in slot,u=Upgrade,o=Off-spec" (Pass goes without saying); and back, or nil when it does not read.
+function Council.packSet(set)
+  local parts = {}
+  for _, choice in ipairs(set) do
+    if choice.code ~= "p" then parts[#parts + 1] = choice.code .. "=" .. choice.label end
+  end
+  return table.concat(parts, ",")
+end
+function Council.unpackSet(text)
+  if type(text) ~= "string" or #text > Council.MAX_CHOICES * (Council.MAX_CHOICE_BYTES + 3) then return nil end
+  local list = {}
+  for part in string.gmatch(text, "[^,]+") do
+    local code, label = string.match(part, "^(%l)=(.+)$")
+    if not code or Council.cleanChoice(label) ~= label then return nil end
+    list[#list + 1] = { code = code, label = label }
+  end
+  return (Council.newSet(list))
+end
+
+Council.DEFAULT_SET = Council.newSet({ BY_CODE.b, BY_CODE.u, BY_CODE.o })
+local DEFAULT_TEXT = Council.packSet(Council.DEFAULT_SET)
+function Council.isDefaultSet(set) return Council.packSet(set) == DEFAULT_TEXT end
+
+-- An edit of a set, as a new set, or nil and why: "rename" (code, name), "move" (code, -1 up or 1 down), "remove" (code), "add" (nil,
+-- name). Pass takes no edit.
+function Council.editSet(set, action, code, value)
+  local list, at = {}, nil
+  for _, choice in ipairs(set) do
+    if choice.code ~= "p" then list[#list + 1] = { code = choice.code, label = choice.label } end
+    if choice.code ~= "p" and choice.code == code then at = #list end
+  end
+  if action == "add" then
+    if #list >= Council.MAX_CHOICES then return nil, "At most " .. Council.MAX_CHOICES .. " answers besides Pass." end
+    for letter in string.gmatch(NEW_CODES, "%l") do
+      if not set.byCode[letter] then
+        code = letter
+        break
+      end
+    end
+    list[#list + 1] = { code = code, label = value }
+  elseif not at then
+    return nil, "There is no such answer."
+  elseif action == "rename" then
+    list[at].label = value
+  elseif action == "remove" then
+    table.remove(list, at)
+  elseif action == "move" then
+    local to = at + (value == -1 and -1 or 1)
+    if to < 1 or to > #list then return set end
+    list[at], list[to] = list[to], list[at]
+  else
+    return nil, "Unknown edit."
+  end
+  return Council.newSet(list)
+end
+
+-- The code of `set` an answer counts as. An addon before 0.0.59 knows the usual four only: its Best in slot is the best answer of
+-- the set, its Upgrade the second, its Off-spec the last, unless the set has the code. Nil when the set has nothing for it.
+function Council.fit(set, code)
+  if set.byCode[code] then return code end
+  local last = #set - 1 -- (the last one before Pass)
+  if code == "b" then return set[1].code end
+  if code == "u" then return set[math.min(2, last)].code end
+  if code == "o" then return set[last].code end
+  return nil
+end
+
+-- The word to type for each answer of a set, in order: the usual ones ("bis", "up", "os", "pass"), else the first word of its name
+-- when no other name begins with it, else the whole name without spaces.
+local TYPED = { b = "bis", u = "up", o = "os", p = "pass" }
+local function wordsOf(set)
+  local words, count = {}, {}
+  for _, choice in ipairs(set) do
+    local first = string.match(string.lower(choice.label), "^%S+")
+    count[first] = (count[first] or 0) + 1
+  end
+  for i, choice in ipairs(set) do
+    local usual = BY_CODE[choice.code]
+    local first = string.match(string.lower(choice.label), "^%S+")
+    local typed = usual and usual.label == choice.label and TYPED[choice.code]
+    words[i] = typed and (typed == first or not count[typed]) and typed or (count[first] == 1 and first) or squeeze(choice.label)
+  end
+  return words
+end
+-- "bis, up, os or pass".
+function Council.wordsText(set)
+  local words = wordsOf(set)
+  return table.concat(words, ", ", 1, #words - 1) .. " or " .. words[#words]
+end
+
+-- The code of `set` (the usual one when nil) a typed word stands for: a word of wordsOf, the name, the beginning of one name only,
+-- or a usual word ("bis", "up", "os", "pass" and a few more) while its answer has its usual name. Nil for anything else.
+function Council.codeOf(word, set)
+  if type(word) ~= "string" or word == "" then return nil end
+  set = set or Council.DEFAULT_SET
+  local words, asked = wordsOf(set), squeeze(word)
+  for i, choice in ipairs(set) do
+    if words[i] == string.lower(word) or squeeze(choice.label) == asked then return choice.code end
+  end
+  local usual = WORDS[string.lower(word)]
+  if usual and set.byCode[usual] and set.byCode[usual].label == BY_CODE[usual].label then return usual end
+  if asked == "" then return nil end
+  local found
+  for _, choice in ipairs(set) do
+    if string.sub(squeeze(choice.label), 1, #asked) == asked then
+      if found then return nil end
+      found = choice.code
+    end
+  end
+  return found
+end
+
+function Council.label(code, set)
+  local choice = (set or Council.DEFAULT_SET).byCode[code]
+  return choice and choice.label or tostring(code)
+end
+
 Council.MAX_ITEM_NAME = 255 -- characters of an item's name the loot master's session keeps (a game's names are far shorter)
 
 ---------------------------------------------------------------------------------------------------------------
@@ -118,6 +276,7 @@ Council.MAX_ITEM_NAME = 255 -- characters of an item's name the loot master's se
 -- options: now (function), id (short text that tells sessions apart), timer (seconds, default 60); and for a session that comes back
 -- after a /reload: items (a list that Council.cleanItems made of the saved one) and resume = { state ("running" or "closed"),
 -- startedAt (on the clock of `now`) }.
+-- options.choices is the set of answers (default Council.DEFAULT_SET); session.choices can be set until the start.
 -- session.filed is what the session's awards are filed under: set by game/CouncilSession when the session starts, from
 -- game/Exchange's fileUnder (the night loaded, or the date only), and handed back with every award. It is a plain table of strings
 -- and numbers, and nil before the start, in a practice and without an exchange.
@@ -143,7 +302,8 @@ end
 
 function Council.newSession(options)
   local now = options.now
-  local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building", filed = nil }
+  local self = { id = options.id, timer = options.timer or Council.DEFAULT_TIMER, state = "building", filed = nil,
+    choices = options.choices or Council.DEFAULT_SET }
   local items = options.items or {}
   local startedAt, deadline
   if options.resume then
@@ -268,7 +428,7 @@ function Council.newSession(options)
     return math.max(0, deadline - now())
   end
 
-  -- Take one raider's answer: item number, the name the game gave, a code of Council.RESPONSES, a note. A raider may change the
+  -- Take one raider's answer: item number, the name the game gave, a code of the session's answers, a note. A raider may change the
   -- answer (or only its note) until the time is up; the last one counts. Returns true, whether it replaced an earlier answer and
   -- that earlier answer ({ code, note }), or false and why.
   function self.respond(n, who, code, note)
@@ -276,7 +436,8 @@ function Council.newSession(options)
     if now() > deadline + Council.GRACE then return false, "Time is up." end
     local entry = items[n]
     if not entry then return false, "There is no item " .. tostring(n) .. "." end
-    if not BY_CODE[code] then return false, "Unknown answer." end
+    local choice = self.choices.byCode[code]
+    if not choice then return false, "Unknown answer." end
     if type(who) ~= "string" or who == "" then return false, "No name." end
     local key = ns.Names.key(who)
     local previous = entry.responses[key]
@@ -284,7 +445,7 @@ function Council.newSession(options)
       -- the same answer again (a raider's client sends it again when the loot master asks again after a /reload): it keeps its place
       return true, true, { code = previous.code, note = previous.note }
     end
-    entry.responses[key] = { who = who, key = key, code = code, label = BY_CODE[code].label, note = note or "", at = now() - startedAt }
+    entry.responses[key] = { who = who, key = key, code = code, label = choice.label, note = note or "", at = now() - startedAt }
     if not previous then entry.order[#entry.order + 1] = key end
     return true, previous ~= nil, previous and { code = previous.code, note = previous.note } or nil
   end
@@ -296,7 +457,7 @@ function Council.newSession(options)
     local rows = {}
     for _, key in ipairs(entry.order) do rows[#rows + 1] = entry.responses[key] end
     table.sort(rows, function(a, b)
-      local ra, rb = BY_CODE[a.code].rank, BY_CODE[b.code].rank
+      local ra, rb = self.choices.byCode[a.code].rank, self.choices.byCode[b.code].rank
       if ra ~= rb then return ra < rb end
       if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
       if a.at ~= b.at then return a.at < b.at end
@@ -324,7 +485,8 @@ function Council.newSession(options)
 
   -- How many answered each way for an item: { b = 1, u = 2, o = 0, p = 3, total = 6 }.
   function self.counts(n)
-    local counts = { b = 0, u = 0, o = 0, p = 0, total = 0 }
+    local counts = { total = 0 }
+    for _, choice in ipairs(self.choices) do counts[choice.code] = 0 end
     local entry = items[n]
     if not entry then return counts end
     for _, key in ipairs(entry.order) do
@@ -383,8 +545,9 @@ end
 
 -- The saved items of a session (session.store() as the game wrote it) checked and copied into a fresh list fit for newSession's
 -- `items`, or nil and why. Everything is checked, so a broken file never reaches a session: a bad item or a bad answer makes the
--- whole list nil (the session is dropped), never an error later in a raid.
-function Council.cleanItems(saved)
+-- whole list nil (the session is dropped), never an error later in a raid. `set` is the session's answers.
+function Council.cleanItems(saved, set)
+  set = set or Council.DEFAULT_SET
   if type(saved) ~= "table" then return nil, "no items" end
   local count = #saved
   if count < 1 or count > Council.MAX_ITEMS then return nil, "the number of items" end
@@ -406,12 +569,12 @@ function Council.cleanItems(saved)
     if type(entry.responses) ~= "table" or type(entry.order) ~= "table" then return nil, "the answers to item " .. i end
     for _, key in ipairs(entry.order) do
       local row = entry.responses[key]
-      if type(row) ~= "table" or not isText(row.who, 121) or ns.Names.key(row.who) ~= key or key == "" or not BY_CODE[row.code]
+      if type(row) ~= "table" or not isText(row.who, 121) or ns.Names.key(row.who) ~= key or key == "" or not set.byCode[row.code]
         or not isText(row.note, 255) or not isNumber(row.at) or clean.responses[key]
         or (row.roll ~= nil and not (isNumber(row.roll) and row.roll >= 1 and row.roll <= Council.MAX_ROLL and row.roll % 1 == 0)) then
         return nil, "an answer to item " .. i
       end
-      clean.responses[key] = { who = row.who, key = key, code = row.code, label = BY_CODE[row.code].label, note = row.note, at = row.at,
+      clean.responses[key] = { who = row.who, key = key, code = row.code, label = set.byCode[row.code].label, note = row.note, at = row.at,
         roll = row.roll }
       clean.order[#clean.order + 1] = key
     end
@@ -424,9 +587,10 @@ end
 -- What a raider has been offered
 ---------------------------------------------------------------------------------------------------------------
 
--- options: now (function).
+-- options: now (function), choicesOf (optional: the set of answers of the session `sid`).
 function Council.newOffers(options)
   local now = options.now
+  local function choicesOf(sid) return options.choicesOf and options.choicesOf(sid) or Council.DEFAULT_SET end
   local self = {}
   local list = {}
   local byKey = {}
@@ -460,7 +624,7 @@ function Council.newOffers(options)
   function self.answer(sid, n, code, note)
     local offer = byKey[key(sid, n)]
     if not offer then return nil, "There is no such item on offer." end
-    if not BY_CODE[code] then return nil, "Unknown answer." end
+    if not choicesOf(sid).byCode[code] then return nil, "Unknown answer." end
     if offer.state == "closed" or now() > offer.deadline then
       offer.state = "closed"
       return nil, "Time is up for that item."

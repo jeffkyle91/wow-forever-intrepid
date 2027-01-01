@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildNight, copyForAddon, newNightId, NIGHT_STRING_MAX, type NightInput } from '../../src/features/loot/copyForAddon.ts'
+import { buildNight, copyForAddon, newNightId, NIGHT_STRING_MAX, OUTSIDE_MAX, type NightInput } from '../../src/features/loot/copyForAddon.ts'
 
 // Every name here is invented: this repository is public.
 const roster = [
@@ -86,6 +86,7 @@ describe('buildNight', () => {
     assert.deepEqual(first, {
       id: 'pr-blade', rev: undefined, item: 'Blade of Testing', itemId: 900001, encounter: 'Test Hold · Grimjaw', npcId: 990001, zoneId: 991, note: 'Tanks "first", then |DPS|',
       lines: [{ k: 1, awarded: true, awardedAt: '2026-12-02' }, { k: 2, awarded: undefined }, { text: 'any warlock', done: undefined }, { k: 1, awarded: undefined }, { text: 'done note', done: true }],
+      outside: undefined, outsideMore: undefined,
     })
     // A name the roster has becomes its character; one it does not have stays a name.
     assert.deepEqual(second?.lines, [{ k: 3, awarded: undefined }, { name: 'Garrick Vole', awarded: undefined }, { k: 4, awarded: undefined }])
@@ -143,6 +144,81 @@ describe('buildNight', () => {
     assert.deepEqual(replaced.model.priorities[0]?.lines[0], { k: 1, awarded: true, awardedAt: '2026-12-09' })
     assert.deepEqual(replaced.model.priorities[0]?.lines[3], { k: 1, awarded: undefined })
     assert.deepEqual(buildNight({ ...base(), awards: [removed] }).model.priorities[0]?.lines[0], { k: 1, awarded: undefined })
+  })
+
+  it('writes the awards no line stands on (draft 9), oldest first: to someone off the list, and a listed person\'s extra receipt', () => {
+    // Tess is listed twice and received three times; Quill (on the roster) and Garrick (not on it, a name only) are not listed
+    const awards = [
+      award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-tess-1', awardedAt: '2026-11-21' }),
+      award('PlayerOrrinAltAAAAA3', 'Quill', { id: 'a-quill', priorityId: undefined, decision: 'roll', awardedAt: '2026-11-25' }),
+      award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-tess-3', priorityId: undefined, decision: 'council', awardedAt: '2026-12-09' }),
+      { id: 'a-garrick', item: 'Blade of Testing', recipient: 'Garrick Vole', awardedAt: '2026-11-28', phaseNo: 1, decision: 'other' },
+      award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-tess-2', awardedAt: '2026-11-22' }),
+    ]
+    const { model } = buildNight({ ...base(), awards })
+    const blade = model.priorities[0]
+    assert.deepEqual(blade?.lines.filter((line) => 'k' in line && line.k === 1), [{ k: 1, awarded: true, awardedAt: '2026-11-21' }, { k: 1, awarded: true, awardedAt: '2026-11-22' }])
+    assert.deepEqual(blade?.outside, [
+      { toId: 'PlayerOrrinAltAAAAA3', to: 'Quill Vale', decision: 'roll', awardedAt: '2026-11-25' },
+      { toId: undefined, to: 'Garrick Vole', decision: 'other', awardedAt: '2026-11-28' },
+      { toId: 'PlayerTessAAAAAAAAA1', to: 'Tess Marrowind', decision: 'council', awardedAt: '2026-12-09' },
+    ])
+    assert.equal(blade?.outsideMore, undefined)
+    // the other priorities have none
+    assert.deepEqual(model.priorities.slice(1).map((priority) => [priority.outside, priority.outsideMore]), [[undefined, undefined], [undefined, undefined]])
+    const result = copyForAddon({ ...base(), awards })
+    assert.ok(result.ok && result.text.includes('{"text":"done note","done":true}],"outside":[{"toId":"PlayerOrrinAltAAAAA3","to":"Quill Vale","decision":"roll","awardedAt":"2026-11-25"},{"to":"Garrick Vole","decision":"other","awardedAt":"2026-11-28"},{"toId":"PlayerTessAAAAAAAAA1",'))
+    assert.ok(result.ok && !result.text.includes('outsideMore'))
+  })
+
+  it('names each award outside the list as the Raid Desk shows it, with the roster id only when the roster has the character', () => {
+    const outsideOf = (extra: Record<string, unknown>) => buildNight({ ...base(), awards: [award('PlayerZoeAAAAAAAAAA4', 'Zoë', { priorityId: undefined, decision: 'roll', ...extra })] }).model.priorities[0]?.outside
+    // on the roster: the roster's current full name (Zoë has no surname), whatever name the award was recorded with
+    assert.deepEqual(outsideOf({ recipient: 'Zoe' }), [{ toId: 'PlayerZoeAAAAAAAAAA4', to: 'Zoë', decision: 'roll', awardedAt: '2026-12-02' }])
+    // off the roster (deleted, or an id the addon cannot read): the recorded name and no id
+    assert.deepEqual(outsideOf({ recipientId: 'PlayerGoneAAAAAAAAA9', recipient: 'Hesper' }), [{ toId: undefined, to: 'Hesper', decision: 'roll', awardedAt: '2026-12-02' }])
+    const dotted = { ...base(), roster: [...roster, { id: 'Player.Dotted', name: 'Brannoc', surname: 'Hale', className: 'Hunter' }], awards: [award('Player.Dotted', 'Brannoc', { priorityId: undefined, decision: 'roll' })] }
+    assert.deepEqual(buildNight(dotted).model.priorities[0]?.outside, [{ toId: undefined, to: 'Brannoc Hale', decision: 'roll', awardedAt: '2026-12-02' }])
+  })
+
+  it('gives an award outside the list no decision the spec does not know, and no date that is not a day on the calendar', () => {
+    const outsideOf = (extra: Record<string, unknown>) => buildNight({ ...base(), awards: [award('PlayerOrrinAltAAAAA3', 'Quill', extra)] }).model.priorities[0]?.outside
+    // (an award recorded from the list says no decision)
+    assert.deepEqual(outsideOf({}), [{ toId: 'PlayerOrrinAltAAAAA3', to: 'Quill Vale', decision: undefined, awardedAt: '2026-12-02' }])
+    for (const decision of ['Roll', 'epgp', '', 3, null]) {
+      assert.equal(outsideOf({ decision })?.[0]?.decision, undefined, `decision ${JSON.stringify(decision)}`)
+    }
+    for (const awardedAt of ['', '2026-02-30', '2026-12-2', '12/02/2026', 20261202, undefined]) {
+      assert.deepEqual(outsideOf({ decision: 'roll', awardedAt }), [{ toId: 'PlayerOrrinAltAAAAA3', to: 'Quill Vale', decision: 'roll' }], `awardedAt ${JSON.stringify(awardedAt)}`)
+    }
+  })
+
+  it('leaves a removed award out, and counts one of an earlier phase on a carried-over priority, as the Raid Desk\'s list does', () => {
+    const removed = award('PlayerOrrinAltAAAAA3', 'Quill', { id: 'a-removed', status: 'removed' })
+    assert.equal(buildNight({ ...base(), awards: [removed] }).model.priorities[0]?.outside, undefined)
+    const carried = { ...base(), priorities: [priority('pr-blade-0', 'Blade of Testing', ['Tess'], ['PlayerTessAAAAAAAAA1'], { phaseNo: 0, hidden: true }), { ...blade, carriedFrom: 'pr-blade-0' }], awards: [award('PlayerOrrinAltAAAAA3', 'Quill', { priorityId: 'pr-blade-0', phaseNo: 0, awardedAt: '2026-10-30' })] }
+    assert.deepEqual(buildNight(carried).model.priorities[0]?.outside, [{ toId: 'PlayerOrrinAltAAAAA3', to: 'Quill Vale', decision: undefined, awardedAt: '2026-10-30' }])
+  })
+
+  it(`writes at most ${OUTSIDE_MAX} awards outside a list, the newest, oldest first, and counts the earlier ones left out`, () => {
+    const days = ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13']
+    // given newest first: the order they come in does not matter
+    const awards = [...days].reverse().map((awardedAt, n) => award('PlayerOrrinAltAAAAA3', 'Quill', { id: `a-${n}`, priorityId: undefined, decision: 'roll', awardedAt }))
+    const blade = buildNight({ ...base(), awards }).model.priorities[0]
+    assert.equal(OUTSIDE_MAX, 5)
+    assert.deepEqual(blade?.outside?.map((entry) => entry.awardedAt), days.slice(2))
+    assert.equal(blade?.outsideMore, 2)
+    const exactly = buildNight({ ...base(), awards: awards.slice(0, OUTSIDE_MAX) }).model.priorities[0]
+    assert.equal(exactly?.outside?.length, OUTSIDE_MAX)
+    assert.equal(exactly?.outsideMore, undefined)
+    const result = copyForAddon({ ...base(), awards })
+    assert.ok(result.ok && result.text.includes(',"decision":"roll","awardedAt":"2026-12-13"}],"outsideMore":2},'))
+  })
+
+  it('warns about an award outside the list whose name the addon would leave out', () => {
+    const long = { id: 'a-long', item: 'Blade of Testing', recipient: 'N'.repeat(122), awardedAt: '2026-12-02', phaseNo: 1 }
+    assert.ok(buildNight({ ...base(), awards: [long] }).warnings.some((warning) => warning.includes('award outside the list') && warning.includes('longer than 121')))
+    assert.ok(!buildNight({ ...base(), awards: [{ ...long, recipient: 'N'.repeat(121) }] }).warnings.some((warning) => warning.includes('award outside the list')))
   })
 
   it('turns a line whose character left the roster into a name-only line with its stored name', () => {

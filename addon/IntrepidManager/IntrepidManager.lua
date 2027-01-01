@@ -80,8 +80,8 @@ local function getLoot()
   return loot
 end
 
--- /im rolltest: the group loot test (game/RollTest.lua). Every client records what the game does with Group Loot rolls; a roll is
--- answered only from a typed command or after a typed arm. A test build tool: nothing else uses it.
+-- The roll part of Test mode (game/RollTest.lua): it answers rolls only while Test mode's button is on, there is no typed command for it,
+-- and it tells the loot session what the player wins.
 local rollTest
 local function getRollTest()
   if not rollTest then
@@ -101,12 +101,20 @@ local council
 local exchange
 local exportEverything = false
 local exportPick -- nil: the usual export; else the night or raid picked in the loot history, { kind, key, label }
+-- The export window's Next: the awards the earlier strings of this export held (id -> rev), which string it shows, and the awards of
+-- the one it shows; nil for the first string.
+local exportShown, exportPart, exportCurrent
+local receipts -- (below: the receipts, for the guild rank Officer Alt and higher)
 local function getExchange()
   if not exchange then
     IntrepidManagerDB = IntrepidManagerDB or {}
     exchange = ns.Game.Exchange.new({
       db = IntrepidManagerDB, version = addonVersion(), random = random,
       sessionOpen = function() return council ~= nil and council.sessionOpen() end,
+      collected = function()
+        local ok, list = pcall(receipts)
+        return ok and list or nil
+      end,
     })
   end
   return exchange
@@ -134,6 +142,28 @@ end
 -- a restart of the game does), so everything that uses them asks first, and the rest of the addon works without them.
 local RESTART = "restart the game to finish installing this build: a /reload does not load its new files (the Priorities tab and the priority sync wait until then)."
 local function newFilesLoaded() return ns.PriorityView ~= nil and ns.Net ~= nil and ns.Net.PrioSync ~= nil end
+-- The same for the files 0.0.48 added (core/Collected.lua, net/AwardSync.lua): the receipts sync waits for a restart.
+local RESTART_RECEIPTS = "restart the game to finish installing this build: a /reload does not load its new files (the receipts sync waits until then)."
+local function receiptFilesLoaded() return ns.Collected ~= nil and ns.Net ~= nil and ns.Net.AwardSync ~= nil end
+-- The same for the file 0.0.49 added (net/SyncTest.lua): the sync test waits for a restart.
+local RESTART_TEST = "restart the game to finish installing this build: a /reload does not load its new files (the sync test waits until then)."
+local function syncTestLoaded() return ns.Net ~= nil and ns.Net.SyncTest ~= nil end
+
+-- The same for the files 0.0.53 added (game/TestMode.lua, ui/TestPanel.lua): Test mode waits for a restart.
+local RESTART_MODE = "restart the game to finish installing this build: a /reload does not load its new files (Test mode waits until then)."
+local function testModeLoaded() return ns.Game ~= nil and ns.Game.TestMode ~= nil and ns.UI ~= nil and ns.UI.TestPanel ~= nil end
+
+-- The same for the file 0.0.59 added (net/SettingsSync.lua): the group sync waits for a restart.
+local RESTART_GROUP = "restart the game to finish installing this build: a /reload does not load its new files (Sync group waits until then)."
+local function groupSyncLoaded() return ns.Net ~= nil and ns.Net.SettingsSync ~= nil end
+
+-- The same for the files 0.0.61 added (core/Assign.lua, net/AssignSync.lua, game/Assignments.lua, ui/Chooser.lua, ui/Assign*.lua): the
+-- Assignments tab waits for a restart.
+local RESTART_ASSIGN = "restart the game to finish installing this build: a /reload does not load its new files (the Assignments tab waits until then)."
+local function assignLoaded()
+  return ns.Assign ~= nil and ns.Net ~= nil and ns.Net.AssignSync ~= nil and ns.Game ~= nil and ns.Game.Assignments ~= nil and ns.UI ~= nil
+    and ns.UI.Chooser ~= nil and ns.UI.AssignWindow ~= nil and ns.UI.AssignEdit ~= nil and ns.UI.AssignBox ~= nil
+end
 
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
@@ -143,50 +173,116 @@ local function audience()
   if not (ok and type(answer) == "table") then answer = { lootMaster = true, byRank = true } end
   local View = ns.PriorityView
   answer.priorities = View ~= nil and View.access(answer.byRank == true).see or false
+  answer.testMode = answer.byRank == true and testModeLoaded()
+  answer.assignments = assignLoaded()
   return answer
 end
 
 -- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player, for the window's
--- choices (`state`: the zone, the checkboxes and the closed headings, as PriorityView.rows takes them).
+-- choices (`state`: the zone, the checkboxes and the closed headings, as PriorityView.rows takes them). With no night, the sync
+-- test's test copy when one is held (build 0.0.49), under a headline that says TEST (`test`: the window paints it orange).
+local getSyncTest -- (below)
 local function prioritiesModel(state)
   local View = ns.PriorityView
   if not View then return { headline = "" } end
   local access = View.access(audience().byRank == true)
   if not access.see then return { headline = "", view = View.rows(nil) } end
   local night = getExchange().night()
+  local testCopy
+  if not night then
+    local okCopy, held = pcall(function()
+      local test = getSyncTest()
+      return test and test.copy() or nil
+    end)
+    if okCopy and held then night, testCopy = held.night, held end
+  end
   -- a night a build before 0.0.44 imported kept no zone names: read them once from the copy's text it keeps
   pcall(ns.Night.zonesFromText, night)
   local okName, me = pcall(GetUnitName, "player", true)
   -- (today's year in local time, as the loot history has it: a received date of another year shows its year)
   local okToday, today = pcall(date, "*t")
   local year = okToday and type(today) == "table" and today.year or nil
+  local headline = View.headline(night, GetServerTime())
+  if testCopy then headline = ns.Net.SyncTest.headline(testCopy, GetServerTime(), #(night.priorities or {})) end
   return {
-    headline = View.headline(night, GetServerTime()),
+    headline = headline, test = testCopy ~= nil or nil,
     view = View.rows(night, { notes = access.notes, me = okName and me or nil, year = year }, state),
   }
 end
 
--- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen and every practice award,
--- in local time. Export and the awards' menu are the loot master's.
+-- The receipts (core/Collected, ADDON-004 as proposed): other loot masters' awards that their addons passed on, kept by the addon of
+-- the guild rank Officer Alt or higher. Below that rank (or before the game is restarted after installing 0.0.48), none.
+local collectedStore
+local function getCollected()
+  if not receiptFilesLoaded() then return nil end
+  if not collectedStore then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    collectedStore = ns.Collected.new(IntrepidManagerDB)
+  end
+  return collectedStore
+end
+function receipts()
+  local store = getCollected()
+  if not store or not audience().byRank then return nil end
+  return store.list()
+end
+
+-- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen, every practice award and
+-- the receipts, in local time; and apart from them (history.tests) the sync test's awards, in TEST nights of their own. Export and
+-- the awards' menu are the loot master's.
 local function historyModel(search)
   local now = date("*t")
   local seenLog = {}
   local ok, list = pcall(function() return getSeen().log() end)
   if ok and type(list) == "table" then seenLog = list end
+  local okReceipts, collected = pcall(receipts)
+  local function clock(at) return date("*t", at) end
+  local history = ns.History.build(
+    ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog(), okReceipts and collected or nil), clock)
+  local okTests, tests = pcall(function()
+    local test = getSyncTest()
+    return test and ns.History.tests(test.list(), clock) or nil
+  end)
+  if okTests then history.tests = tests end
+  -- the awards of test sessions, our own and those seen, in TEST nights before the sync test's
+  local trials = {}
+  for _, from in ipairs({ getExchange().practiceLog(), seenLog }) do
+    for _, award in ipairs(from) do
+      if type(award) == "table" and award.trial then trials[#trials + 1] = award end
+    end
+  end
+  if #trials > 0 then history.tests = ns.History.join(ns.History.trials(trials, clock), history.tests) end
   return {
-    history = ns.History.build(ns.History.merge(getExchange().log(), seenLog, getExchange().practiceLog()),
-      function(at) return date("*t", at) end),
+    history = history,
     year = now.year, today = ns.History.dayNumber(now.year, now.month, now.day), limit = ns.Game.Exchange.MAX_LOG, search = search,
     exporter = audience().lootMaster,
   }
 end
 
 -- The view-model of the export window: the usual export (what is new, or everything), or every award of the night or raid picked
--- in the loot history (found again by its key, so an award made since is in it).
+-- in the loot history (found again by its key, so an award made since is in it); after Next, the awards the earlier strings did not
+-- hold.
 local function exportModel()
-  if not exportPick then return getExchange().exportModel(exportEverything) end
-  local ids = ns.History.idsOf(historyModel().history, exportPick.kind, exportPick.key)
-  return getExchange().exportModel(false, { ids = ids, label = exportPick.label })
+  local vm
+  if not exportPick then
+    vm = getExchange().exportModel(exportEverything, nil, exportShown)
+  else
+    local history = historyModel().history
+    local ids = ns.History.idsOf(exportPick.test and (history.tests or { rows = {} }) or history, exportPick.kind, exportPick.key)
+    vm = getExchange().exportModel(false, { ids = ids, label = exportPick.label, test = exportPick.test }, exportShown)
+  end
+  exportCurrent, vm.part = vm.shown, exportPart
+  return vm
+end
+
+-- The first string of an export again (the window opens, or its box changes what it holds).
+local function firstString() exportShown, exportPart, exportCurrent = nil, nil, nil end
+
+-- Next: the awards of the string shown join the earlier ones, and the window shows the next string.
+local function nextString()
+  exportShown = exportShown or {}
+  for id, rev in pairs(exportCurrent or {}) do exportShown[id] = rev end
+  exportPart = (exportPart or 1) + 1
 end
 
 -- The optional addon DungeonJournal (game/DungeonJournal.lua): read only, and only when the player has it. It tells the loot master's
@@ -254,6 +350,7 @@ end
 -- /im session [add, bags, bag, list, remove, start, results, end, decided], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
 -- session (game/CouncilSession.lua). Every client listens for offers from the moment the addon loads (see ADDON_LOADED below).
 local getSync -- (below: the priority sync, told of every import)
+local getGroupSync, tellGroup -- (below: the group sync, for the version list; and what tells it that this addon's copy changed)
 local councilWindows -- the windows of the loot session and the main window (below)
 
 local function getCouncil()
@@ -261,6 +358,10 @@ local function getCouncil()
     IntrepidManagerDB = IntrepidManagerDB or {}
     council = ns.Game.CouncilSession.new({
       out = out, db = IntrepidManagerDB, version = addonVersion(), exchange = getExchange(), sourceOf = itemSource, seen = getSeen(),
+      syncState = function(name)
+        local sync = getGroupSync()
+        return sync and sync.state(name)
+      end,
     })
   end
   return council
@@ -289,13 +390,174 @@ function getSync()
         local answer = getExchange().importNight(result, true)
         if answer.ok then
           keepText(text)
+          local test = getSyncTest()
+          if test then pcall(test.realImported) end -- (a real copy drops the sync test's test copy)
           if councilWindows then pcall(councilWindows.main.repaint) end
+          tellGroup()
         end
         return answer
       end,
     })
   end
   return prioSync
+end
+
+-- The group sync (net/SettingsSync.lua): Sync group on the Group tab sends the loot master's shared settings to the group, and the
+-- group's addons say which settings and which copy of the priorities they hold. Nil until the game is restarted after installing
+-- 0.0.59 (groupSyncLoaded).
+local groupSync
+function getGroupSync()
+  if not groupSyncLoaded() then return nil end
+  if not groupSync then
+    groupSync = ns.Net.SettingsSync.new({
+      out = out,
+      shared = function() return getCouncil().shared() end,
+      take = function(shared, from) getCouncil().takeShared(shared, from) end,
+      busy = function() return getCouncil().busy() end,
+      priorities = function()
+        local night = IntrepidManagerDB and IntrepidManagerDB.night
+        if type(night) ~= "table" or type(night.at) ~= "number" then return nil end
+        return { id = night.id, at = night.at }
+      end,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      members = function() return getCouncil().groupNames() end,
+      changed = function()
+        local hook = getCouncil().hooks.onVersions
+        if hook then hook() end
+      end,
+    })
+  end
+  return groupSync
+end
+-- What this addon holds changed: the group hears of it.
+function tellGroup()
+  local sync = getGroupSync()
+  if sync then pcall(sync.tell) end
+end
+-- Sync group (the button, and /im sync group): the settings go to the group, and the guild hears at once which copy of the priorities
+-- this addon holds (a member with an older one asks for it by itself, net/PrioSync).
+local function syncGroup()
+  local sync = getGroupSync()
+  if not sync then return out(RESTART_GROUP) end
+  local done, why = sync.push()
+  if not done then return out(why) end
+  local priorities = getSync()
+  if priorities then pcall(priorities.imported) end
+  out("your settings go to the group now. The Group tab shows who has them.")
+end
+
+-- The assignments (game/Assignments, ADDON-007 as proposed): who does what on each boss, for each raid team. Nil until the game is
+-- restarted after installing 0.0.61 (assignLoaded).
+local assignments
+local function getAssignments()
+  if not assignLoaded() then return nil end
+  if not assignments then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    assignments = ns.Game.Assignments.new({ db = IntrepidManagerDB, council = getCouncil(), out = out })
+  end
+  return assignments
+end
+
+-- The receipts sync (net/AwardSync.lua, ADDON-004 as proposed; the loot owner's decisions 1a to 3a of 2026-12-01): every loot
+-- master's awards reach the addons of Officer Alt and higher, which keep them (getCollected) and pass them on; below that rank the
+-- addon offers only its own. Told of every change to the awards log (the session's onAwarded); /im sync says what it knows. Nil
+-- until the game is restarted after installing 0.0.48 (receiptFilesLoaded).
+local awardSync
+local function getAwardSync()
+  if not receiptFilesLoaded() then return nil end
+  if not awardSync then
+    awardSync = ns.Net.AwardSync.new({
+      store = getCollected(), version = addonVersion(), out = out,
+      own = function() return getExchange().log() end,
+      tombs = function() return getExchange().tombstones() end,
+      masterOf = function(record) return getExchange().masterOf(record) end,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      sessionOpen = function() return council ~= nil and council.sessionOpen() end,
+      changed = function()
+        if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
+        if councilWindows then councilWindows.main.repaint() end -- (the Raid Desk tab counts the awards to export)
+      end,
+    })
+  end
+  return awardSync
+end
+
+-- The sync test (net/SyncTest.lua, build 0.0.49): /im sync test, /im sync test prio and /im sync test clear make test awards and a
+-- test copy of the priorities, which go by the real syncs' code with prefixes and a store of their own (IntrepidManagerDB.synctest),
+-- after the real syncs' messages. Nil until the game is restarted after installing 0.0.49 (syncTestLoaded), and without the syncs.
+local syncTest
+function getSyncTest()
+  if not (syncTestLoaded() and newFilesLoaded() and receiptFilesLoaded()) then return nil end
+  if not syncTest then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    syncTest = ns.Net.SyncTest.new({
+      db = IntrepidManagerDB, version = addonVersion(), out = out,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      sessionOpen = function() return council ~= nil and council.sessionOpen() end,
+      yield = function()
+        local real, prio = getAwardSync(), getSync()
+        return (real ~= nil and real.active()) or (prio ~= nil and prio.active())
+      end,
+      changed = function()
+        if councilWindows and councilWindows.history.isShown() then councilWindows.history.update(historyModel()) end
+        if councilWindows then councilWindows.main.repaint() end -- (the Priorities tab, when it shows the test copy)
+      end,
+    })
+  end
+  return syncTest
+end
+
+-- /im sync test [prio or clear]: the sync test's commands (typed only; one line in /im help).
+local SYNC_TEST_HELP = "/im sync test [prio or clear]: test awards or a test copy of the priorities for the syncs, gone in 24 hours."
+local function runSyncTest(word)
+  local test = getSyncTest()
+  if not test then
+    out(receiptFilesLoaded() and RESTART_TEST or RESTART_RECEIPTS)
+    return
+  end
+  local lines
+  if word == "" then
+    lines = test.awards()
+  elseif word == "prio" then
+    lines = test.prio()
+  elseif word == "clear" then
+    lines = test.clear()
+  else
+    lines = { SYNC_TEST_HELP }
+  end
+  for _, line in ipairs(lines) do out(line) end
+end
+
+-- Test mode (game/TestMode.lua, ui/TestPanel.lua): the group loot test from buttons, in a group of guildmates. Nil until the game is restarted
+-- after installing 0.0.53.
+local testMode, testPanel
+local getCouncilWindows
+local function getTestMode()
+  if not testModeLoaded() then return nil end
+  if not testMode then
+    IntrepidManagerDB = IntrepidManagerDB or {}
+    testMode = ns.Game.TestMode.new({
+      out = out, db = IntrepidManagerDB, rolls = getRollTest(), members = getCouncil().groupMembers, officer = getCouncil().atCouncilRank,
+      amOfficer = function() return audience().byRank == true end, guildmate = getCouncil().guildmate,
+    })
+  end
+  return testMode
+end
+
+local function getTestPanel()
+  if not testPanel then
+    local mode = getTestMode()
+    testPanel = ns.UI.TestPanel.new(getCouncilWindows().kit, {
+      model = mode.model, on = mode.turnOn, off = mode.turnOff, pass = mode.pass, stop = mode.stop,
+      awards = function() runSyncTest("") end, prio = function() runSyncTest("prio") end, clear = function() runSyncTest("clear") end,
+      results = function() getRollTest().report() end,
+    })
+  end
+  return testPanel
+end
+
+local function openTestPanel()
+  if testModeLoaded() then getTestPanel().show() else out(RESTART_MODE) end
 end
 
 -- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
@@ -350,15 +612,16 @@ local function historyEdit(windows, action, row, value, done)
     windows.choice.ask({ title = "Take back this award?", lines = { what }, choices = { { id = "yes", label = "Take back" } } },
       function() session.editAward(row.id, "takeback") end, done)
   elseif action == "delete" then
-    windows.choice.ask({ title = "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
+    windows.choice.ask({ title = row.trial and "Delete this test award?" or "Delete this practice award?", lines = { what }, choices = { { id = "yes", label = "Delete" } } },
       function() session.editAward(row.id, "delete") end, done)
   elseif action == "deleteAll" then
     local count = 0
-    for _, other in ipairs(historyModel().history.rows) do
-      if other.practice and other.session == row.session then count = count + 1 end
+    local history = historyModel().history
+    for _, other in ipairs(row.trial and history.tests and history.tests.rows or history.rows) do
+      if (other.practice or other.trial) and other.session == row.session then count = count + 1 end
     end
     local awards = awardsText(count)
-    windows.choice.ask({ title = "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
+    windows.choice.ask({ title = row.trial and "Delete this test?" or "Delete this practice?", lines = { awards }, choices = { { id = "yes", label = "Delete " .. awards } } },
       function() session.deletePractice(row.session) end, done)
   elseif action == "log" then
     local named = false -- (Custom asks the name next: the mark stays until that closes)
@@ -383,17 +646,22 @@ end
 local DELETE_WORDS = "delete this session"
 
 -- A choice from the menu of a night or a raid in the loot history (ui/HistoryWindow's group): Rename asks the name, Delete this
--- session asks for the words typed. `pick` = { kind, key, name, ids, count }.
+-- session asks for the words typed. `pick` = { kind, key, name, ids, count, others }: the receipts in it (`others`) stay as they are,
+-- and the question says so.
 local function historyGroup(windows, action, pick, done)
   local session = getCouncil()
+  local others = (pick.others or 0) > 0 and (awardsText(pick.others) .. " of other loot masters stay as they are.") or nil
   if action == "rename" then
-    windows.text.ask({ title = "Rename", lines = { awardsText(pick.count) }, text = pick.name or "",
+    windows.text.ask({ title = "Rename", lines = { awardsText(pick.count), others }, text = pick.name or "",
       maxLetters = ns.Game.Exchange.LABEL_MAX, confirm = "Rename" },
       function(name) session.renameGroup(pick.ids, name) end, done)
+  elseif action == "deleteGroup" and pick.test then
+    windows.choice.ask({ title = "Delete this test session?", lines = { tostring(pick.name) },
+      choices = { { id = "yes", label = "Delete " .. awardsText(pick.count) } } }, function() session.deleteGroup(pick.ids) end, done)
   elseif action == "deleteGroup" then
     windows.text.ask({
       title = "Delete this session?", warnings = { tostring(pick.name) .. ": " .. awardsText(pick.count) },
-      lines = { "Type " .. DELETE_WORDS }, text = "", maxLetters = 40, match = DELETE_WORDS, confirm = "Delete",
+      lines = { "Type " .. DELETE_WORDS, others }, text = "", maxLetters = 40, match = DELETE_WORDS, confirm = "Delete",
     }, function() session.deleteGroup(pick.ids) end, done)
   elseif done then
     done()
@@ -427,7 +695,68 @@ local function mainStandIn(windows, session, err)
   return stand
 end
 
-local function getCouncilWindows()
+-- The windows of the assignments: the tab, the window a boss's sheet is changed in, and the small one with the player's own jobs.
+local function makeAssignWindows(windows)
+  local desk = getAssignments()
+  -- a name for a new boss or a team, typed in the box the loot history uses
+  local function askName(title, confirm, text, limit, fn)
+    windows.text.ask({ title = title, lines = {}, text = text, maxLetters = limit, confirm = confirm }, fn)
+  end
+  windows.assignEdit = ns.UI.AssignEdit.new(windows.kit, {
+    save = desk.saveSheet,
+    remove = function(sheet) desk.removeBoss(sheet.id, sheet.raid) end, -- (the page may show another raid by now)
+    move = function(sheet, step)
+      desk.moveBoss(sheet.id, step, sheet.raid)
+      local fresh = desk.sheet(sheet.id, sheet.raid)
+      if fresh then sheet.at = fresh.at end -- (its place changed, by this window: no reason to warn)
+      windows.assign.reveal(sheet.id)
+    end,
+  })
+  local function edit(id)
+    local sheet = desk.sheet(id)
+    if sheet then windows.assignEdit.open(sheet) end
+  end
+  windows.assignBox = ns.UI.AssignBox.new(windows.kit, { open = function() windows.main.open("assign") end })
+  windows.assign = ns.UI.AssignWindow.new(windows.kit, {
+    model = desk.model, rosterModel = desk.rosterModel, page = desk.page,
+    showPage = desk.showPage, showRaid = desk.showRaid, showTeam = desk.showTeam, share = desk.share, undo = desk.undo,
+    myJobs = function()
+      if windows.assignBox.isShown() then return windows.assignBox.hide() end
+      windows.assignBox.update(desk.mine())
+      windows.assignBox.show()
+    end,
+    jobLines = desk.jobLines, setName = desk.setName, edit = edit, post = desk.post,
+    addBoss = function()
+      askName("Add a boss", "Add", "", ns.Assign.MAX_NAME, function(name)
+        local id = desk.addBoss(name)
+        if id then
+          windows.assign.reveal(id)
+          edit(id)
+        end
+      end)
+    end,
+    renameTeam = function()
+      local _, team = desk.where()
+      askName("Rename the team", "Rename", team.name, 24, function(name) desk.renameTeam(name) end)
+    end,
+    addTeam = function() askName("Add a team", "Add", "", 24, function(name) desk.addTeam(name) end) end,
+    removeTeam = function() desk.removeTeam() end, setColor = desk.setColor,
+    playerLines = desk.playerLines, addPlayer = desk.addPlayer, addGroup = desk.addGroup, setPlayer = desk.setPlayer, leaveTeam = desk.leaveTeam,
+  }, { dock = windows.main.dock("assign") })
+  -- several changes that come in one after the other are painted once
+  local waiting = false
+  desk.hooks.onChanged = function()
+    if waiting or not windows.assign.isShown() then return end
+    waiting = true
+    C_Timer.After(0, function()
+      waiting = false
+      if windows.assign.isShown() then windows.assign.repaint() end
+      if windows.assignBox.isShown() then windows.assignBox.update(desk.mine()) end
+    end)
+  end
+end
+
+function getCouncilWindows()
   if councilWindows then return councilWindows end
   IntrepidManagerDB = IntrepidManagerDB or {}
   IntrepidManagerDB.positions = IntrepidManagerDB.positions or {}
@@ -438,12 +767,13 @@ local function getCouncilWindows()
     density = "compact", chrome = "stock", positions = IntrepidManagerDB.positions,
     onError = function(err) out("window error: " .. tostring(err)) end,
   })
-  local windows = {}
+  local windows = { kit = kit }
   local mainMade, main = pcall(ns.UI.MainWindow.new, kit, {
     refresh = {
       session = function() windows.panel.update(session.masterModel()) end,
       history = function() windows.history.update(historyModel()) end,
       group = function() windows.versions.update(session.versionsModel()) end,
+      assign = function() if windows.assign then windows.assign.repaint() end end,
     },
     deskModel = function() return deskModel() end,
     prioritiesModel = function(state) return prioritiesModel(state) end,
@@ -452,16 +782,19 @@ local function getCouncilWindows()
     drops = function() runDrops("") end,
     councilModel = session.councilModel,
     settingsModel = function()
-      local quick
+      local quick, ignored, answers
       if audience().lootMaster then
+        ignored, answers = session.ignoredModel(), session.answersModel()
         local ok, kept = pcall(session.quickModel)
         quick = { on = ok and kept ~= nil, choice = ok and kept and kept.choice or nil, label = ok and kept and kept.label or nil }
       end
-      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick }
+      return { minimapShown = not settings.minimapHidden, version = addonVersion(), quick = quick, ignored = ignored, answers = answers }
     end,
     minimap = function(shown) setMinimapShown(shown) end,
     quickReset = function() session.resetQuick() end,
+    unignore = session.unignore, editAnswers = session.editAnswers,
     audience = audience,
+    testMode = openTestPanel,
     -- The two buttons at the bottom right: the answer window and the voting window again, or why there is nothing to show.
     answers = function()
       local model = session.offerModel()
@@ -493,19 +826,23 @@ local function getCouncilWindows()
   windows.panel = ns.UI.SessionPanel.new(kit, {
     model = session.masterModel, rows = session.rowsModel,
     bags = function() windows.picker.show() end,
-    remove = session.removeItem, start = function(seconds) session.start(tostring(seconds)) end,
+    remove = session.removeItem, ignore = session.ignoreItem, start = function(seconds) session.start(tostring(seconds)) end,
     finish = session.finish, reset = session.reset, award = session.award, unaward = session.unaward, trade = session.trade,
+    give = session.giveItems, addWon = session.setAddWon, test = session.setTests,
     decide = session.decide,
     versions = session.versions, vote = function(n, who) session.vote(n, who, nil, true) end,
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function()
       exportPick = nil
+      firstString()
       windows.export.open(exportModel())
     end,
     history = function() windows.history.open(historyModel()) end,
   }, { dock = windows.main.dock("session") })
-  windows.versions = ns.UI.VersionWindow.new(kit, { model = session.versionsModel, check = session.checkVersions },
-    { dock = windows.main.dock("group") })
+  windows.versions = ns.UI.VersionWindow.new(kit, {
+    model = session.versionsModel, check = session.checkVersions, sync = syncGroup,
+    maySync = function() return audience().byRank == true and groupSyncLoaded() end,
+  }, { dock = windows.main.dock("group") })
   windows.voting = ns.UI.VotingWindow.new(kit, {
     model = session.votingModel, rows = session.votingRows, vote = function(n, who) session.vote(n, who, nil, true) end,
   })
@@ -517,6 +854,9 @@ local function getCouncilWindows()
         keepText(text)
         local sync = getSync()
         if sync then pcall(sync.imported) end -- (the guild hears of the new copy)
+        tellGroup()
+        local test = getSyncTest()
+        if test then pcall(test.realImported) end -- (a real copy drops the sync test's test copy)
       end
       windows.import.update(importModel())
       windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
@@ -526,6 +866,11 @@ local function getCouncilWindows()
   windows.export = ns.UI.ExportWindow.new(kit, {
     everything = function(on)
       exportEverything, exportPick = on, nil
+      firstString()
+      windows.export.update(exportModel())
+    end,
+    next = function()
+      nextString()
       windows.export.update(exportModel())
     end,
     done = function()
@@ -536,6 +881,7 @@ local function getCouncilWindows()
   windows.history = ns.UI.HistoryWindow.new(kit, {
     export = function(pick)
       exportPick = pick
+      firstString()
       windows.export.open(exportModel())
     end,
     names = historyNames,
@@ -568,6 +914,10 @@ local function getCouncilWindows()
     answer = function(sid, n, code) session.answer(n, code, nil, sid) end,
     note = function(sid, n, text) session.setNote(sid, n, text) end,
   })
+  if assignLoaded() then
+    local assignMade, why = pcall(makeAssignWindows, windows)
+    if not assignMade then out("window error: " .. tostring(why)) end
+  end
   -- every docked window is in: the main window takes the size of the largest
   local readied, why = pcall(windows.main.ready)
   if not readied then out("window error: " .. tostring(why)) end
@@ -591,12 +941,15 @@ local function wireCouncilWindows()
     windows.offers.show()
   end
   hooks.onOfferChanged = repaintOffers
-  -- A session with a council: the voting window opens with the answer window, and every answer, vote or award repaints the windows
+  -- A session decided by Council: the voting window opens with the answer window, and every answer, vote or award repaints the windows
   -- that show votes.
   hooks.onVotingOpen = function()
     local windows = getCouncilWindows()
     windows.voting.update(session.votingModel())
     windows.voting.show()
+  end
+  hooks.onVotingClose = function()
+    if councilWindows then councilWindows.voting.hide() end
   end
   hooks.onVotes = function()
     repaintPanel()
@@ -616,6 +969,11 @@ local function wireCouncilWindows()
   hooks.onQuickChanged = function()
     if councilWindows then councilWindows.main.repaint() end
   end
+  hooks.onIgnored = function() -- (Settings lists them, and a group shares them)
+    hooks.onQuickChanged()
+    tellGroup()
+  end
+  hooks.onSettings = hooks.onIgnored
   hooks.onSessionStarted = repaintPanel
   -- Start with no night loaded or an old one asks first what the session's awards are filed under: its raid, a new night (the import
   -- window opens and nothing starts), or Custom (no raid: a name, which starts as the date). Cancel or Escape starts nothing.
@@ -643,6 +1001,8 @@ local function wireCouncilWindows()
   hooks.onAwarded = function()
     repaintPanel()
     repaintExport()
+    local sync = getAwardSync()
+    if sync then pcall(sync.changed) end -- (the officers' addons hear of it a moment later)
   end
   -- An award heard from another loot master's session went into the loot history.
   hooks.onSeen = function()
@@ -671,10 +1031,24 @@ local function wireCouncilWindows()
   hooks.onVersions = function()
     if councilWindows and councilWindows.versions.isShown() then councilWindows.versions.update(session.versionsModel()) end
   end
+  hooks.onVersionsAsked = function()
+    local sync = getGroupSync()
+    if sync then sync.ask() end
+  end
   hooks.onVersionsOpen = function()
     local windows = getCouncilWindows()
     windows.versions.update(session.versionsModel())
     windows.versions.show()
+  end
+  -- This player's jobs in the raid's plan are new or changed: the small window opens (with none left: it only says so when it is open).
+  local desk = getAssignments()
+  if desk then
+    desk.hooks.onMine = function(mine)
+      if #mine.bosses == 0 and not (councilWindows and councilWindows.assignBox and councilWindows.assignBox.isShown()) then return end
+      local windows = getCouncilWindows()
+      windows.assignBox.update(mine)
+      windows.assignBox.show()
+    end
   end
 end
 
@@ -840,8 +1214,10 @@ end
 -- /im export (and Export awards in the Raid Desk tab): the export window with what is new, or everything when its box is ticked.
 function openExport()
   exportPick = nil
+  firstString()
   local vm = exportModel()
-  out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export."))
+  local others = (vm.others or 0) > 0 and (" (" .. vm.others .. " from other loot masters)") or ""
+  out(vm.count == 0 and "No awards to export yet." or (vm.count .. (vm.count == 1 and " award" or " awards") .. " to export" .. others .. "."))
   getCouncilWindows().export.open(vm)
 end
 
@@ -918,16 +1294,16 @@ local function runFacts(argument)
   IntrepidManagerDB.run = label ~= "" and { label = label } or nil
 end
 
--- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, rolltest, window, dj) are typed commands only; the rest
+-- /im help: every typed command. The test tools (selftest, facts, inspect, msgtest, loot, window, dj) are typed commands only; the rest
 -- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
 -- a raider uses; the others still work.
 local function raiderHelpText()
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Priorities, Assignments, Group and Settings), /im show (opens it), /im help (this list), /im version, /im assign (who does what on each boss), /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)"
 end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Assignments, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im session [add, bags, start, results, end or decided], /im ignore [item], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im assign, /im award <item> <name>, /im trade <name or all>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send, group or undo], /im testmode"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -979,6 +1355,7 @@ local function handle(input)
     getCouncilWindows().main.open()
   elseif command == "help" then
     out(helpText())
+    if syncTestLoaded() then out(SYNC_TEST_HELP) end
   elseif command == "version" then
     out("version " .. addonVersion())
   elseif command == "selftest" then
@@ -991,22 +1368,42 @@ local function handle(input)
     getInspect().run()
   elseif command == "msgtest" then
     getMsgTest().command(argument)
-  elseif command == "rolltest" then
-    getRollTest().command(argument)
+  elseif command == "testmode" then
+    openTestPanel()
   elseif command == "sync" then
     local sync = getSync()
+    local receiptSync = getAwardSync()
+    local word, rest = string.match(string.lower(argument or ""), "^(%S*)%s*(.-)$")
     if not sync then
       out(RESTART)
+    elseif word == "test" then
+      runSyncTest(rest)
+    elseif word == "group" then
+      syncGroup()
+    elseif word == "undo" then
+      getCouncil().undoShared()
     elseif argument == "send" then
       sync.imported()
-      out("the guild hears in a few seconds which copy of the priorities you hold.")
+      if receiptSync then receiptSync.hello("j") end
+      out("the guild hears in a few seconds which copy of the priorities you hold" .. (receiptSync and " and which awards." or "."))
     else
       for _, line in ipairs(sync.status(GetServerTime())) do out(line) end
+      if receiptSync then
+        for _, line in ipairs(receiptSync.status(GetServerTime())) do out(line) end
+        local test = getSyncTest()
+        if test then
+          for _, line in ipairs(test.status(GetServerTime(), getExchange().night() ~= nil)) do out(line) end
+        end
+      else
+        out(RESTART_RECEIPTS)
+      end
     end
   elseif command == "loot" then
     getLoot().command(argument)
   elseif command == "session" then
     getCouncil().command(argument)
+  elseif command == "ignore" then
+    getCouncil().ignoreCommand(argument)
   elseif command == "versions" then
     getCouncil().versions()
   elseif command == "respond" then
@@ -1017,6 +1414,8 @@ local function handle(input)
     getCouncil().openVoting()
   elseif command == "council" then
     getCouncil().councilCommand(argument)
+  elseif command == "assign" or command == "assignments" then
+    if assignLoaded() then getCouncilWindows().main.open("assign") else out(RESTART_ASSIGN) end
   elseif command == "import" then
     getCouncilWindows().import.open(importModel())
   elseif command == "export" then
@@ -1076,18 +1475,57 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
     local dropsOk, dropsErr = pcall(function() getDropWatch().listen() end)
     if not dropsOk then out("the drop log could not start listening: " .. tostring(dropsErr)) end
     -- (after the drop log: it reads each roll's item before this test may answer the roll)
-    local rollOk, rollErr = pcall(function() getRollTest().listen() end)
+    local rollOk, rollErr = pcall(function()
+      getRollTest().onWin = function(itemId, itemName) getCouncil().wonItem(itemId, itemName) end -- (what the loot master wins goes on the list)
+      getRollTest().ignores = function(itemId) return getCouncil().isIgnored(itemId) end
+      getRollTest().listen()
+    end)
     if not rollOk then out("the roll test could not start listening: " .. tostring(rollErr)) end
+    if not testModeLoaded() then
+      out(RESTART_MODE)
+    else
+      local modeOk, modeErr = pcall(function()
+        local mode = getTestMode()
+        mode.onOpen = function() getTestPanel().show() end
+        mode.onClose = function() if testPanel then testPanel.hide() end end
+        mode.onChange = function() if testPanel and testPanel.isShown() then testPanel.update(mode.model()) end end
+        mode.listen()
+      end)
+      if not modeOk then out("Test mode could not start listening: " .. tostring(modeErr)) end
+    end
+    if not groupSyncLoaded() then
+      out(RESTART_GROUP)
+    else
+      local groupOk, groupErr = pcall(function() getGroupSync().listen() end)
+      if not groupOk then out("the group sync could not start listening: " .. tostring(groupErr)) end
+    end
     local councilOk, councilErr = pcall(function()
       getCouncil().listen()
       wireCouncilWindows()
     end)
     if not councilOk then out("the council session could not start listening: " .. tostring(councilErr)) end
+    if not assignLoaded() then
+      out(RESTART_ASSIGN)
+    else
+      local assignOk, assignErr = pcall(function() getAssignments().listen() end)
+      if not assignOk then out("the assignments could not start listening: " .. tostring(assignErr)) end
+    end
     if not newFilesLoaded() then
       out(RESTART)
     else
       local syncOk, syncErr = pcall(function() getSync().listen() end)
       if not syncOk then out("the priority sync could not start listening: " .. tostring(syncErr)) end
+      if not receiptFilesLoaded() then
+        out(RESTART_RECEIPTS)
+      else
+        local receiptsOk, receiptsErr = pcall(function() getAwardSync().listen() end)
+        if not receiptsOk then out("the receipts sync could not start listening: " .. tostring(receiptsErr)) end
+        -- (the sync test after the real syncs; its file is new in 0.0.49: /im sync test says to restart until it loads)
+        if syncTestLoaded() then
+          local testOk, testErr = pcall(function() getSyncTest().listen() end)
+          if not testOk then out("the sync test could not start listening: " .. tostring(testErr)) end
+        end
+      end
     end
   end
 end)

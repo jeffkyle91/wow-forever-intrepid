@@ -355,6 +355,137 @@ test("received dates: the summary says how many were ignored", function()
   is_true(Night.summary(two, AT + 60, nil).text:find("Ignored: 2 received dates.", 1, true) ~= nil)
 end)
 
+-- Awards outside a list (draft 9) --------------------------------------------------------------------------------------------
+
+-- night-small with the blade's awards outside its list (and their count of earlier ones) set as given, and none on the others.
+local function withOutside(outside, more)
+  local model = nightModel()
+  for _, p in ipairs(model.priorities) do p.outside, p.outsideMore = nil, nil end
+  model.priorities[1].outside, model.priorities[1].outsideMore = outside, more
+  return model
+end
+
+local TOBIN = { toId = "AbCdEfGhIjKlMnOpQr03", to = "Tobin Ashvale", decision = "roll", awardedAt = "2026-11-25" }
+local GARRICK = { to = "Garrick Vole", decision = "council", awardedAt = "2026-12-02" }
+
+test("outside a list: the awards and their count are kept as they came, with no row error", function()
+  local model = withOutside(Json.list({ TOBIN, GARRICK, { to = "Pell" } }), 3)
+  local result = Night.check(model)
+  is_true(result.ok)
+  deep_eq(result.rowErrors, {})
+  eq(result.priorities[1], model.priorities[1]) -- (nothing left out: the payload's own)
+  deep_eq(result.priorities[1].outside, { TOBIN, GARRICK, { to = "Pell" } })
+  eq(result.priorities[1].outsideMore, 3)
+  eq(result.priorities[2].outside, nil)
+  -- an empty list and a name of 121 code points are fine too
+  deep_eq(Night.check(withOutside(Json.list(), nil)).rowErrors, {})
+  deep_eq(Night.check(withOutside(Json.list({ { to = string.rep("\195\134", 121) } }), nil)).rowErrors, {})
+end)
+
+test("outside a list: a wrong award is left out alone with a row error; the priority, its lines and the others stay", function()
+  local model = withOutside(Json.list({
+    { to = "" }, TOBIN, { to = string.rep("x", 122) }, { toId = "bad id", to = "Pell" }, { to = "Pell", decision = "epgp" },
+    { to = "Pell", awardedAt = "2026-02-30" }, { to = "Pell", awardedAt = 20261128 }, "Pell", Json.list({ "Pell" }), GARRICK,
+    { decision = "roll" }, { to = 5 }, { to = "Pe\0ll" },
+  }), 2)
+  local result = Night.check(model)
+  is_true(result.ok)
+  deep_eq(sorted(result.rowErrors), sorted({ "pr-blade/outside:1", "pr-blade/outside:3", "pr-blade/outside:4",
+    "pr-blade/outside:5", "pr-blade/outside:6", "pr-blade/outside:7", "pr-blade/outside:8", "pr-blade/outside:9",
+    "pr-blade/outside:11", "pr-blade/outside:12", "pr-blade/outside:13" }))
+  eq(#result.priorities, 3)
+  eq(#result.skipped, 0)
+  deep_eq(result.priorities[1].outside, { TOBIN, GARRICK })
+  eq(result.priorities[1].outsideMore, 2)
+  eq(result.priorities[1].lines, model.priorities[1].lines)
+  -- the payload is not changed
+  eq(#model.priorities[1].outside, 13)
+  local reasons = {}
+  for _, problem in ipairs(result.problems) do reasons[problem.name] = problem.kind .. ": " .. problem.reason end
+  eq(reasons["pr-blade/outside:1"], "outside: award 1 outside the list: the name is missing, blank or too long")
+  eq(reasons["pr-blade/outside:4"], "outside: award 4 outside the list: toId is not a valid id")
+  eq(reasons["pr-blade/outside:5"], "outside: award 5 outside the list: the decision is not council, roll or other")
+  eq(reasons["pr-blade/outside:6"], "outside: award 6 outside the list: the date is not a day on the calendar")
+  eq(reasons["pr-blade/outside:8"], "outside: award 8 outside the list: not an object")
+end)
+
+test("outside a list: every award wrong leaves the priority with none", function()
+  local result = Night.check(withOutside(Json.list({ { to = " " }, { to = "Pell", decision = "Roll" } }), nil))
+  deep_eq(result.rowErrors, { "pr-blade/outside:1", "pr-blade/outside:2" })
+  eq(result.priorities[1].outside, nil)
+end)
+
+test("outside a list: a field that is not a list of at most 60, or a wrong count, is left out whole", function()
+  for _, value in ipairs({ "Tobin Ashvale", 5, true, { to = "Tobin Ashvale" } }) do
+    local result = Night.check(withOutside(value, 2))
+    deep_eq(result.rowErrors, { "pr-blade/outside" })
+    eq(result.priorities[1].outside, nil)
+    eq(result.priorities[1].outsideMore, 2)
+  end
+  local sixty, sixtyOne = Json.list(), Json.list()
+  for n = 1, 61 do
+    if n <= 60 then sixty[n] = { to = "Pell" } end
+    sixtyOne[n] = { to = "Pell" }
+  end
+  deep_eq(Night.check(withOutside(sixty, nil)).rowErrors, {})
+  deep_eq(Night.check(withOutside(sixtyOne, nil)).rowErrors, { "pr-blade/outside" })
+  for _, more in ipairs({ 0, -1, 1.5, "3", Json.list({ 3 }), {} }) do
+    local result = Night.check(withOutside(Json.list({ TOBIN }), more))
+    deep_eq(result.rowErrors, { "pr-blade/outsideMore" })
+    eq(result.priorities[1].outsideMore, nil)
+    deep_eq(result.priorities[1].outside, { TOBIN })
+  end
+  -- (a count with no awards is read as it is)
+  deep_eq(Night.check(withOutside(nil, 4)).rowErrors, {})
+end)
+
+test("outside a list: a priority skipped for a bad line names nothing outside its list", function()
+  local model = withOutside(Json.list({ { to = "" } }), 0)
+  model.priorities[1].lines[4] = { k = 99 }
+  deep_eq(Night.check(model).rowErrors, { "pr-blade" })
+end)
+
+test("outside a list: a wrong date on a line and a wrong award outside the list are both left out of one copy", function()
+  local model = withOutside(Json.list({ TOBIN, { to = "" } }), nil)
+  model.priorities[1].lines[1].awardedAt = "2026-02-30"
+  local result = Night.check(model)
+  deep_eq(sorted(result.rowErrors), { "pr-blade/line:1", "pr-blade/outside:2" })
+  deep_eq(result.priorities[1].lines[1], { k = 1, awarded = true })
+  deep_eq(result.priorities[1].outside, { TOBIN })
+  eq(model.priorities[1].lines[1].awardedAt, "2026-02-30")
+end)
+
+test("outside a list: odd values never crash the checks", function()
+  local junk = { 0, -1, 1.5, 0 / 0, math.huge, "", " ", "x", string.rep("y", 600), true, {}, Json.list(), "\0",
+    Json.list({ 0 / 0, {}, Json.list(), true }), Json.list({ { to = Json.list(), toId = {}, decision = {}, awardedAt = {} } }) }
+  for _, value in ipairs(junk) do
+    for _, more in ipairs({ value, 1 }) do
+      for p = 1, 3 do
+        local model = nightModel()
+        model.priorities[p].outside, model.priorities[p].outsideMore = value, more
+        local result = Night.check(model)
+        if result.internal then error("a bug: " .. result.message) end
+        is_true(result.ok)
+        eq(#result.priorities, 3)
+      end
+    end
+  end
+end)
+
+test("outside a list: the summary says what was ignored", function()
+  local AT = 1796862600
+  local one = Night.check(withOutside(Json.list({ { to = "" }, TOBIN }), nil))
+  eq(Night.summary(one, AT + 60, nil).text,
+    "Night of 2026-12-09, copied 1 minute ago: 6 players, 3 priorities. Ignored: 1 award outside a list.")
+  local two = Night.check(withOutside(Json.list({ { to = "" }, { to = "" } }), nil))
+  is_true(Night.summary(two, AT + 60, nil).text:find("Ignored: 2 awards outside a list.", 1, true) ~= nil)
+  local whole = nightModel()
+  whole.priorities[1].outside, whole.priorities[1].outsideMore = "x", 0
+  whole.priorities[2].outside = 5
+  eq(Night.summary(Night.check(whole), AT + 60, nil).text, "Night of 2026-12-09, copied 1 minute ago: 6 players, 3 priorities. "
+    .. "Ignored: the awards outside the list of 2 priorities.")
+end)
+
 -- Robustness -----------------------------------------------------------------------------------------------------------
 
 test("something that is not a night is refused, never a crash", function()

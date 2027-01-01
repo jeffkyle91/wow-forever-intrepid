@@ -35,6 +35,10 @@
         { "k": 2 },
         { "text": "any warlock who didn't get the cloak" },
         { "k": 1 }
+      ],
+      "outside": [
+        { "toId": "AbCdEfGhIjKlMnOpQr03", "to": "Tobin Ashvale", "decision": "roll", "awardedAt": "2026-11-25" },
+        { "to": "Garrick Vole", "decision": "council", "awardedAt": "2026-11-28" }
       ]
     },
     {

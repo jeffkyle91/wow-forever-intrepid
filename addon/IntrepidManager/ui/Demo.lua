@@ -337,9 +337,24 @@ function Demo.new(context)
   end
 
   -----------------------------------------------------------------------------------------------------------
-  -- The main window: its five tabs on invented data (ui/Sample.lua). The loot session panel, the history and the version list are
+  -- The main window: its tabs on invented data (ui/Sample.lua). The loot session panel, the history and the version list are
   -- docked in it as in the real one; every button only says what it would have done, or opens the demo's own window.
   -----------------------------------------------------------------------------------------------------------
+  local function showAssignments(Sample, host, docked, say, now)
+    local kept, group = Sample.assignments(ns.Assign, now)
+    local desk = ns.Game.Assignments.new({ db = kept, council = group, out = function() end })
+    docked.assign = ns.UI.AssignWindow.new(kit, {
+      model = desk.model, rosterModel = desk.rosterModel, page = desk.page, showPage = desk.showPage, showRaid = desk.showRaid, showTeam = desk.showTeam,
+      jobLines = desk.jobLines, setName = desk.setName, playerLines = desk.playerLines, addPlayer = desk.addPlayer, setPlayer = desk.setPlayer,
+      leaveTeam = desk.leaveTeam, undo = desk.undo, removeTeam = desk.removeTeam, setColor = desk.setColor,
+      share = function() say("the plan would go to the raid.") end, post = function() say("the boss would be posted to raid chat.") end,
+      edit = function() say("the window to change the boss would open.") end, addBoss = function() say("a box would ask for the boss's name.") end,
+      renameTeam = function() say("a box would ask for the team's name.") end, addTeam = function() say("a box would ask for the team's name.") end,
+      addGroup = function() say("everybody in the group would go on the roster.") end, myJobs = function() say("your own jobs would show.") end,
+    }, { dock = host.dock("assign") })
+    desk.hooks.onChanged = function() if docked.assign.isShown() then docked.assign.repaint() end end
+  end
+
   local function showMain(request)
     kitFor(request)
     if not main then
@@ -367,7 +382,9 @@ function Demo.new(context)
           session = function() docked.session.update(panelModel) end,
           history = function() docked.history.update(historyVm()) end,
           group = function() docked.group.update(Sample.versions()) end,
+          assign = function() docked.assign.repaint() end,
         },
+        audience = function() return { lootMaster = true, assignments = docked.assign ~= nil } end,
         deskModel = function() return Sample.desk() end,
         importNight = function() showImport(request, true) end,
         exportAwards = openExport,
@@ -400,6 +417,9 @@ function Demo.new(context)
         model = function() return Sample.versions() end,
         check = function() say("Check again would ask the group for their versions.") end,
       }, { dock = main.dock("group") })
+      -- the Assignments tab: the addon's own code on an invented raid, nothing kept and nothing sent (its files are new in 0.0.61: until
+      -- the game is restarted there is no tab)
+      if ns.Assign and ns.Game and ns.Game.Assignments and ns.UI.AssignWindow then showAssignments(Sample, main, docked, say, now) end
       main.ready()
       main.docked = docked
     end

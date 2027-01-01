@@ -53,6 +53,12 @@ return function(story)
   open(nil, vm({ sessionOpen = true }))
   story.snap("A loot session is open: awards given from now on are not in the string")
 
+  open(nil, vm({ count = 224, everything = true, left = 416 }))
+  story.snap("More awards than one string holds: Next gives the next string")
+
+  open(nil, vm({ count = 192, everything = true, part = 3 }))
+  story.snap("The third and last string of the export")
+
   open({ density = "roomy" }, vm())
   story.snap("The same window roomy")
 

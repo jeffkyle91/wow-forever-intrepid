@@ -293,10 +293,19 @@ function Sample.versions(mine)
     { who = "Orrin Vale", class = "PALADIN", status = "ok", version = "0.0.27", kind = "older" },
     { who = "Zorn Quillby", class = "HUNTER", status = "missing", kind = "missing" },
   }
+  -- what the group sync says (build 0.0.59): most in sync, one with other settings and older priorities, the older build says nothing
+  for i = 2, 5 do rows[i].settings, rows[i].priorities = "same", "same" end
+  rows[4].settings, rows[4].priorities = "other", "older"
+  rows[5].priorities = "none"
   return {
     mine = mine, checked = true, waiting = false, rows = rows,
     summary = { same = 5, older = 1, newer = 0, other = 0, waiting = 0, missing = 1, offline = 0, unchecked = 0 },
   }
+end
+
+-- A loot master's own answers (Settings: ANSWERS), Pass last.
+function Sample.answers()
+  return { { code = "b", label = "Need" }, { code = "u", label = "Minor upgrade" }, { code = "o", label = "Greed" }, { code = "p", label = "Pass" } }
 end
 
 -- The rest of the main window on invented data: the Raid Desk tab, the council beside the version list, the Settings tab.
@@ -336,8 +345,9 @@ function Sample.prioritiesNight()
     roster[k] = { k = k, id = "p" .. k, name = name, surname = surname, class = player.class }
   end
   local function at(zone, boss) return zone .. DOT .. boss end
-  local function priority(id, item, itemId, zoneId, encounter, lines, note)
-    return { id = id, item = item, itemId = itemId, zoneId = zoneId, encounter = encounter, lines = lines, note = note }
+  local function priority(id, item, itemId, zoneId, encounter, lines, note, outside, outsideMore)
+    return { id = id, item = item, itemId = itemId, zoneId = zoneId, encounter = encounter, lines = lines, note = note,
+      outside = outside, outsideMore = outsideMore }
   end
   local barrow, halls = "Hollow Test Barrow", "Sunken Fixture Halls"
   return {
@@ -353,14 +363,21 @@ function Sample.prioritiesNight()
       priority("pr-blade", "Blade of the Fixture", 900101, 991, at(barrow, "Grimtooth the Test Boss"),
         { { k = 1, awarded = true, awardedAt = "2026-11-28" }, { k = 2 }, { k = 3 }, { text = "any warlock who didn't get the cloak" },
           { k = 1 } },
-        "Tanks first; then DPS. Re-check the order after the second kill."),
+        "Tanks first; then DPS. Re-check the order after the second kill.",
+        { { toId = "p8", to = "Bram Marrow", decision = "roll", awardedAt = "2026-11-25" },
+          { to = "Hesper Quillon", decision = "council", awardedAt = "2026-12-02" } }),
       priority("pr-cloak", "Cloak of the Mock", 900102, 991, at(barrow, "Grimtooth the Test Boss"),
         { { name = "Garrick Vole", awarded = true }, { k = 5 }, { k = 7 }, { k = 9 } }),
       priority("pr-gauntlets", "Gauntlets of Waiting", 900103, 991, at(barrow, "Grimtooth the Test Boss"),
         { { k = 4 }, { k = 6 }, { k = 8 }, { k = 10 }, { k = 12 }, { k = 14 } }),
       priority("pr-shawl", "Shawl of Finished Business", 900104, 991, at(barrow, "Matron Vexa'ri"),
         { { k = 6, awarded = true, awardedAt = "2026-12-02" },
-          { name = "Aldebrand Featherstonehaugh-Quillingsworth", awarded = true, awardedAt = "2025-11-28" } }),
+          { name = "Aldebrand Featherstonehaugh-Quillingsworth", awarded = true, awardedAt = "2025-11-28" } }, nil,
+        { { toId = "p10", to = "Dessa Fenwick", decision = "roll", awardedAt = "2025-12-03" },
+          { toId = "p12", to = "Fenna Holloway", awardedAt = "2026-11-21" },
+          { to = "Aldebrand Featherstonehaugh-Quillingsworth", decision = "other", awardedAt = "2026-11-28" },
+          { toId = "p14", to = "Hild Jessop", decision = "roll", awardedAt = "2026-12-02" },
+          { toId = "p16", to = "Jessa Larkin", decision = "council", awardedAt = "2026-12-09" } }, 3),
       priority("pr-wand", "Wand of Nobody Yet", 900105, 991, at(barrow, "Matron Vexa'ri"), {}),
       priority("pr-boots", "Boots of the Hollow", 900106, 992, at(halls, "Mordrek the Late"), { { k = 11 }, { k = 13 } }),
       priority("pr-helm", "Helm of Specimens", 900107, 992, at(halls, "Mordrek the Late"),
@@ -389,5 +406,43 @@ function Sample.priorities(state, options)
     headline = count > 0 and ("Copied 2 hours ago: " .. count .. (count == 1 and " priority." or " priorities.")) or View.EMPTY,
     view = View.rows(night or nil, { notes = options.notes ~= false, me = options.me or "Mirelle Dunmore",
       year = options.year or Sample.YEAR }, state),
+  }
+end
+
+-- The Assignments tab on invented people: what game/Assignments.new needs, with the Blue team's roster and its names on Sonya Darkhallow
+-- and two more bosses, the plan in use by the raid. The players are the group too, except one who is away.
+function Sample.assignments(Assign, now)
+  local db = {}
+  local names = { { "Jorren Ashvale", "PALADIN", "Protection", "Holy" }, { "Bram Tollet", "DRUID", "Guardian", "Restoration" },
+    { "Mirelle Dunmore", "PRIEST", "Holy", "Shadow" }, { "Ness Coyle", "SHAMAN", "Restoration", "Enhancement" },
+    { "Garrick Vole", "WARRIOR", "Fury", "Protection" }, { "Lysa Thorne", "ROGUE", "Combat" }, { "Wren Calloway", "HUNTER", "Marksmanship" },
+    { "Bram Marrow", "MAGE", "Frost", "Fire" }, { "Orrin Vale", "WARLOCK", "Destruction" }, { "Zorn Quillby", "MAGE", "Arcane" } }
+  local store = Assign.store(db, { now = function() return now end, me = function() return "Jorren Ashvale" end })
+  for _, entry in ipairs(names) do store.setPlayer(entry[1], { class = entry[2], main = entry[3], off = entry[4], team = "blue" }) end
+  for job, name in pairs({ t1 = "Jorren Ashvale", t2 = "Bram Tollet", h1 = "Mirelle Dunmore", h2 = "Ness Coyle", call = "Wren Calloway",
+    rez = "Mirelle Dunmore" }) do store.setName("blue", "barrow", "sonya", job, name) end
+  store.setTeamNotes("blue", "barrow", "sonya", "Ness heals from the left wall, Mirelle from the right.\nWren calls the moves on voice.")
+  store.setName("blue", "barrow", "chillhowl", "mt", "Bram Tollet")
+  store.setName("blue", "barrow", "chillhowl", "ot", "Garrick Vole")
+  local tangleclaw = store.boss("barrow", "tangleclaw")
+  tangleclaw.jobs[#tangleclaw.jobs + 1] = { id = "g1", label = "Group 1", who = "any" }
+  tangleclaw.jobs[#tangleclaw.jobs + 1] = { id = "g2", label = "Group 2", who = "any" }
+  store.saveBoss("barrow", "tangleclaw", tangleclaw)
+  store.setName("blue", "barrow", "tangleclaw", "mt", "Jorren Ashvale")
+  store.setName("blue", "barrow", "tangleclaw", "ot", "Zorn Quillby")
+  store.setName("blue", "barrow", "tangleclaw", "g1", "Left of the stairs")
+  store.setName("blue", "barrow", "tangleclaw", "g2", "By the roots")
+  db.assign.active = { team = "blue", raid = "barrow", from = "Jorren Ashvale", at = now }
+  local members = {}
+  for i = 1, #names - 1 do members[i] = { name = names[i][1], class = names[i][2], connected = true, me = i == 1, unit = "raid" .. i } end
+  return db, {
+    groupMembers = function() return members end,
+    groupNames = function()
+      local list = {}
+      for i, member in ipairs(members) do list[i] = member.name end
+      return list
+    end,
+    atCouncilRank = function() return true end,
+    guildmate = function() return true end,
   }
 end

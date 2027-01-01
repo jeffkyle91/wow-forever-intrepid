@@ -1,6 +1,6 @@
 # Exchange strings, v0 (ADDON-001)
 
-Status: **draft 13, 2026-12-31** (ADDON-008, proposed). Draft 13 makes the invites string hold every team of a night's raids (`lists`), where draft 12 had one team: nothing had read or published a string of draft 12 yet, so its schema stays 1. Draft 12 (2026-12-30) adds the invites string ([section 15](#15-the-invites-string-app-to-addon)), a new kind: no other string changes, and an addon or a page from before it answers E_KIND. Drafts 9 to 11 are on the addon's branches (ADDON-004, LOOT-016) and not here yet. Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
+Status: **draft 13, 2026-12-31** (ADDON-008, proposed). Draft 13 makes the invites string hold every team of a night's raids (`lists`), where draft 12 had one team: nothing had read or published a string of draft 12 yet, so its schema stays 1. Draft 12 (2026-12-30) adds the invites string ([section 15](#15-the-invites-string-app-to-addon)), a new kind: no other string changes, and an addon or a page from before it answers E_KIND. Draft 11 (2026-12-27, LOOT-016) lets an export write `test`: a test session (build 0.0.57, the box Test session) is exported from the loot history in a string of its own whose awards all have `test` true, and no other export holds one; an importer never saves such an award as an award, and the Raid Desk's Import awards keeps them apart, as test loot (LOOT-016, #260) ([section 6.1](#61-content), [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Nothing in the format changes, so the awards schema stays 1. Draft 10 (2026-12-03, ADDON-004) adds an award's optional `test`, always `true`, which marks an award the addon's sync test made (`/im sync test`, build 0.0.49) so the officers can try the receipts sync before any real raid data exists: an importer never saves such an award, and no export wrote one before draft 11; a `test` of any other value is a row error, and `false` is no `test` ([section 6.1](#61-content), [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Test awards and the sync test's test copy of the priorities travel only between addons, with prefixes of their own that no build before 0.0.49 has registered ([section 5.3](#53-what-the-addon-does-with-it), [section 6.4](#64-between-addons-the-receipts-sync)); it is a new optional field, so the awards schema stays 1 ([section 9](#9-versioning)). Draft 9 (2026-12-01) adds an award's optional `master`, the full name of the loot master who made it, so an award that reaches the loot owner through other addons (the receipts sync, [section 6.4](#64-between-addons-the-receipts-sync)) says who recorded it ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read a string with it exactly as one without it ([section 9](#9-versioning)). Draft 9 also adds a priority's optional `outside` and `outsideMore`, the awards of its item that no line stands on, so the addon's Priorities tab shows "Also received outside the list" under the list as the Raid Desk does (the loot owner's decision 4a, [section 5.1](#51-content)); they are new optional fields, so the night schema stays 1, and the same six builds read a night string with them exactly as one without them. Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
 Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side is built too: "Copy for addon" (#207) and the importer (#238, LOOT-005).
 
@@ -108,7 +108,10 @@ The same codes and messages are used on both sides:
 | Lines per priority | 60 | The app's limit |
 | `class`, `role` | 40 | Shown, never checked against a list |
 | `itemId`, `npcId`, `zoneId` | integers from 1 to 100,000,000 | The app's `validGameId` |
+| An award's `master` (draft 9) | 1 to 60, not blank | A full name, as the game showed it |
+| An award's `test` (draft 10) | `true` only; any other value is a row error, and `false` is no `test` ([section 3](#3-the-payload-json)) | Only on the sync test's awards, which travel between addons, and on a test session's (draft 11); an importer never saves either as an award ([section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)) |
 | A line's `awardedAt` (draft 8) | a date that is a day on the calendar (not 2026-02-30; February 29 only in a leap year) | The app's rules check an award's `awardedAt` for its form only; "Copy for addon" sends only a real day. |
+| A priority's `outside` (draft 9) | at most 5 written, at most 60 read; each `to` 1 to 121, each `awardedAt` a day on the calendar | Five say who else has the item lately and keep the string small ([section 11](#11-measurements)). |
 
 **Names and matching.** Characters have a first name and a surname ("Jorren Ashvale"); the second word is not a realm. A game character matches a roster entry when their **full names** are equal after:
 - removing leading and trailing ASCII spaces;
@@ -124,7 +127,8 @@ The addon's `Names.normalize` already does this. The app's `nameKey` lowercases 
 - a priority or an award: by its `id` when that is valid and its first use, else `priority:4` or `award:5`;
 - a roster entry, a boss or a zone name: always by kind and position from 1, `roster:3`, `boss:2` or `zone:4`;
 - the raid: `raid`; a `zones` that is not a list: `zones`;
-- a line's wrong `awardedAt` (draft 8): its priority's `id`, `/line:` and the line's position from 1, `pr-blade/line:1`.
+- a line's wrong `awardedAt` (draft 8): its priority's `id`, `/line:` and the line's position from 1, `pr-blade/line:1`;
+- a wrong award outside a list (draft 9): its priority's `id`, `/outside:` and its position from 1, `pr-blade/outside:2`; an `outside` that is not a list of at most 60, `pr-blade/outside`; a wrong `outsideMore`, `pr-blade/outsideMore`.
 
 **Duplicates.** The first row with a given key wins. A later row with the same key is a row error, named by position. The keys are a roster entry's `k`, a roster entry's `id`, a priority's `id`, and an award's `id`; a boss's `npcId` and a zone name's `zoneId` count only once their first row is valid (a later valid row of the same id is then the one kept).
 
@@ -227,6 +231,8 @@ A **priority**:
 | `npcId`, `zoneId` | integer | no | As in the app. |
 | `note` | text | no | The council note (`councilNote`). |
 | `lines` | list | yes | The candidate lines, in priority order. May be empty. |
+| `outside` | list | no | The awards of this priority's item that no line stands on (draft 9), oldest first, below. |
+| `outsideMore` | integer, 1 or more | no | How many earlier awards outside the list `outside` leaves out (draft 9). |
 
 A **line** is exactly one of:
 
@@ -238,21 +244,33 @@ A **line** is exactly one of:
 
 **`awardedAt`** (draft 8), written after `awarded`, is the `awardedAt` of the award the line stands on, a date: the date of the raid night it was given on (for an imported award, [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005) says how the app picks it). It is only on an awarded line, and only when that award's date is a day on the calendar; an awarded line without it was satisfied by an award whose date the app does not have in that form. It only dates the line, so nothing about it refuses a line: a reader that finds one that is not a day on the calendar, or one on a line that is not awarded or on a note, leaves that date out with the row error `<id>/line:<n>` ([section 2](#2-shared-rules)), and the line, its mark and its priority stay.
 
+An **award outside the list** (draft 9), an entry of `outside`, in canonical order:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `toId` | id | no | The recipient's roster id, when the copy's roster has the character. |
+| `to` | text, 1 to 121 | yes | The recipient's name as the Raid Desk shows it: the roster's full name for a character on the roster, else the name the award was recorded with. |
+| `decision` | `council`, `roll` or `other` | no | How it was decided, when the award says so (an award recorded from a list says nothing). |
+| `awardedAt` | date | no | The award's `awardedAt`, when it is a day on the calendar. |
+
+These are the awards the Raid Desk shows under a priority's list as "Also received outside the list: Jorren Ashvale (Roll, Nov 28)" (LOOT-015): an award to someone who is not listed, and a listed person's receipts beyond their listings (listed once, received twice: the second is here). They only say who else received the item, so nothing about them refuses a priority: a reader leaves out a wrong entry with the row error `<id>/outside:<n>`, an `outside` that is not a list of at most 60 entries with `<id>/outside`, and an `outsideMore` that is not a whole number from 1 with `<id>/outsideMore` ([section 2](#2-shared-rules)); the priority, its lines and its other entries stay. `toId` is carried for the addon; a reader does not look it up in the roster.
+
 **What the app sends.** Only priorities of the current phase, never hidden ones, with `scope` saying which of them (draft 6). The app's rules refuse awards on any other priority, so sending one would invite an award that cannot be saved. The leader may narrow the list by zone, never widen it beyond that.
 
 For each priority, the producer computes:
 - **The awarded marks**, the same way the award dialog does (`AwardModal.tsx`): `listingProgress(priority, every award of every phase including removed ones, priorityLookup(every priority including hidden ones), makeWho(the whole roster))`. Line *i* is `awarded` when `received[i]` is true.
 - **The lines.** A line whose key (`makeWho.lineKey`) is a roster character in the string becomes a character line. Any other character line becomes a name-only line with its stored name.
 - **The received dates** (draft 8). Line *i*, when it is `awarded`, carries the `awardedAt` of `receipts[i]` (the award `listingProgress` says it stands on: where a person is listed twice, the oldest award is the first listing's), when that is a day on the calendar written `YYYY-MM-DD`.
+- **The awards outside the list** (draft 9): `outside` of the same `listingProgress`, oldest first (removed awards are never in it). When there are more than 5, the newest 5, with `outsideMore` the number left out. Both are left out when there are none.
 
 **The zone names** (draft 7): one entry per `zoneId` of a priority or a boss in the string that the phase's drop tables name, with the table's name trimmed and cut to 80 code points, A to Z by name. A zone the tables do not name gets no entry.
 
 ### 5.2 Example
 
-From [fixtures/night-small.j.txt](fixtures/night-small.j.txt), shortened. Line breaks are added here for reading; the real string is one line, and the fixture is the authority. Its first awarded line has its date (draft 8); the cloak's awarded name-only line has none. [fixtures/night-scoped.j.txt](fixtures/night-scoped.j.txt) is a later copy of the same night (draft 6): it covers zone 991 only, carries each priority's `rev`, adds a player who renumbers the roster, changes one priority, adds one and leaves one out; the addon's merge tests import it over night-small. It also names its zone (draft 7).
+From [fixtures/night-small.j.txt](fixtures/night-small.j.txt), shortened. Line breaks are added here for reading; the real string is one line, and the fixture is the authority. Its first awarded line has its date (draft 8); the cloak's awarded name-only line has none. The blade has two awards outside its list (draft 9): one to Tobin, on the roster, and one to Garrick Vole, who is not. [fixtures/night-scoped.j.txt](fixtures/night-scoped.j.txt) is a later copy of the same night (draft 6): it covers zone 991 only, carries each priority's `rev`, adds a player who renumbers the roster, changes one priority, adds one and leaves one out; the addon's merge tests import it over night-small. It also names its zone (draft 7).
 
 ```
-IM1:night:j:1712:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/2026.12.09","phase":1,
+IM1:night:j:1888:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/2026.12.09","phase":1,
 "raid":{"id":"raid-1209","date":"2026-12-09","name":"Wednesday Test Night","size":20},
 "known":[{"id":"s-tpg4mo-k3p9-1","rev":1796262300},{"id":"s-tpg4mo-k3p9-2","rev":1796263500}],
 "roster":[{"k":1,"id":"AbCdEfGhIjKlMnOpQr01","name":"Jorren","surname":"Ashvale","class":"Warrior","role":"Tank","locked":true},
@@ -260,7 +278,9 @@ IM1:night:j:1712:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/
 "bosses":[{"npcId":990001,"name":"Grimtooth the Test Boss","zoneId":991},…],
 "priorities":[{"id":"pr-blade","item":"Blade of the Fixture","itemId":900001,"encounter":"Grimtooth the Test Boss",
 "npcId":990001,"zoneId":991,"note":"Tanks first; then DPS, see \u007cnotes\u007c in Discord",
-"lines":[{"k":1,"awarded":true,"awardedAt":"2026-12-02"},{"k":2},{"text":"any warlock who didn't get the cloak"},{"k":1}]},…]}:423442bb
+"lines":[{"k":1,"awarded":true,"awardedAt":"2026-12-02"},{"k":2},{"text":"any warlock who didn't get the cloak"},{"k":1}],
+"outside":[{"toId":"AbCdEfGhIjKlMnOpQr03","to":"Tobin Ashvale","decision":"roll","awardedAt":"2026-11-25"},
+{"to":"Garrick Vole","decision":"council","awardedAt":"2026-11-28"}]},…]}:8ca68d3a
 ```
 
 ### 5.3 What the addon does with it
@@ -278,13 +298,15 @@ IM1:night:j:1712:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/
 
    Step 3's summary then says what the copy changes: "Changes: 1 new (Ring of the Second Copy), 1 changed (Blade of the Fixture), 1 removed (Cloak of Many Commas...). Kept: 4 priorities of zones this copy does not cover." A priority is changed when its content differs, its character lines compared by roster id (`rev` is not compared). A copy made before the night the addon has (an older `at`) only warns. The addon's own awards live in its log, not in the night, and are not touched.
 
-   A priority kept from an earlier copy keeps that copy's awarded marks and received dates (draft 8); `known` is the newest copy's. A changed received date makes a priority changed, as a changed mark does, when both the held priority and the copy's date a line; a date only added (the first copy with dates over a night held from one without) or only dropped is not a change. The addon remembers, for each priority, the time of the copy that brought it, and for each removed one the time of the copy that removed it, for a later sync that compares rows.
+   A priority kept from an earlier copy keeps that copy's awarded marks, received dates (draft 8) and awards outside the list (draft 9); `known` is the newest copy's. A changed received date makes a priority changed, as a changed mark does, when both the held priority and the copy's date a line; a date only added (the first copy with dates over a night held from one without) or only dropped is not a change. Any change in the awards outside the list (draft 9) makes a priority changed, one only added or only dropped too: the Priorities tab shows them. The addon remembers, for each priority, the time of the copy that brought it, and for each removed one the time of the copy that removed it, for a later sync that compares rows.
 
    The priority sync of ADDON-004 step B (`net/PrioSync.lua`) does not use those times. It passes on the newest copy whole, as it was pasted, and compares copies by `at` only, so an addon that missed an earlier copy gets only the newest copy's priorities. That is right only while every copy covers the whole phase (`scope` `{}`), which is what Copy for addon makes today. Before the Raid Desk lets a leader narrow a copy by zone, the sync must pass on the merged night instead (or compare rows by those times).
 
    A copy that comes in by the sync was not chosen on this client, so its `raid` does not simply replace the addon's (step 4 is for a paste). The raid the loot master pasted, or their paste without one, stays for 18 hours from the time its copy was made (`at`), and any raid stays when the copy that comes in names none. A raid that does come in by the sync is asked about at Start before a session is filed under it.
 
    `at` is the clock of the computer that made the copy. A copy dated more than 5 minutes past the server's time counts as misdated: the sync neither passes it on nor takes it, and Import warns.
+
+   **The sync test's test copy** (draft 10, build 0.0.49, `net/SyncTest.lua`). `/im sync test prio` writes a night string from the addon's own sample night (invented items and names), with a new `id`, `at` the server time, and `by` the addon and its build followed by ` test` (`IntrepidManager/0.0.49 test`). It goes by a second priority sync, the same code with its own prefix, `IMPrioT1` (the real one is `IMPrio1`), to whom a real copy goes, and is kept apart from the night: it is **never imported as the night** (the import refuses a night whose `by` starts with `IntrepidManager/` and ends with ` test`, and the real priority sync refuses one that reaches it by `IMPrio1` as it refuses a copy that does not read), never replaces a real copy, and a real copy that comes in drops it. A test copy with no priorities is its maker's clear (`/im sync test clear`, or a real copy that reaches the maker): the same `id`, a later `at`; an addon takes it only over the copy of that `id` it holds. Every addon drops a test copy 24 hours after its `at`. No build before 0.0.49 has registered the prefix, so none receives a test copy.
 
 ## 6. The awards string (addon to app)
 
@@ -321,11 +343,13 @@ An **award**, in canonical order:
 | `encounter` | text | no | The boss name, from the corpse's NPC id. |
 | `npcId`, `zoneId` | integer | no | From the corpse. |
 | `label` | text, 60 | no | The name the loot master gave the award's session or raid in the addon: picked at the session's start ("Custom", which starts as the date) or given later ("Rename" in the loot history). The app shows it where the dungeon goes (section 6.3). Draft 5. |
+| `master` | text, 1 to 60 | no | The full name, as the game showed it, of the loot master who made the award (the one whose session it was: Change winner keeps it). The app shows it as Recorded by. A build before 0.0.48 leaves it out, and so does that build's export of an award made before. Draft 9. |
 | `note` | text | no | The loot master's note. |
 | `delivery` | object | yes | `state`: `assigned` or `received`. When received, `at` (time) and `how` (`master-loot`, `trade` or `manual`) are required; when assigned, they are ignored. |
 | `status` | `removed` | no | The loot master removed the award in the game. |
+| `test` | `true` | no | A test award: made by the addon's sync test (`/im sync test`, build 0.0.49), which travels only between addons, by the test receipts sync ([section 6.4](#64-between-addons-the-receipts-sync)), or in a test session (draft 11, build 0.0.57), which the loot history exports in a string of its own where every award has it. An importer never saves it as an award ([section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Any other value (text such as `"true"`, a number, an object, a list) is a row error; `false` is the same as no `test` (section 3), so that award is a real award. Draft 10. |
 
-An unknown `pseudo`, `decision`, `delivery.state`, `delivery.how` or `status` value is a row error. So are a `pseudo` with a `toId`, and an award with neither `pseudo` nor `decision` (draft 2 let a `priority` stand in for `decision`).
+An unknown `pseudo`, `decision`, `delivery.state`, `delivery.how` or `status` value is a row error. So are a `pseudo` with a `toId`, an award with neither `pseudo` nor `decision` (draft 2 let a `priority` stand in for `decision`), and a `test` that is not `true` (draft 10; the content cases `award-test-*` and the reader case `awards-ok-test-false` pin it for both sides).
 
 **What a revision may change:** `delivery`, `note`, `decision`, `label`, and `status` (to `removed`).
 - **Recipient, item or priority.** To change any of these, the addon removes the award (a new `rev` with `status: removed`) and makes a new award with a new `id`. The app's award edit cannot change a priority award's priority or snapshots anyway.
@@ -375,6 +399,10 @@ The importer is designed in [`docs/design/award-import.md`](../design/award-impo
 | **Unmatched** | No `toId`, not a pseudo award, and `to` matches no roster character (section 2) | Waits for a leader to pick the character. The pick is remembered for that `id`. |
 | **New** | Anything else | Creates a manual award, as below. |
 
+`master` (draft 9) is shown in the preview as Recorded by.
+
+**A test award is never saved** (draft 10): an award with `test` true is skipped whatever else it holds, before any other category, and nothing of it is written. A `test` of any other value is a row error (Error), and `"test":false` is a real award, read as one without `test` (section 3). The sync test's travel only between addons ([section 6.4](#64-between-addons-the-receipts-sync)); a test session's come in a string of their own (draft 11), never mixed with real awards, so a string that mixes them was made by hand. The Raid Desk's Import awards follows this: a string of test awards is saved only as test loot, in a collection of its own that leaders can delete, and one that mixes test and real awards is refused (LOOT-016, #260; [the design](../design/award-import.md), section 12).
+
 A changed `delivery` is never a conflict yet: the app doesn't store delivery (section 8). Nor is a changed `label`: the importer names the place once, when it creates the award, so a rename in the addon after an import doesn't reach that award (award-import, Open questions).
 
 **How a new award is written:**
@@ -389,6 +417,18 @@ A changed `delivery` is never a conflict yet: the app doesn't store delivery (se
 | `decision` | `decision` |
 | `awardNote` | `note` |
 | import fields (award-import sections 4 and 9) | `sourceKind` `addon`, `sourceId` (= `id`), `sourceRev` (= `rev`), `sourcePriority` (= `priority`), `itemId` |
+
+### 6.4 Between addons: the receipts sync
+
+The receipts sync of ADDON-004 (`addon/IntrepidManager/net/AwardSync.lua`, build 0.0.48; the loot owner's decisions 1a to 3a of 2026-12-01) passes awards strings from addon to addon in the guild, so every loot master's awards reach the officers' addons (guild rank Officer Alt and higher), and the loot owner exports them all from his addon. These strings go by whisper in parts and are never pasted into the Raid Desk. They are awards strings as above, with what only addons use:
+
+- **One loot session each.** A string holds the awards of one `session` that the sending addon holds, each with `master`: only sessions whose newest award is of the last 30 days, never practice awards, never awards only heard in another loot master's session.
+- **The addon's own fields** on each award: `place` (text, 120: the dungeon or raid the loot master was in), `roll` (1 to 100), `sid` (text, 16) and `n` (whole number from 1), the session and item number in the addon. The loot history shows the award with them, and `sid` and `n` find the award a raider or officer also heard live.
+- **`gone`**, at the top level: the awards of that session its loot master deleted (Delete this session), each `{ id, session, at, gone, master }`, `at` the award's time and `gone` the time of the delete. An addon that holds a copy of such an award drops it, and takes no copy of it afterwards. A deletion applies only to the award of its own `master`.
+
+A string is read whole (section 1.1 and the content checks of 6.1) before anything in it is taken; a row error, an award without `master`, an award with `test` (draft 10) or a broken entry of `gone` refuses the whole string. An addon of the guild rank Officer Alt or higher takes any loot master's awards from another such addon, and from a lower rank's addon only the awards (and deletions) whose `master` is the sender. An award id stays with the `master` it first came with: an award or a deletion of that id under another `master` is refused, and counted. The export of section 6.1 leaves out `place`, `roll`, `sid`, `n` and `gone`, as it always has. A reader that ignores unknown fields (section 9) reads such a string as a plain awards string.
+
+**The sync test** (draft 10, build 0.0.49, `net/SyncTest.lua`) runs a second receipts sync, the same code with its own prefix, `IMAwardsT1` (the real one is `IMAwards1`), and its own store, so the officers can try it before any real raid data exists. `/im sync test` makes 3 test awards to the player, in a TEST session of its own (`session` and `id` beginning `t-`, `label` `TEST`), each with `test` `true` and `master`; `/im sync test clear` deletes them with entries of `gone`, as Delete this session does. The strings are as above, `test` written last on each award, and only test awards: a test string with an award that is not a test award is refused whole, and so is a real string with one that is. The rules of who takes what are the same; only the numbers differ: test awards are passed on and kept for 24 hours from `at` (their deletions 48 hours), at most 30 on an addon, its own among them, the oldest sessions first (one of its own is deleted, with entries of `gone`). No build before 0.0.49 has registered the prefix, so none receives a test award; nothing of the sync test ever reaches an export, the awards log or the real receipts.
 
 ## 7. Awarded marks
 
@@ -415,7 +455,7 @@ The addon shows the same marks as the app. The app's rule is positional completi
    - failing that, the name-only lines whose name matches `to`.
 5. Mark the first of those lines that is not yet marked. When all are marked, nothing changes.
 
-**The Priorities tab shows the copy's marks only** (ADDON-004 as proposed, build 0.0.44). Its RECEIVED and DONE tags (RECEIVED with the copy's `awardedAt` when the line has one, draft 8, build 0.0.46), Only mine and Hide completed & unassigned read each line's `awarded` and `done` as the night holds them, and skip steps 2 to 5: an item awarded in the addon since the copy shows as received there after the next Copy for addon. The addon's own awards are in the log of the account that made them only, so every guildmate's tab shows the same marks. The steps above are for the council windows, which do not show marks yet.
+**The Priorities tab shows the copy's marks only** (ADDON-004 as proposed, build 0.0.44). Its RECEIVED and DONE tags (RECEIVED with the copy's `awardedAt` when the line has one, draft 8, build 0.0.46), its "Also received outside the list" (the copy's `outside`, draft 9, build 0.0.48), Only mine and Hide completed & unassigned read each line's `awarded` and `done` as the night holds them, and skip steps 2 to 5: an item awarded in the addon since the copy shows as received there after the next Copy for addon. The addon's own awards are in the log of the account that made them only, so every guildmate's tab shows the same marks. The steps above are for the council windows, which do not show marks yet.
 
 The `known` list keeps an award from counting twice. After the night's awards are imported, a new "Copy for addon" already counts them in `awarded` and lists their `id` and `rev` in `known`. **The app must list every addon-made award of the phase it holds, removed ones included**: a removed award is not in `awarded`, and must not be counted again by the addon.
 
@@ -437,7 +477,7 @@ This format carries more than the first importer stores. `session`, `npcId` and 
 ## 9. Versioning
 
 - **Envelope version** (`IM1`): changes only if the envelope's syntax changes. Not expected.
-- **Schema** (`schema`, per kind): a reader accepts schemas up to the newest it knows, and refuses a newer one with E_SCHEMA. Draft 6's `scope` and `rev` are new optional fields of night schema 1: an older addon ignores them and replaces its night as before. So is draft 7's `zones`: builds 0.0.28, 0.0.40 and 0.0.43 read a string with it (in any position, empty, or of a shape they never saw) exactly as one without it, and a build before 0.0.44 that writes a copy again for the priority sync (without council notes) leaves it out. So is draft 8's `awardedAt` on a line: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 read a string with it (after `awarded` or first in the line, on every awarded line of the good fixtures and the synthetic night, and in shapes no producer writes: an impossible day, a number, an object, a list, on an open line or a note) exactly as one without it, with the same priorities, lines, roster, bosses, marks, import, summary and Priorities tab; a build before 0.0.46 that writes a copy again for the priority sync (without council notes) leaves it out.
+- **Schema** (`schema`, per kind): a reader accepts schemas up to the newest it knows, and refuses a newer one with E_SCHEMA. Draft 6's `scope` and `rev` are new optional fields of night schema 1: an older addon ignores them and replaces its night as before. So is draft 7's `zones`: builds 0.0.28, 0.0.40 and 0.0.43 read a string with it (in any position, empty, or of a shape they never saw) exactly as one without it, and a build before 0.0.44 that writes a copy again for the priority sync (without council notes) leaves it out. So is draft 8's `awardedAt` on a line: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 read a string with it (after `awarded` or first in the line, on every awarded line of the good fixtures and the synthetic night, and in shapes no producer writes: an impossible day, a number, an object, a list, on an open line or a note) exactly as one without it, with the same priorities, lines, roster, bosses, marks, import, summary and Priorities tab; a build before 0.0.46 that writes a copy again for the priority sync (without council notes) leaves it out. So is draft 9's `master` on an award: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read an awards string only in `/im selftest` (the sample built into each build) and never take one from another addon (they have not registered the receipts sync's prefix), and their reader reads a string with `master` (after `label`, first in the award, and in shapes no producer writes: a number, an object, a list, 200 characters, blank, empty) exactly as one without it, with the same awards, row errors, export selection and marks. So is draft 10's `test` on an award: builds before 0.0.49 never receive a test award or a test copy (they have not registered `IMAwardsT1` and `IMPrioT1`; every kind of test message was delivered to 0.0.46, 0.0.47 and 0.0.48 as if their client passed it on, and their saved variables did not change), no export writes it, and a reader that ignores unknown fields would read a test award as a plain one, which is why an importer must skip it by `test` ([section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). So are draft 9's `outside` and `outsideMore` on a priority: builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read a night string with them (after `lines` or first in the priority; on every priority of night-small, night-scoped and the synthetic night, with and without `outsideMore`; and in shapes no producer writes: text, a number, an object, a list of odd values, wrong entries, 61 entries, an empty list, a count that is not a whole number from 1) exactly as one without them, with the same priorities, lines, roster, bosses, marks, import, summary, written copy and Priorities tab; a build before 0.0.48 that writes a copy again for the priority sync (without council notes) leaves them out.
   - **No new schema** for a new optional field. Readers ignore what they do not know.
   - **A new schema** when a field changes meaning, a new field becomes required, or a field gets a new allowed value.
 - **Mixed versions.** The app reads every awards schema it ever accepted, so an old addon's export always imports. The addon reads the newest night schema and, while practical, the one before.
@@ -455,26 +495,27 @@ This format carries more than the first importer stores. `session`, `npcId` and 
 
 ## 11. Measurements
 
-Measured with `python3 addon/tools/exchange_fixtures.py measure` on synthetic data shaped like a real night. The data has 60 roster entries with 20-character ids, 8 lines per item, one of them awarded with its date (draft 8: 25 characters more per awarded line), a council note on one item in three, 15 bosses, and 20 known awards.
+Measured with `python3 addon/tools/exchange_fixtures.py measure` on synthetic data shaped like a real night. The data has 60 roster entries with 20-character ids, 8 lines per item, one of them awarded with its date (draft 8: 25 characters more per awarded line), a council note on one item in three, an award outside the list on one item in four (draft 9: about 110 characters each), 15 bosses, and 20 known awards.
 
 | Items in the night string | Characters |
 | --- | --- |
-| 10 | 11,952 |
-| 50 | 23,501 |
-| **100** | **37,979** |
-| 200 | 66,986 |
-| 400 | 125,048 |
-| 100, with 500 known awards instead of 20 | 59,020 |
+| 10 | 12,177 |
+| 50 | 24,838 |
+| **100** | **40,763** |
+| 200 | 72,548 |
+| 400 | 136,172 |
+| 100, with 500 known awards instead of 20 | 61,804 |
+| 100, each with 5 awards outside the list and 3 earlier (the most Copy for addon writes) | 90,448 |
 
-| Awards in the export | Characters |
+| Awards in the export, each with `master` (draft 9: 27 characters more per award) | Characters |
 | --- | --- |
-| 10 | 4,098 |
-| 40 | 16,099 |
-| 100 | 40,101 |
+| 10 | 4,368 |
+| 40 | 17,179 |
+| 100 | 42,801 |
 
 - **Paste limit.** 100,000 characters pasted intact into the game on both clients, and survived `/reload` (probe 0.5.3, 2026-10-19). Nothing larger was tested.
 - **Speed in the game** (`/im selftest`, Mac and Windows, 2026-10-19, build 70450, fastest of 3 runs, with `bit.bxor`). Reading a 100-item night string (33,890 characters, checksum and decoding) took 8.6 ms on the Mac and 9.7 ms on Windows; 400 items (108,531 characters) took 28 and 31 ms. Writing an export of 100 awards (40,105 characters) took 7.6 and 8.2 ms. The checksum alone is about five times faster with `bit.bxor` than with the plain xor. A typical night fits in one or two frames, so nothing needs to be spread over several frames.
-- **Headroom.** At under 100 items per night, the night string stays far below that. JSON passes 100,000 characters only beyond about 310 items (about 340 without the received dates of draft 8). "Copy for addon" refuses to make a string over 100,000 characters (counted on the string as written, dates included) and asks the leader to narrow the zones.
+- **Headroom.** At under 100 items per night, the night string stays far below that. JSON passes 100,000 characters only beyond about 285 items (about 310 without the awards outside the lists of draft 9, about 340 without the received dates of draft 8). With five awards outside the list on every item, it passes 100,000 beyond about 110 items. "Copy for addon" refuses to make a string over 100,000 characters (counted on the string as written, dates and awards outside the lists included) and asks the leader to narrow the zones.
 - **Encoding.** The loot owner chose JSON on 2026-10-19. The line-based alternative of draft 1 was 45 percent smaller, but harder to extend and to read when something goes wrong; it is removed.
 
 ## 12. Tests both sides run

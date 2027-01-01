@@ -17,13 +17,17 @@
 -- (InitiateTrade fires ADDON_ACTION_FORBIDDEN), raises (InitiateTrade raises this error), locked (picking up from a bag does
 -- nothing), clickBlocked (ClickTradeButton fires ADDON_ACTION_BLOCKED), clickInert (it does nothing), showDelay (default 0.3).
 --
+-- An entry may also have count = 5 (a stack: picking it up takes all of it) and suffix = 12 (its link's suffix, "of the Bear").
+-- options.refuse = { [item id] = true }: the game gives an error and the item does not go in; options.slow = 0.8: the slot shows its item
+-- so many seconds after the click.
+--
 -- world.accept({ silent = true }) is a trade that goes through without the message "Trade complete.": the items leave the bags;
 -- noFlags = true leaves out the TRADE_ACCEPT_UPDATE events.
 
 local FakeTrade = {}
 
-function FakeTrade.link(id, name, level)
-  return "|cffa335ee|Hitem:" .. id .. "::::::::" .. (level or 70) .. ":::::|h[" .. (name or ("Thing " .. id)) .. "]|h|r"
+function FakeTrade.link(id, name, level, suffix)
+  return "|cffa335ee|Hitem:" .. id .. "::::::" .. (suffix or "") .. "::" .. (level or 70) .. ":::::|h[" .. (name or ("Thing " .. id)) .. "]|h|r"
 end
 
 function FakeTrade.install(game, options)
@@ -42,13 +46,14 @@ function FakeTrade.install(game, options)
   env.C_Container.GetContainerItemInfo = function(bag, slot)
     local entry = world.bags[bag] and world.bags[bag][slot]
     if not entry then return nil end
-    return { hyperlink = FakeTrade.link(entry.id, entry.name, entry.level), itemID = entry.id, quality = entry.quality or 4, isBound = true, isLocked = entry.locked }
+    return { hyperlink = FakeTrade.link(entry.id, entry.name, entry.level, entry.suffix), itemID = entry.id, quality = entry.quality or 4, isBound = true,
+      isLocked = entry.locked, stackCount = entry.count or 1 }
   end
   env.C_Container.PickupContainerItem = function(bag, slot)
     call("pickup", bag, slot)
     local entry = world.bags[bag] and world.bags[bag][slot]
     if options.locked or not entry or world.cursor then return end
-    world.cursor = { id = entry.id, link = FakeTrade.link(entry.id, entry.name, entry.level), from = { bag, slot } }
+    world.cursor = { id = entry.id, link = FakeTrade.link(entry.id, entry.name, entry.level, entry.suffix), from = { bag, slot }, count = entry.count or 1 }
   end
   env.GetCursorInfo = function()
     if world.cursor then return "item", world.cursor.id, world.cursor.link end
@@ -57,7 +62,11 @@ function FakeTrade.install(game, options)
     world.cleared = world.cleared + 1
     world.cursor = nil
   end
-  env.GetTradePlayerItemLink = function(slot) return world.slots[slot] end
+  local shownAt = {} -- slot -> when the client shows its item
+  env.GetTradePlayerItemLink = function(slot)
+    if shownAt[slot] and env.GetTime() < shownAt[slot] then return nil end
+    return world.slots[slot]
+  end
   env.UnitName = function(unit)
     if unit == "npc" and world.open and not options.partnerUnknown then
       if options.firstNameOnly then return (string.match(world.partner, "^(%S+)")) end
@@ -101,8 +110,14 @@ function FakeTrade.install(game, options)
       return
     end
     if options.clickInert or not world.open then return end
+    if world.cursor and options.refuse and options.refuse[world.cursor.id] then
+      world.cursor = nil
+      game.send("UI_ERROR_MESSAGE", 60, "You can't trade that item.")
+      return
+    end
     if world.cursor and not world.slots[slot] then
       world.slots[slot] = world.cursor.link
+      shownAt[slot] = options.slow and env.GetTime() + options.slow or nil
       world.slotFrom[slot] = world.cursor.from
       world.cursor = nil
       game.send("TRADE_PLAYER_ITEM_CHANGED", slot)

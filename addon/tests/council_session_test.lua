@@ -11,6 +11,7 @@ local function link(id, name) return "|cffa335ee|Hitem:" .. id .. "::::::::70:::
 local function client(world, name, extra)
   local game = UI.new()
   local joined = world.join(game, name)
+  joined.guild = { name = "Test Guild", rank = "Member", index = 4 } -- (a session opens only for guildmates)
   local env = game.env
   env.C_Item = {
     GetItemInfo = function(item)
@@ -461,7 +462,7 @@ test("respond and offers say what to do when the words are wrong or nothing is o
   raider.council.offers()
   is_true(said(raider, "nothing is on offer."))
   raider.council.command("whatever")
-  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other], quick [reset]. Then /im award <n> <name> and /im trade <name>."))
+  is_true(said(raider, "no session. Commands: add [item], bags, bag <numbers>, list, remove <n>, start [seconds] [raid, custom <name> or practice], results [n], end, new, decided [council, roll or other], test [on or off], quick [reset]. Then /im award <n> <name> and /im trade <name>."))
 end)
 
 test("the windows hear about the queue, the offers, the answers and the end through their hooks", function()
@@ -570,6 +571,7 @@ end)
 
 test("an offer of another session still open keeps the windows open", function()
   local scene = pair()
+  scene.world.roster = { { name = "Tavian Holt", rank = "Officer", index = 1 }, { name = "Orla Finch", rank = "Officer", index = 1 } }
   local raider = scene.raider
   raider.game.send("CHAT_MSG_ADDON", "IMC1", "I~1~aaa1~1~1~600~4~item:5~First", "PARTY", "Tavian Holt")
   raider.game.send("CHAT_MSG_ADDON", "IMC1", "I~1~bbb1~1~1~10~4~item:6~Second", "PARTY", "Orla Finch")

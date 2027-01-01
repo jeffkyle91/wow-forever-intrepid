@@ -15,7 +15,13 @@ export type NightBoss = { npcId: number; name: string; zoneId?: number }
 export type NightZone = { zoneId: number; name: string }
 /** A line (section 5.1). `awardedAt` (draft 8): the date of the award an awarded line stands on, YYYY-MM-DD, when it is a day on the calendar. */
 export type NightLine = { k: number; awarded?: true; awardedAt?: string } | { name: string; awarded?: true; awardedAt?: string } | { text: string; done?: true }
-export type NightPriority = { id: string; rev?: number; item: string; itemId?: number; encounter?: string; npcId?: number; zoneId?: number; note?: string; lines: NightLine[] }
+/**
+ * An award of the item that no line stands on (draft 9): who received it, as the Raid Desk shows the name (`to`), their roster id when the copy's roster has
+ * them, how it was decided when the award says so, and its date when that is a day on the calendar.
+ */
+export type NightOutside = { toId?: string; to: string; decision?: 'council' | 'roll' | 'other'; awardedAt?: string }
+/** `outside` (draft 9): the awards outside the list, oldest first; `outsideMore`: how many earlier ones were left out. */
+export type NightPriority = { id: string; rev?: number; item: string; itemId?: number; encounter?: string; npcId?: number; zoneId?: number; note?: string; lines: NightLine[]; outside?: NightOutside[]; outsideMore?: number }
 export type NightModel = {
   schema: 1
   id: string
@@ -39,8 +45,9 @@ const KNOWN = ['id', 'rev']
 const PLAYER = ['k', 'id', 'name', 'surname', 'class', 'role', 'main', 'locked']
 const BOSS = ['npcId', 'name', 'zoneId']
 const ZONE = ['zoneId', 'name']
-const PRIORITY = ['id', 'rev', 'item', 'itemId', 'encounter', 'npcId', 'zoneId', 'note', 'lines']
+const PRIORITY = ['id', 'rev', 'item', 'itemId', 'encounter', 'npcId', 'zoneId', 'note', 'lines', 'outside', 'outsideMore']
 const LINE = ['k', 'name', 'text', 'awarded', 'awardedAt', 'done']
+const OUTSIDE = ['toId', 'to', 'decision', 'awardedAt']
 
 /** The model with every object's fields in canonical order. */
 export function canonicalNight(model: NightModel): Plain {
@@ -54,6 +61,7 @@ export function canonicalNight(model: NightModel): Plain {
   out.priorities = model.priorities.map((priority, index) => ({
     ...ordered(priority, PRIORITY, `priorities[${index}]`),
     lines: priority.lines.map((line, at) => ordered(line, LINE, `priorities[${index}].lines[${at}]`)),
+    ...(priority.outside ? { outside: priority.outside.map((entry, at) => ordered(entry, OUTSIDE, `priorities[${index}].outside[${at}]`)) } : {}),
   }))
   return out
 }

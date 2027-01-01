@@ -124,6 +124,12 @@ describe('encodeNight', () => {
     assert.ok(payloadOf(encodeNight(night)).endsWith('"lines":[{"k":1,"awarded":true,"awardedAt":"2026-11-28"},{"name":"Garrick Vole","awarded":true,"awardedAt":"2025-12-03"},{"k":1}]}]}'))
   })
 
+  it('writes the awards outside a list (draft 9) after the lines, each in canonical order, and their count last', () => {
+    const night = { ...empty, roster: [{ k: 1, id: 'p1', name: 'Tess' }], priorities: [{ outsideMore: 2, outside: [{ awardedAt: '2026-11-28', decision: 'roll', to: 'Quill Vale', toId: 'p3' }, { to: 'Garrick Vole' }], id: 'pr1', item: 'Test Item', lines: [{ k: 1 }] }] } as NightModel
+    assert.ok(payloadOf(encodeNight(night)).endsWith('"lines":[{"k":1}],"outside":[{"toId":"p3","to":"Quill Vale","decision":"roll","awardedAt":"2026-11-28"},{"to":"Garrick Vole"}],"outsideMore":2}]}'))
+    assert.throws(() => encodeNight({ ...night, priorities: [{ id: 'pr1', item: 'Test Item', lines: [], outside: [{ to: 'Quill Vale', place: 'Test Hold' }] }] } as unknown as NightModel), /priorities\[0\]\.outside\[0\]: unknown fields place/)
+  })
+
   it('refuses a field the spec does not have', () => {
     assert.throws(() => encodeNight({ ...empty, extra: 1 } as unknown as NightModel), /unknown fields extra/)
     assert.throws(() => encodeNight({ ...empty, roster: [{ k: 1, id: 'p1', name: 'Tess', mainId: 'p2' }] } as unknown as NightModel), /roster\[0\]: unknown fields mainId/)

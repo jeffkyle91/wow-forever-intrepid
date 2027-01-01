@@ -129,6 +129,75 @@ test("tags: the date is the line's own: a player listed twice and received once 
   eq(item.lines[3].awardedAt, nil)
 end)
 
+-- Awards outside a list (spec draft 9) --------------------------------------------------------------------------------------
+
+-- The item and the line under its list for a priority with these awards outside its list (and count of earlier ones).
+local function outsideLine(outside, more, year, name)
+  local view = PriorityView.rows({ roster = { { k = 1, id = "p1", name = "Jorren", surname = "Ashvale" } },
+    priorities = { { id = "pr-x", item = "Test Item", lines = { { k = 1 } }, outside = outside, outsideMore = more } } },
+    { year = year or 2026 })
+  return PriorityView.outsideText(view.items[1], name), view.items[1]
+end
+
+test("outside a list: the line under it, as the Raid Desk words it: each name with how it was decided and its date", function()
+  local text, item = outsideLine({ { toId = "p3", to = "Tobin Ashvale", decision = "roll", awardedAt = "2026-11-28" },
+    { to = "Garrick Vole", decision = "council", awardedAt = "2026-12-02" }, { to = "Pell", decision = "other", awardedAt = "2026-12-09" } })
+  eq(text, "Also received outside the list: Tobin Ashvale (Roll, Nov 28), Garrick Vole (Council, Dec 2), Pell (Other, Dec 9)")
+  deep_eq(item.outside, { { text = "Tobin Ashvale", decision = "Roll", date = "Nov 28" }, { text = "Garrick Vole", decision = "Council",
+    date = "Dec 2" }, { text = "Pell", decision = "Other", date = "Dec 9" } })
+  eq(item.outsideMore, nil)
+  -- (the lines are as before)
+  deep_eq(item.lines, { { n = 1, kind = "player", text = "Jorren Ashvale", tag = "TOP PICK", tagKind = "next" } })
+end)
+
+test("outside a list: the date in the RECEIVED form, its year only when it is not this year; one missing part is left out", function()
+  eq(outsideLine({ { to = "Tobin Ashvale", decision = "roll", awardedAt = "2025-11-28" } }),
+    "Also received outside the list: Tobin Ashvale (Roll, Nov 28, 2025)")
+  eq(outsideLine({ { to = "Tobin Ashvale", decision = "roll", awardedAt = "2026-11-28" } }, nil, 2027),
+    "Also received outside the list: Tobin Ashvale (Roll, Nov 28, 2026)")
+  -- (an award recorded from a list says no decision; one with no date the copy gives none)
+  eq(outsideLine({ { to = "Tobin Ashvale", awardedAt = "2026-11-28" } }), "Also received outside the list: Tobin Ashvale (Nov 28)")
+  eq(outsideLine({ { to = "Tobin Ashvale", decision = "council" } }), "Also received outside the list: Tobin Ashvale (Council)")
+  eq(outsideLine({ { to = "Tobin Ashvale" } }), "Also received outside the list: Tobin Ashvale")
+  -- (a value no reader lets through shows as none)
+  eq(outsideLine({ { to = "Tobin Ashvale", decision = "Roll", awardedAt = "2026-02-30" } }), "Also received outside the list: Tobin Ashvale")
+end)
+
+test("outside a list: the earlier ones the copy left out come first, counted; with none at all there is no line", function()
+  eq(outsideLine({ { to = "Tobin Ashvale", decision = "roll", awardedAt = "2026-11-28" } }, 3),
+    "Also received outside the list: 3 earlier, Tobin Ashvale (Roll, Nov 28)")
+  eq(outsideLine({}, 2), "Also received outside the list: 2 earlier")
+  local none, item = outsideLine(nil, nil)
+  eq(none, nil)
+  eq(item.outside, nil)
+  eq(outsideLine({}, nil), nil)
+  eq(PriorityView.outsideText(nil), nil)
+  -- an entry that is not one is passed over
+  eq(outsideLine({ "Tobin Ashvale", { to = 5 }, { to = "Pell" } }), "Also received outside the list: Pell")
+end)
+
+test("outside a list: each name goes through the window's name(), the rest is the addon's own text", function()
+  local seen = {}
+  local text = outsideLine({ { to = "Garrick |cffff0000Vole", decision = "roll", awardedAt = "2026-11-28" }, { to = "Pell" } }, 4, nil,
+    function(name)
+      seen[#seen + 1] = name
+      return (string.gsub(name, "|", "||"))
+    end)
+  deep_eq(seen, { "Garrick |cffff0000Vole", "Pell" })
+  eq(text, "Also received outside the list: 4 earlier, Garrick ||cffff0000Vole (Roll, Nov 28), Pell")
+end)
+
+test("outside a list: night-small's blade has two, and the copy written again without notes keeps them", function()
+  local blade = itemOf(PriorityView.rows(night(), { notes = false, year = 2026 }), "pr-blade")
+  eq(PriorityView.outsideText(blade), "Also received outside the list: Tobin Ashvale (Roll, Nov 25), Garrick Vole (Council, Nov 28)")
+  local stripped = Night.read(Night.write(Night.read(read_file(SPEC .. "fixtures/night-small.j.txt")), { notes = false }))
+  local again = itemOf(PriorityView.rows(Night.merge(nil, stripped, AT), { notes = true, year = 2026 }), "pr-blade")
+  eq(again.note, nil)
+  eq(PriorityView.outsideText(again), PriorityView.outsideText(blade))
+  -- the other priorities have none
+  eq(itemOf(PriorityView.rows(night(), { notes = true }), "pr-cloak").outside, nil)
+end)
+
 test("received dates: the calendar rule is Check.isCalendarDate's", function()
   local checks = load_core({}, "Json", "Envelope", "Check").Check
   for _, text in ipairs({ "2026-11-28", "2024-02-29", "2000-02-29", "1900-02-29", "2026-02-29", "2026-04-31", "2026-12-31",

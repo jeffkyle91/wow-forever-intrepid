@@ -92,6 +92,7 @@ describe('the addon string as rows (exchange-v0 section 6.3)', () => {
     assert.deepEqual(row?.award, {
       item: 'Blade of the Fixture', encounter: 'Grimtooth the Test Boss', recipient: 'Mirelle', recipientId: MIRELLE, awardedAt: '2026-12-09', awardNote: '', decision: 'council', phaseNo: 1,
       sourceKind: 'addon', sourceId: 'addon-s-tpt2u0-q4tz-1', sourceRev: 1796866530, itemId: 900001, sourcePriority: 'pr-blade',
+      recordedBy: 'Bram Tollet',
     })
     assert.equal(row?.sourceId, 'addon-s-tpt2u0-q4tz-1')
     assert.equal('priorityId' in (row?.award ?? {}) || 'prioritySnapshot' in (row?.award ?? {}), false, 'never a priority award or a snapshot')
@@ -102,7 +103,7 @@ describe('the addon string as rows (exchange-v0 section 6.3)', () => {
     const [, , zoe] = rowsOf(SAMPLE)
     assert.deepEqual(zoe?.cells, {
       raidDate: '2026-12-09', character: 'Zoë Ærinwald', item: 'Cloak of Many Commas, Semicolons; and 100% Percent', itemId: '900002', dungeon: '', boss: "Matron Vexa'ri", decidedBy: 'Council',
-      note: 'Holding it: she logged off; trade tomorrow "after reset" \\ see |list| 🎉', recordedBy: '',
+      note: 'Holding it: she logged off; trade tomorrow "after reset" \\ see |list| 🎉', recordedBy: 'Ness Coyle',
     })
   })
 

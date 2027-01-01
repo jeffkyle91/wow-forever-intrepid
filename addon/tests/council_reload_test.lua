@@ -1061,3 +1061,239 @@ test("the rolls of a session over (Decided by Roll) come back with it after the 
     or master.council.rowsModel(1)[2].roll)
   is_true(log[#log].roll ~= nil)
 end)
+
+-- A test session (build 0.0.57, the box Test session).
+
+test("a test session stays one across the loot master's /reload, also when what the exchange knew does not read; no award of it is real", function()
+  for _, broken in ipairs({ false, true }) do
+    local scene = group()
+    local master = scene.master
+    master.council.setTests(true)
+    eq(master.council.masterModel().test, true)
+    start(scene, 60, 101, 102)
+    master.council.command("start 60 date")
+    scene.world.advance(2)
+    eq(#sent(scene, MASTER, RAIDER, "T"), 1)
+    if not broken then master.council.award(1, RAIDER) end
+    master.council.setTests(false) -- (the box is about the next session only)
+    eq(master.council.masterModel().test, true)
+    reload(scene, master, { away = 5, edit = broken and function(saved)
+      for _, mine in pairs(saved.live.players) do mine.master.exchange = nil end
+      return saved
+    end or nil })
+    is_true(said(master, "your test session of 1:30 AM is back"))
+    eq(master.council.masterModel().test, true)
+    master.council.award(2, OFFICER)
+    eq(#master.exchange.log(), 0)
+    local kept = master.exchange.practiceLog()
+    eq(#kept, broken and 1 or 2)
+    for _, record in ipairs(kept) do deep_eq({ record.trial, record.practice }, { true, nil }) end
+    -- a second session after it is a real one
+    master.council.command("end")
+    master.council.command("new")
+    master.council.command("new")
+    start(scene, 60, 103)
+    master.council.command("start 60 date")
+    eq(master.council.masterModel().test, false)
+    master.council.award(1, RAIDER)
+    eq(#master.exchange.log(), 1)
+    eq(master.exchange.log()[1].trial, nil)
+  end
+end)
+
+test("a raider's addon keeps the test mark in its saved offers, across a /reload; one who joins late is told by whisper", function()
+  local scene = group()
+  scene.master.council.setTests(true)
+  start(scene, 90, 101)
+  scene.master.council.command("start 90 date")
+  scene.world.advance(2)
+  local saved = Saved.roundTrip(scene.raider.db)
+  local kept
+  for _, mine in pairs(saved.live.players) do
+    for _, data in pairs(mine.raider.sessions) do kept = data end
+  end
+  eq(kept.test, true)
+  reload(scene, scene.raider, { away = 1 })
+  saved, kept = Saved.roundTrip(scene.raider.db), nil
+  for _, mine in pairs(saved.live.players) do
+    for _, data in pairs(mine.raider.sessions) do kept = data end
+  end
+  eq(kept.test, true)
+  local late = join(scene, LATE)
+  late.game.send("GROUP_ROSTER_UPDATE")
+  late.council.announce()
+  scene.world.advance(5)
+  deep_eq({ #sent(scene, MASTER, LATE, "T"), string.sub(sent(scene, MASTER, LATE, "T")[1] or "", 1, 7) }, { 1, "WHISPER" })
+end)
+
+test("the box Test session: it turns itself off after 12 hours, and alone it asks where to file, never Practice", function()
+  local scene = group({ alone = true })
+  local master = scene.master
+  master.council.command("test on")
+  is_true(said(master, "the next session you start is a test"))
+  -- (Quick Session Mode kept Practice from another day)
+  master.db.settings.quickSession = { choice = "practice" }
+  local asked
+  master.council.hooks.onFilingChoice = function(request) asked = request end
+  start(scene, 60, 101)
+  eq(master.council.masterModel().state, "building")
+  for _, choice in ipairs(asked.question.choices) do is_true(choice.id ~= "practice") end
+  asked.choose("date", "Practice Hall")
+  master.council.award(1, MASTER)
+  deep_eq({ #master.exchange.log(), #master.exchange.practiceLog(), master.exchange.practiceLog()[1].label }, { 0, 1, "Practice Hall" })
+  eq(master.council.testsNext(), true)
+  master.db.settings.testSession = master.db.settings.testSession - 12 * HOURS
+  eq(master.council.testsNext(), false)
+  master.db.settings.testSession = "yes"
+  eq(master.council.testsNext(), false)
+  master.council.command("test ON")
+  eq(master.council.testsNext(), true)
+  master.council.command("test off")
+  eq(master.council.testsNext(), false)
+  is_true(said(master, "the next session you start is a real one."))
+end)
+
+test("Decided by Roll (since 0.0.58): no voting window after a raider's /reload, nor for one who joins late; set to Council, both get it", function()
+  local scene = group()
+  scene.master.council.decide("roll")
+  start(scene, 90, 101)
+  scene.master.council.command("start 90 date")
+  scene.world.advance(2)
+  eq(events(scene.raider, "onVotingOpen"), 0)
+  reload(scene, scene.raider, { away = 1 })
+  scene.world.advance(4)
+  eq(events(scene.raider, "onOffer"), 1)
+  eq(events(scene.raider, "onVotingOpen"), 0)
+  local late = join(scene, LATE)
+  late.game.send("GROUP_ROSTER_UPDATE")
+  late.council.announce()
+  scene.world.advance(5)
+  deep_eq({ sent(scene, MASTER, LATE, "B")[1], events(late, "onOffer"), events(late, "onVotingOpen") }, { "WHISPER B~1~ml1~r", 1, 0 })
+  scene.master.council.decide("council")
+  scene.world.advance(1)
+  deep_eq({ events(scene.raider, "onVotingOpen"), events(late, "onVotingOpen") }, { 1, 1 })
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- The loot master's own answers (since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+local OWN = "b=Need,u=Minor upgrade,c=Greed"
+local function buttons(mine)
+  local list = {}
+  for i, choice in ipairs(mine.council.offerModel().choices) do list[i] = choice.short end
+  return table.concat(list, ",")
+end
+
+test("the loot master's own answers reach every raider before the offers, and the answers come back under those names", function()
+  local scene = group()
+  scene.master.db.settings = { choices = OWN }
+  start(scene, "60 date", 101)
+  scene.world.advance(2)
+  eq(#sent(scene, MASTER, RAIDER, "L"), 1)
+  eq(buttons(scene.raider), "Need,Minor upgrade,Greed,Pass")
+  eq(buttons(scene.master), "Need,Minor upgrade,Greed,Pass")
+  is_true(said(scene.raider, "answer with /im respond 1 need, minor, greed or pass [note]"))
+  scene.raider.council.respond("1 greed for my alt")
+  scene.officer.council.respond("1 need")
+  scene.world.advance(2)
+  is_true(said(scene.raider, "item 1: Greed - for my alt (sent)"))
+  is_true(said(scene.master, "Mirelle Dunmore answered Greed on item 1: for my alt"))
+  deep_eq(rows(scene.master, 1), { "Bram Tollet Need 0", "Mirelle Dunmore Greed 0 (for my alt)", "(you) Waiting 0" })
+  scene.master.council.command("results 1")
+  is_true(said(scene.master, "2 answers (Need 1, Minor upgrade 0, Greed 1, Pass 0)"))
+  -- the officer's voting window has them too
+  local voting = scene.officer.council.votingRows(1)
+  eq(voting[1].label, "Need")
+  eq(voting[2].label, "Greed")
+  -- a change in Settings is for the next session: this one keeps its own
+  scene.master.council.editAnswers("rename", "b", "Main spec")
+  eq(buttons(scene.master), "Need,Minor upgrade,Greed,Pass")
+  eq(scene.master.db.settings.choices, "b=Main spec,u=Minor upgrade,c=Greed")
+end)
+
+test("with the usual answers nothing new is sent, so nothing changes for anyone", function()
+  local scene = group()
+  start(scene, "60 date", 101)
+  scene.world.advance(2)
+  eq(#sent(scene, MASTER, RAIDER, "L"), 0)
+  eq(buttons(scene.raider), "BiS,Upgrade,Off-spec,Pass")
+  -- renamed and named back: the setting goes
+  eq(scene.master.council.editAnswers("rename", "u", "Greed"), nil)
+  eq(scene.master.council.editAnswers("rename", "u", "Upgrade"), nil)
+  eq(scene.master.db.settings.choices, nil)
+end)
+
+test("own answers survive the loot master's and a raider's /reload, and reach a raider who joins late", function()
+  local scene = group()
+  scene.master.db.settings = { choices = OWN }
+  start(scene, "90 date", 101, 102)
+  scene.world.advance(2)
+  scene.raider.council.respond("1 greed")
+  scene.world.advance(2)
+  reload(scene, scene.raider, { away = 3 })
+  scene.world.advance(8)
+  eq(buttons(scene.raider), "Need,Minor upgrade,Greed,Pass")
+  eq(scene.raider.council.offerModel().rows[1].myLabel, "Greed")
+  reload(scene, scene.master, { away = 3 })
+  scene.world.advance(8)
+  eq(rows(scene.master, 1)[1], "Mirelle Dunmore Greed 0")
+  scene.raider.council.respond("2 minor")
+  local late = join(scene, LATE)
+  late.game.send("GROUP_ROSTER_UPDATE")
+  scene.world.advance(10)
+  eq(buttons(late), "Need,Minor upgrade,Greed,Pass")
+  late.council.respond("2 need")
+  scene.world.advance(2)
+  deep_eq({ rows(scene.master, 2)[1], rows(scene.master, 2)[2] }, { "Ness Coyle Need 0", "Mirelle Dunmore Minor upgrade 0" })
+end)
+
+test("a raider with a build before 0.0.59 answers with the usual four: they are fitted, and the loot master is told whose buttons differ", function()
+  local scene = group({ raiderVersion = "0.0.58" })
+  scene.raider.joined.ignore = function(delivery) return string.sub(delivery.text, 1, 2) == "L~" end
+  scene.master.db.settings = { choices = OWN }
+  start(scene, "60 date", 101, 102)
+  scene.world.advance(6)
+  eq(buttons(scene.raider), "BiS,Upgrade,Off-spec,Pass")
+  is_true(said(scene.master, "an older build shows its usual buttons (Best in slot, Upgrade, Off-spec, Pass): Bram Tollet, Mirelle Dunmore."))
+  scene.raider.council.respond("1 os")
+  scene.raider.council.respond("2 bis")
+  scene.world.advance(2)
+  eq(rows(scene.master, 1)[1], "Mirelle Dunmore Greed 0") -- (their last answer is the set's last one)
+  eq(rows(scene.master, 2)[1], "Mirelle Dunmore Need 0")
+  eq(scene.officer.council.votingRows(1)[1].label, "Greed")
+end)
+
+test("a saved set of answers that does not read never breaks a session: the usual four, or the saved session is dropped with a line", function()
+  local scene = group()
+  scene.master.db.settings = { choices = "b=Need,b=Greed" }
+  start(scene, "60 date", 101)
+  scene.world.advance(2)
+  eq(buttons(scene.raider), "BiS,Upgrade,Off-spec,Pass")
+  scene = group()
+  scene.master.db.settings = { choices = OWN }
+  start(scene, "60 date", 101)
+  scene.world.advance(2)
+  reload(scene, scene.master, { edit = function(saved)
+    for _, player in pairs(saved.live.players) do player.master.choices = "nonsense" end
+    return saved
+  end })
+  eq(scene.master.council.session(), nil)
+end)
+
+test("a sync's settings replace the player's, twice over, and one undo brings the player's own back", function()
+  local scene = group()
+  local mine = scene.raider
+  mine.db.settings = { decision = "roll", ignored = { { id = 5, name = "Old Key", quality = 1 } } }
+  mine.council.takeShared({ choices = OWN, decision = "council", ignored = {} }, MASTER)
+  deep_eq(mine.council.shared(), { choices = OWN, decision = "council", ignored = {} })
+  mine.council.takeShared({ choices = "b=Need", decision = "other", ignored = {} }, MASTER)
+  eq(mine.council.answersModel().rows[1].label, "Need")
+  eq(mine.council.answersModel().custom, true)
+  mine.council.undoShared()
+  deep_eq(mine.council.shared(), { choices = "b=Best in slot,u=Upgrade,o=Off-spec", decision = "roll",
+    ignored = { { id = 5, name = "Old Key", quality = 1 } } })
+  is_true(said(mine, "your settings from before Jorren Ashvale's sync are back."))
+  mine.council.undoShared()
+  is_true(said(mine, "there are no earlier settings to bring back."))
+end)

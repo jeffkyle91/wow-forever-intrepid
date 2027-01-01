@@ -326,7 +326,11 @@ function StrictUI.new(options)
       error("SetPoint(): the offsets must be numbers", 2)
     end
     local points = state[self].points
-    points[#points + 1] = {
+    local place = #points + 1 -- (as in the game: a point that is set already is replaced)
+    for i, other in ipairs(points) do
+      if other.point == point then place = i end
+    end
+    points[place] = {
       point = point, relativeTo = relativeTo or state[self].parent, relativePoint = relativePoint or point,
       x = x or 0, y = y or 0,
     }

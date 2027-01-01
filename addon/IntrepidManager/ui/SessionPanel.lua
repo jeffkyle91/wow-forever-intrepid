@@ -15,6 +15,7 @@
 --     hellos = 5, group = 8, pending = 2 (awarded and not given yet), notice = "a warning for the status line" (or nil),
 --     practice = true (a practice session, started outside a group: nothing was sent, and its awards are not logged) or nil,
 --     answers = 7, expected = 9 (once started: answers so far, and raiders asked times items),
+--     waiting = { "Bram Tollet", "you" }, allAnswered = true (while it runs: who still has answers to give, and nobody has),
 --     items = { { n, item, name, quality, icon, counts = { b, u, o, p, total }, asked = 3 (once started), winner = "who it was
 --                 awarded to", given = true, source = "where it drops: Boss, Dungeon" (or nil), voted = 1 (council members in the
 --                 group who voted on it, once started), votingOpen = true (votes are still taken) }, ... },
@@ -22,6 +23,9 @@
 --     filed = { before, name, after } (what the awards are filed under, game/Exchange's filedParts: "Filed under: " "Molten Core"
 --             ", Wed, Dec 9 (night copied 2 hours ago)"; name, the raid's, is cut first when the line is too long) or nil (no line),
 --     filedWarn = true (before the start: no night or an old one, so Start asks first; the line is in the warning color),
+--     test = true (before the start: "Test session" is ticked; after it: the session is a test),
+--     addWon = true ("Add what I win" is ticked), wonWaiting = 2 (won meanwhile: they go on the next list), canGive = true (Give items
+--             shows), giving = "what Give items does now" (or nil: off), giveByHand = true (each trade wants a press),
 --     decision = "council" | "roll" | "other" (the "Decided by" setting: how every award from now on is recorded as decided),
 --   }
 --
@@ -34,12 +38,16 @@
 --                         taken back)
 --   bags()                the button "Add from bags" was pressed
 --   remove(n)             take item n out of the queue
+--   ignore(n)             the Ignore button of item n, before the start: off the list, and never on it by itself again
 --   start(seconds)        Start was pressed with this timer (the session may ask first what its awards are filed under)
 --   finish()              End was pressed
 --   reset()               New session was pressed (after the end)
 --   award(n, who)         the Award button of an answer: item n goes to this raider (nothing is traded yet)
 --   unaward(n)            the x next to the winner: take the award of item n back
 --   trade(who)            the Trade button of the winner: trade this raider everything that is awarded to them
+--   give()                the Give items button (Stop giving, or Next trade, while it is on)
+--   addWon(on)            the "Add what I win" box was clicked
+--   test(on)              the "Test session" box was clicked (it can be until the session starts)
 --   versions()            the Versions button: ask the group which version of the addon each has, and show the answers
 --   importNight()         the Import night button: open the window that takes the night string of the Raid Desk
 --   exportAwards()        the Export awards button: open the window with the awards string for the Raid Desk
@@ -86,32 +94,57 @@ function SessionPanel.loggedText(model)
   return (model.responders or 0) .. " answered"
 end
 
--- "Running - 42 s left - 7/24 responses logged - 5 of 8 have the addon"; a practice session (started outside a group) begins with
--- "Practice - ".
+-- " 1 won item is not on the list yet.": before the start; "" without any.
+function SessionPanel.lateText(model)
+  local late = model.wonWaiting or 0
+  if late == 0 then return "" end
+  return " " .. late .. (late == 1 and " won item is" or " won items are") .. " not on the list yet."
+end
+
+-- " - 2 for the next list": won while this session was on; "" without any.
+function SessionPanel.waitingText(model)
+  if (model.wonWaiting or 0) == 0 then return "" end
+  return " - " .. model.wonWaiting .. " for the next list"
+end
+
+-- " - waiting for Bram Tollet, Ness Coyle +2": who still has answers to give, three names at most.
+function SessionPanel.stillText(model)
+  local names = model.waiting or {}
+  if #names == 0 then return "" end
+  local text = " - waiting for " .. table.concat(names, ", ", 1, math.min(#names, 3))
+  if #names > 3 then text = text .. " +" .. (#names - 3) end
+  return text
+end
+
+-- "Running - 42 s left - 7/24 responses logged - waiting for Bram Tollet - 5 of 8 have the addon" (the last part unless all have it),
+-- then "Everyone answered - 21 s left"; a practice session (started outside a group) begins with "Practice - ", a test with "Test - ".
 function SessionPanel.statusText(model)
   local items = #(model.items or {})
-  local practice = model.practice and "Practice - " or ""
+  local practice = model.practice and "Practice - " or model.test and "Test - " or ""
   if model.state == "running" then
-    local text = practice .. "Running - " .. string.format("%.0f", model.remaining or 0) .. " s left - " .. SessionPanel.loggedText(model)
-    if not model.practice and model.group and model.group > 0 then
+    local left = string.format("%.0f", model.remaining or 0) .. " s left"
+    local text = practice .. (model.allAnswered and ("Everyone answered - " .. left)
+      or ("Running - " .. left .. " - " .. SessionPanel.loggedText(model) .. SessionPanel.stillText(model)))
+    if not model.practice and (model.hellos or 0) < (model.group or 0) then
       text = text .. " - " .. (model.hellos or 0) .. " of " .. model.group .. " have the addon"
     end
     if (model.pending or 0) > 0 then text = text .. " - " .. model.pending .. " awarded" end
-    return text
+    return text .. SessionPanel.waitingText(model)
   end
   if model.state == "closed" then
     local text = practice .. "Over - " .. SessionPanel.loggedText(model)
     if (model.pending or 0) > 0 then text = text .. " - " .. model.pending .. " to trade" end
-    return text
+    return text .. SessionPanel.waitingText(model)
   end
-  if items == 0 then return "Nothing queued yet." end
-  return items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds."
+  if items == 0 then return "Nothing queued yet." .. SessionPanel.lateText(model) end
+  return practice .. items .. (items == 1 and " item" or " items") .. " queued. The timer is " .. (model.timer or 60) .. " seconds." .. SessionPanel.lateText(model)
 end
 
--- The pill left of the status line: "progress" while the session runs (orange), "complete" once it is over (green), "ready" when
+-- The pill left of the status line: "progress" while the session runs (orange), "answered" when everybody has answered before the time
+-- is up (green), "complete" once it is over (green), "ready" when
 -- items are queued and it has not started (gray), nothing with an empty queue.
 function SessionPanel.pillState(model)
-  if model.state == "running" then return "progress" end
+  if model.state == "running" then return model.allAnswered and "answered" or "progress" end
   if model.state == "closed" then return "complete" end
   if #(model.items or {}) > 0 then return "ready" end
   return nil
@@ -133,10 +166,12 @@ function SessionPanel.itemCount(data)
   return tostring(total)
 end
 
--- "BiS 1   Upgrade 2   Off-spec 0   Pass 1".
-function SessionPanel.countsText(counts)
+-- "BiS 1   Upgrade 2   Off-spec 0   Pass 1", in the words of the session's answers (`choices`, the usual four when nil).
+function SessionPanel.countsText(counts, choices)
   counts = counts or {}
-  return "BiS " .. (counts.b or 0) .. "   Upgrade " .. (counts.u or 0) .. "   Off-spec " .. (counts.o or 0) .. "   Pass " .. (counts.p or 0)
+  local parts = {}
+  for i, choice in ipairs(choices or ns.Council.RESPONSES) do parts[i] = choice.short .. " " .. (counts[choice.code] or 0) end
+  return table.concat(parts, "   ")
 end
 
 -- "Votes 1 of 2": how many of the council in the group voted on an item; nil without a council.
@@ -146,8 +181,8 @@ function SessionPanel.votesText(voted, size)
 end
 
 -- The line above the answers: the counts (or nothing before the start), how many of the council voted, then where the item drops.
-function SessionPanel.detailText(counts, source, voted, size)
-  local text = counts and SessionPanel.countsText(counts) or ""
+function SessionPanel.detailText(counts, source, voted, size, choices)
+  local text = counts and SessionPanel.countsText(counts, choices) or ""
   local votes = counts and SessionPanel.votesText(voted, size)
   if votes then text = text .. "   " .. votes end
   if type(source) == "string" and source ~= "" then
@@ -191,7 +226,7 @@ function SessionPanel.new(kit, callbacks, options)
   local leftRowWidth = leftWidth - m.bar - 2
   local iconSize = itemRow - 4
   local removeSize = itemRow - 4
-  local countWidth = 44
+  local countWidth = 50 -- (the Ignore button too)
   local nameWidth = leftRowWidth - iconSize - removeSize - countWidth - gap * 4
   local countsTop = listTop
   local headsTop = countsTop + header + gap
@@ -205,7 +240,7 @@ function SessionPanel.new(kit, callbacks, options)
   local height = barTop + m.button + pad + 28
   local rightRowWidth = rightWidth - m.bar - 2
   local classSize = m.icon
-  local whoWidth, claimWidth = 170, 84
+  local whoWidth, claimWidth = 170, 104
   local actionWidth, undoWidth = 52, 18
   local votesWidth, voteWidth = 28, 44
   local rollWidth = 34
@@ -256,6 +291,10 @@ function SessionPanel.new(kit, callbacks, options)
     decisionX = decisionX + m.check + 2 + choice[3] + gap * 2
     decisionBoxes[#decisionBoxes + 1] = box
   end
+  local addWonBox = kit.check(body, "Add what I win")
+  addWonBox:SetPoint("TOPLEFT", rightX + rightWidth - 122, -decidedTop) -- (apart from the "Decided by" boxes, under Hide no response)
+  local testBox = kit.check(body, "Test session")
+  testBox:SetPoint("TOPRIGHT", addWonBox, "TOPLEFT", -104, 0)
   local countsLine = kit.label(body, "", { width = rightWidth })
   countsLine:SetPoint("TOPLEFT", rightX, -countsTop)
   local headWho = kit.label(body, "RAIDER", { color = colors.muted, width = whoWidth })
@@ -299,6 +338,9 @@ function SessionPanel.new(kit, callbacks, options)
   local newButton = kit.button(body, "New session", { primary = true, width = 110 })
   newButton:SetPoint("TOPRIGHT", -pad, -barTop)
 
+  local giveButton = kit.button(body, "Give items", { primary = true, width = 100 })
+  giveButton:SetPoint("TOPRIGHT", -(pad + 110 + gap), -barTop)
+
   local leftRows, rightRows = {}, {}
   local current = { state = "none", items = {} }
   local selected
@@ -322,6 +364,9 @@ function SessionPanel.new(kit, callbacks, options)
     row.remove = kit.button(frame, "x", { width = removeSize })
     row.remove:SetHeight(removeSize)
     row.remove:SetPoint("RIGHT", -gap, 0)
+    row.ignore = kit.button(frame, "Ignore", { width = countWidth }) -- (where the count shows once it started)
+    row.ignore:SetHeight(removeSize)
+    row.ignore:SetPoint("LEFT", row.name, "RIGHT", gap, 0)
     frame:SetScript("OnClick", kit.safe(function()
       local data = row.data
       if not data then return end
@@ -338,6 +383,11 @@ function SessionPanel.new(kit, callbacks, options)
     frame:SetScript("OnLeave", kit.safe(function() GameTooltip:Hide() end))
     row.remove:SetScript("OnClick", kit.safe(function()
       if row.data then call("remove", row.data.n) end
+      local fresh = call("model")
+      if fresh then self.update(fresh) end
+    end))
+    row.ignore:SetScript("OnClick", kit.safe(function()
+      if row.data then call("ignore", row.data.n) end
       local fresh = call("model")
       if fresh then self.update(fresh) end
     end))
@@ -431,9 +481,11 @@ function SessionPanel.new(kit, callbacks, options)
       row.name:SetText(kit.fit(data.n .. ". " .. (data.name or "?"), nameWidth))
       row.name:SetTextColor(color[1], color[2], color[3])
       row.count:SetText(building and "" or SessionPanel.itemCount(data))
-      local shade = data.given and colors.good or (data.winner and colors.gold or colors.muted)
+      local full = current.state == "running" and not data.winner and (data.asked or 0) > 0 and ((data.counts and data.counts.total) or 0) >= data.asked
+      local shade = (data.given or full) and colors.good or (data.winner and colors.gold or colors.muted)
       row.count:SetTextColor(shade[1], shade[2], shade[3])
       row.remove:SetShown(building)
+      row.ignore:SetShown(building)
       row.selected:SetShown(selected == data.n)
     end
     for i = #current.items + 1, #leftRows do
@@ -456,7 +508,7 @@ function SessionPanel.new(kit, callbacks, options)
     answersHead:SetText(data and ("ANSWERS - " .. kit.fit(data.name or "?", answersHeadWidth - 70)) or "ANSWERS")
     local started = current.state ~= "none" and current.state ~= "building"
     countsLine:SetText(data and kit.fit(SessionPanel.detailText(started and (data.counts or {}) or nil, data.source, data.voted,
-      current.councilSize), rightWidth) or "")
+      current.councilSize, current.choices), rightWidth) or "")
     hideMissing:SetShown(started)
     hideMissing.label:SetShown(started)
     -- with the box ticked, the rows of raiders who have not answered are left out (never the winner's)
@@ -507,7 +559,7 @@ function SessionPanel.new(kit, callbacks, options)
       if file then row.classIcon:SetTexture(file) end
       row.classIcon:SetShown(file ~= nil)
       row.who:SetTextColor(color[1], color[2], color[3])
-      row.claim:SetText(answer.label)
+      row.claim:SetText(kit.fit(answer.label, claimWidth))
       local shade = colors[answer.missing and "muted" or (CLAIM_SHADES[answer.code] or "text")]
       row.claim:SetTextColor(shade[1], shade[2], shade[3])
       row.roll:SetText(answer.roll and string.format("%.0f", answer.roll) or "")
@@ -532,6 +584,7 @@ function SessionPanel.new(kit, callbacks, options)
     local state = current.state
     local building = state == "none" or state == "building"
     local words = SessionPanel.statusText(current)
+    if current.giving then words = current.giving end
     if current.notice then words = current.notice end
     pill.set(SessionPanel.pillState(current))
     local statusX = pill.state and (pad + pill.width + gap * 2) or pad
@@ -547,6 +600,13 @@ function SessionPanel.new(kit, callbacks, options)
     local filedShade = current.filedWarn and colors.warn or colors.muted
     filedLine:SetTextColor(filedShade[1], filedShade[2], filedShade[3])
     for _, box in ipairs(decisionBoxes) do box:SetChecked(box.value == (current.decision or "council")) end
+    addWonBox:SetChecked(current.addWon ~= false)
+    testBox:SetChecked(current.test == true)
+    testBox:SetEnabled(building)
+    local testShade = current.test and colors.warn or building and colors.text or colors.muted
+    testBox.label:SetTextColor(testShade[1], testShade[2], testShade[3])
+    giveButton:SetShown(current.canGive == true)
+    giveButton:SetText(current.giving and (current.giveByHand and "Next trade" or "Stop giving") or "Give items")
     startButton:SetShown(building)
     startButton:SetEnabled(#current.items > 0)
     endButton:SetShown(state == "running")
@@ -559,6 +619,17 @@ function SessionPanel.new(kit, callbacks, options)
   end
 
   addButton:SetScript("OnClick", kit.safe(function() call("bags") end))
+  addWonBox:SetScript("OnClick", kit.safe(function() call("addWon", addWonBox:GetChecked() == true) end))
+  testBox:SetScript("OnClick", kit.safe(function()
+    call("test", testBox:GetChecked() == true)
+    local fresh = call("model")
+    if fresh then self.update(fresh) end
+  end))
+  giveButton:SetScript("OnClick", kit.safe(function()
+    call("give")
+    local fresh = call("model")
+    if fresh then self.update(fresh) end
+  end))
   versionsButton:SetScript("OnClick", kit.safe(function() call("versions") end))
   hideMissing:SetScript("OnClick", kit.safe(function() self.paintRight() end))
   importButton:SetScript("OnClick", kit.safe(function() call("importNight") end))
@@ -617,7 +688,7 @@ function SessionPanel.new(kit, callbacks, options)
   self.frame = window.frame
   self.parts = {
     headRoll = headRoll, window = window, itemsHead = itemsHead, answersHead = answersHead, headVotes = headVotes, status = status, filed = filedLine, decided = decidedLabel, decisions = decisionBoxes, countsLine = countsLine, hideMissing = hideMissing, pill = pill, leftWell = leftWell, rightWell = rightWell,
-    add = addButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
+    add = addButton, addWon = addWonBox, test = testBox, give = giveButton, versions = versionsButton, importNight = importButton, exportAwards = exportButton, history = historyButton, start = startButton, finish = endButton, new = newButton, timer = timerBox, leftList = leftList,
     rightList = rightList, leftRows = leftRows, rightRows = rightRows,
   }
   self.metrics = { width = width, height = height, itemRow = itemRow, rowHeight = rowHeight, visible = VISIBLE }

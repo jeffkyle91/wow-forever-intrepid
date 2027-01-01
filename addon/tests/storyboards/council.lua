@@ -59,6 +59,29 @@ return function(story)
   story.snap("In a group: three answers and two raiders still Waiting; 5/10 responses logged, so the loot master can end it early. "
     .. "Under the status, what the awards are filed under")
 
+  groupModel.waiting, groupModel.answers, groupModel.hellos = { "Brannoc Vale", "Seren Ashby" }, 6, 5
+  panel(groupModel, { [1] = raid })
+  story.snap("The status line names who still has to answer")
+
+  local everyone, full = {}, {}
+  for key, value in pairs(groupModel) do full[key] = value end
+  for i, row in ipairs(raid) do
+    everyone[i] = row.missing and { who = row.who, code = "p", label = "Pass", class = row.class, note = "" } or row
+  end
+  full.items = {
+    item(1, "Fixture Bracers of Spirit", 4, { counts = { b = 1, u = 1, o = 0, p = 3, total = 5 }, asked = 5 }),
+    item(2, "Crown of the Lorem Ones", 4, { counts = { b = 0, u = 2, o = 0, p = 3, total = 5 }, asked = 5 }),
+  }
+  full.waiting, full.allAnswered, full.answers, full.remaining = {}, true, 10, 38
+  panel(full, { [1] = everyone })
+  story.snap("Everyone answered with time left: green, so End session can be pressed at once")
+
+  -- a test session (the box Test session), ready and then over
+  local trial = { state = "building", timer = 60, items = { item(1, "Fixture Bracers of Spirit", 4), item(2, "Crown of the Lorem Ones", 4) },
+    group = 5, hellos = 0, filed = groupModel.filed, test = true }
+  panel(trial, {})
+  story.snap("Test session ticked before Start: its loot is kept apart from the real loot")
+
   local dateModel = {}
   for key, value in pairs(groupModel) do dateModel[key] = value end
   dateModel.filed = { before = "Filed under: no raid, only the date (chosen at Start)", after = "" }
@@ -70,14 +93,37 @@ return function(story)
   window.parts.hideMissing:GetScript("OnClick")(window.parts.hideMissing)
   story.snap("Hide no response ticked: only the answers")
 
+  -- Give items: rolled, then on its way
+  local rolledItems = {
+    item(1, "Fixture Bracers of Spirit", 4, { counts = { b = 2, u = 0, o = 0, p = 3, total = 5 }, asked = 5 }),
+    item(2, "Crown of the Lorem Ones", 4, { counts = { b = 0, u = 2, o = 0, p = 3, total = 5 }, asked = 5 }),
+  }
+  local rolled = {
+    { who = "Mirelle Dunmore", code = "b", label = "Best in slot", class = "PRIEST", note = "", roll = 88, topRoll = true },
+    { who = "Tavian Holt", code = "b", label = "Best in slot", class = "WARRIOR", note = "", roll = 41 },
+    { who = "Orla Fenwick", code = "p", label = "Pass", class = "MAGE", note = "" },
+  }
+  local over = { state = "closed", timer = 60, answers = 10, expected = 10, responders = 5, hellos = 5, group = 5, items = rolledItems, decision = "roll",
+    canGive = true, wonWaiting = 2, filed = groupModel.filed }
+  panel(over, { [1] = rolled })
+  story.snap("Decided by Roll, over: Give items gives each item to its top roll; two items won meanwhile wait for the next list")
+  over.giving, over.pending = "Giving to Mirelle Dunmore. Both of you press Trade.", 2
+  rolled[1].winner = true
+  panel(over, { [1] = rolled })
+  story.snap("Give items on: the status line says who is next")
+  over.giving, over.giveByHand, over.addWon = "Press Next trade.", true, false
+  panel(over, { [1] = rolled })
+  story.snap("A client that wants a press for each trade; Add what I win off")
+
   -- the answer window
-  local function offers(rows, options)
+  local function offers(rows, options, own)
     local game = story.reset({})
     local ns = {}
     for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
     local kit = ns.UI.Kit.new(options or {})
-    local frame = ns.UI.ResponseFrame.new(kit, { model = function() return { master = "you", rows = rows } end })
-    frame.update({ master = "you", rows = rows })
+    local model = { master = "you", rows = rows, choices = own and ns.Council.unpackSet(own) or nil }
+    local frame = ns.UI.ResponseFrame.new(kit, { model = function() return model end })
+    frame.update(model)
     frame.show()
     return frame, game
   end
@@ -93,6 +139,12 @@ return function(story)
   }
   offers(ROWS)
   story.snap("The answer window: each item has its own note; one sent with its answer, one waiting for the answer")
+  offers({ offer(1, "Fixture Bracers of Spirit", 2, { state = "answered", myCode = "u", myLabel = "Minor upgrade" }), offer(2, "Lesser Test Potion", 1) },
+    nil, "b=Need,u=Minor upgrade,o=Greed")
+  story.snap("The answer window with the loot master's own answers")
+  offers({ offer(1, "Fixture Bracers of Spirit", 2), offer(2, "Lesser Test Potion", 1) }, nil,
+    "b=Main spec need,u=Minor upgrade,o=Off-spec,c=Greed,d=Transmog or vend,e=For an alt")
+  story.snap("Six answers and Pass, as many to a line as fit")
 
   local frame = offers(ROWS)
   frame.parts.rows[1].noteButton:GetScript("OnClick")(frame.parts.rows[1].noteButton)

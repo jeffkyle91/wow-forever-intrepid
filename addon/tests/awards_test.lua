@@ -271,6 +271,15 @@ test("with no night loaded, an export holds the awards of the last 14 days", fun
   eq(Awards.select(log, nil, NOW, true).count, 5)
 end)
 
+test("an award with test = true (the sync test's, spec draft 10) is never selected: no night, a night, everything, or picked", function()
+  local log = { award("s-a-1", 1, 1, NOW - 60), award("t-a-1", 1, 1, NOW - 60), award("t-a-2", 1, nil, NOW - 60) }
+  log[2].test, log[3].test = true, true
+  deep_eq(ids(Awards.select(log, nil, NOW, false)), { "s-a-1" })
+  deep_eq(ids(Awards.select(log, nil, NOW, true)), { "s-a-1" })
+  deep_eq(ids(Awards.select(log, loadedNight(1, {}), NOW, false)), { "s-a-1" })
+  eq(Awards.select(log, nil, NOW, false, { ["t-a-1"] = true, ["t-a-2"] = true }).count, 0)
+end)
+
 test("a night that knows nothing holds every award of its phase and of no phase", function()
   local log = { award("s-a-1", 1, 1), award("s-a-2", 1, 2), award("s-a-3", 1, nil) }
   local selection = Awards.select(log, loadedNight(1, {}), NOW, false)

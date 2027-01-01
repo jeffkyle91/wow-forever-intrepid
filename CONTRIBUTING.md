@@ -122,6 +122,8 @@ Then click through every tab as each role (use VIEW AS as a Guild Leader to prev
 
 For explanatory help or expandable read-only text, use the shared `HelpPopover` and follow [its interaction and browser-check contract](ARCHITECTURE.md#help-and-popovers). Do not put essential help only in `title` or hover handlers. Reading help must never trigger a save or change a selection.
 
+**From the addon.** With the raid of `docs/spec/fixtures/attendance-small.j.txt` (its `raid.id`, 2026-12-30) seeded as a started raid and some of its invented people on the roster, paste the string into **Attendance from the addon**: a damaged string and one of another raid each say so and leave **Fill in the list** off. Fill in the list: rows change, each says what the addon saw, nothing is saved, and whoever is not on the roster or has no surname is named above. Change a row by hand and paste the same string again: no row changes. Save, and check that the record holds the marks and nothing of the addon's words. Check both themes and 375 px.
+
 ## Testing the Firestore rules
 
 The rules are the authorization boundary, so they have tests that run against the local Firestore and Cloud Storage emulators (`storage.rules` holds the zone artwork files; it reads the members documents of Firestore to learn a person's role, so its tests, `zone-art-storage.test.ts` and `support/storage.ts`, start both). You need a JDK, version 21 or newer, because the emulator is a Java program (check with `java -version`; Temurin from adoptium.net is fine, or `brew install openjdk@21` on macOS, which also needs adding to your `PATH`). Then:

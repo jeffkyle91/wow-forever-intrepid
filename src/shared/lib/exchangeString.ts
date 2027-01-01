@@ -1,16 +1,16 @@
 // The envelope of the exchange strings the addon and the Raid Desk pass by paste (docs/spec/exchange-v0.md sections 1 to 3): the CRC-32 that seals
 // them, the reader the app's importers share, and the writer the strings the app makes share (canonical JSON in an envelope). The night string
 // (features/loot/nightString.ts) and the invites string (features/scheduled-raids/inviteString.ts, ADDON-008) are written with it; the drop list
-// import (LOOT-008) reads drops strings with readEnvelopes, and the award import (LOOT-005) awards strings.
+// import (LOOT-008) reads drops strings with readEnvelopes, the award import (LOOT-005) awards strings, and the attendance editor (RAID-005) attendance strings.
 //
 // The Python reference reader (addon/tools/exchange_fixtures.py) and the addon's Lua reader give the same answers on every case of
 // docs/spec/fixtures/cases/: the unit tests run them all. A string is untrusted until its preview is confirmed: this only says whether it reads.
 // No runtime imports, so Node runs its tests directly.
 
-export type ExchangeKind = 'night' | 'awards' | 'drops' | 'invites'
+export type ExchangeKind = 'night' | 'awards' | 'drops' | 'invites' | 'attendance'
 
 /** The newest schema of each kind this version reads (section 9): a newer one is E_SCHEMA. */
-export const EXCHANGE_SCHEMAS: Record<ExchangeKind, number> = { night: 1, awards: 1, drops: 1, invites: 1 }
+export const EXCHANGE_SCHEMAS: Record<ExchangeKind, number> = { night: 1, awards: 1, drops: 1, invites: 1, attendance: 1 }
 
 export type ExchangeCode =
   | 'E_NOT_IM' | 'E_VERSION' | 'E_KIND' | 'E_ENCODING' | 'E_MALFORMED' | 'E_TRUNCATED' | 'E_CHARS' | 'E_CHECKSUM' | 'E_PAYLOAD' | 'E_SCHEMA' | 'E_MULTIPLE'
@@ -246,12 +246,13 @@ export function readSingleEnvelope(text: string, box: ExchangeKind, check?: Cont
 
 // ---- The messages (section 1.1's table, the same on both sides)
 
-const KIND_LABEL: Record<ExchangeKind, string> = { night: 'night', awards: 'awards', drops: 'drops', invites: 'invites' }
+const KIND_LABEL: Record<ExchangeKind, string> = { night: 'night', awards: 'awards', drops: 'drops', invites: 'invites', attendance: 'attendance' }
 const WHERE_IT_GOES: Record<ExchangeKind, string> = {
   night: 'Paste night strings into the addon.',
   awards: 'Paste awards strings into the Raid Desk importer.',
   drops: "Paste drops strings into the Raid Desk's drop list import.",
   invites: "Paste invites strings into the addon's Invites tab.",
+  attendance: "Paste attendance strings into the Raid Desk's attendance editor.",
 }
 const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a')
 const isKind = (value: string | undefined): value is ExchangeKind => value !== undefined && Object.hasOwn(EXCHANGE_SCHEMAS, value)

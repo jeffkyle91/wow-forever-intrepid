@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { Timestamp } from 'firebase/firestore'
-import { emptyReadinessChecklist, isReadinessChecklist, isTeamEligible, normalizeReadiness, readinessChecks, readinessProgress } from '../../src/shared/members/readiness.ts'
+import { emptyReadinessChecklist, isReadinessChecklist, isTeamEligible, normalizeReadiness, readinessChecks, readinessLabel, readinessProgress, readinessSubmission } from '../../src/shared/members/readiness.ts'
 import { isRaidReady, isTeamEligible as serverTeamEligible } from '../../functions/readiness.js'
 
 const { Timestamp: AdminTimestamp } = createRequire(new URL('../../functions/package.json', import.meta.url))('firebase-admin/firestore')
@@ -74,4 +74,55 @@ test('empty progress is independent and normalization preserves immutable charac
   assert.equal(normalizeReadiness('unchanged-character-id', record)?.id, 'unchanged-character-id')
   assert.equal(readinessProgress(main).percent, 11)
   assert.equal(readinessProgress(alt).percent, 0)
+})
+
+test('full submission needs approval while level-60 eligibility survives pending and rejected review', () => {
+  for (const ready of [false, true]) {
+    const checklist = { ...emptyReadinessChecklist(), ...Object.fromEntries(readinessChecks.map(({ key }) => [key, ready])), level60: true }
+    const submitted = { ...readinessSubmission(checklist), ...stamps }
+    const normalized = normalizeReadiness('main', submitted)
+    assert.equal(normalized?.reviewStatus, ready ? 'pending' : 'incomplete')
+    assert.equal(normalized?.ready, false)
+    assert.equal(isTeamEligible(normalized ?? undefined), true)
+    assert.equal(serverTeamEligible({ ...submitted, updatedAt: AdminTimestamp.fromMillis(10) }), true)
+    assert.equal(isRaidReady({ ...submitted, updatedAt: AdminTimestamp.fromMillis(10) }), false)
+    assert.equal(readinessLabel(normalized ?? undefined), ready ? 'Pending Leader Review' : 'Not Raid Ready Yet')
+  }
+  const submission = { ...readinessSubmission({ ...emptyReadinessChecklist(), ...complete() }), ...stamps }
+  for (const status of ['approved', 'rejected'] as const) {
+    const reviewed = { ...submission, reviewStatus: status, ready: status === 'approved', reviewedBy: 'invented-leader', reviewedAt: stamps.updatedAt, reviewNote: status === 'rejected' ? 'Review your preparation' : '' }
+    const normalized = normalizeReadiness('main', reviewed)
+    assert.equal(normalized?.ready, status === 'approved')
+    assert.equal(isTeamEligible(normalized ?? undefined), true)
+    const serverRecord = { ...reviewed, updatedAt: AdminTimestamp.fromMillis(10), reviewedAt: AdminTimestamp.fromMillis(10) }
+    assert.equal(serverTeamEligible(serverRecord), true)
+    assert.equal(isRaidReady(serverRecord), status === 'approved')
+    assert.equal(readinessLabel(normalized ?? undefined), status === 'approved' ? 'Raid Ready' : 'Changes Requested')
+  }
+})
+
+test('approval metadata cannot qualify invalid readiness and new submissions discard prior approval', () => {
+  const checklist = { ...emptyReadinessChecklist(), ...complete() }
+  const approved = { ...readinessSubmission(checklist), ...stamps, ready: true, reviewStatus: 'approved', reviewedBy: 'invented-leader', reviewedAt: stamps.updatedAt, reviewNote: '' }
+  const invalid = [
+    { ready: false }, { reviewStatus: 'pending' }, { reviewStatus: 'incomplete' }, { reviewStatus: 'unknown' },
+    { reviewedBy: '' }, { reviewedAt: Timestamp.fromMillis(9) }, { reviewNote: 'x'.repeat(301) },
+    { reviewNote: ' untrimmed ' }, { checklist: { ...checklist, gear: false } },
+  ]
+  for (const patch of invalid) {
+    const record = { ...approved, ...patch }
+    assert.equal(normalizeReadiness('main', record), null)
+    assert.equal(isRaidReady({ ...record, updatedAt: AdminTimestamp.fromMillis(record.updatedAt.toMillis()), reviewedAt: AdminTimestamp.fromMillis(record.reviewedAt.toMillis()) }), false)
+  }
+  for (const field of ['reviewedBy', 'reviewedAt', 'reviewNote']) {
+    const record = Object.fromEntries(Object.entries(approved).filter(([key]) => key !== field))
+    assert.equal(normalizeReadiness('main', record), null)
+  }
+  const incomplete = readinessSubmission({ ...checklist, gear: false })
+  assert.equal(incomplete.reviewStatus, 'incomplete')
+  assert.equal(incomplete.ready, false)
+  assert.equal('reviewedBy' in incomplete, false)
+  const resubmitted = readinessSubmission(checklist)
+  assert.equal(resubmitted.reviewStatus, 'pending')
+  assert.equal(resubmitted.ready, false)
 })

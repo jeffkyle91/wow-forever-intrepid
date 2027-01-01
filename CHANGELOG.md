@@ -6,6 +6,8 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Raid readiness:** completed checklists now need Guild Leader approval from inline reviews in Leadership Overview. Already-ready characters keep their status, and everyone can see readiness and progress on Guild Roster.
+- **Character requests:** request and readiness review lists use the same class-colored character cards as Guild Teams.
 - **Characters and raids:** request an off-spec for each character, see it on Guild Roster, and choose a main spec or off-spec when signing up for a raid.
 - **Loot priorities:** Guild and Raid Leaders can import a Test session from the addon as test loot. It counts nowhere, and **Delete all test loot** in Import awards removes it.
 - **Loot priorities:** when an item goes to someone who is not on its list, or a second copy goes to someone listed once, the list now says so underneath, for example *Also received outside the list: Jorren Ashvale (Roll, Nov 28)*.

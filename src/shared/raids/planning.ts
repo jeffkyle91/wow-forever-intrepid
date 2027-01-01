@@ -9,7 +9,7 @@ export type ScheduledTeam = { key: StandingTeam; name: string; color?: string; c
 export type ScheduledLineup = { size: 10 | 20 | 40; teams: ScheduledTeam[]; bench: string[] }
 export type RaidInvitation = { uid: string; mainId: string }
 export type ScheduledRoster = { schemaVersion: 1; revision: number; invitations: RaidInvitation[]; lineups: ScheduledLineup[] }
-type Readiness = Pick<CharacterReadiness, 'id' | 'ready' | 'checklist'>
+type Readiness = Pick<CharacterReadiness, 'id' | 'ready' | 'checklist' | 'reviewStatus'>
 type Absence = { userId: string; startDate: string; endDate: string }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -146,7 +146,7 @@ export function placementWarnings(characterId: string, roster: PlayerRecord[], r
   const warnings: string[] = []
   const character = roster.find((entry) => entry.id === characterId)
   if (!character) return ['Character no longer on roster']
-  if (!readiness.some((entry) => entry.id === characterId && entry.ready)) warnings.push('Character has not completed all raid readiness checkpoints')
+  if (!readiness.some((entry) => entry.id === characterId && entry.ready)) warnings.push('Character is not raid ready; checklist completion needs leader approval')
   const account = characterAccount(characterId, roster)
   if (!account) return [...warnings, 'No consistent member link; leader review needed']
   if (!readiness.some((entry) => entry.id === account.main.id && entry.ready)) warnings.push('Main not raid ready; review readiness')

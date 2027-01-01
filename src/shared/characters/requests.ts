@@ -2,13 +2,13 @@ import { Timestamp } from 'firebase/firestore'
 import type { PlayerRecord } from '../game/players.ts'
 
 export const characterRequestLabels = {
-  'create-main': 'Request a first main character',
-  'create-alt': 'Add a new alt',
-  'link-alt': 'Link an existing character as an alt',
-  rename: 'Rename a character',
-  'change-spec': 'Change main specialization',
-  'change-off-spec': 'Set or change off-spec',
-  'promote-main': 'Promote an alt to main',
+  'create-main': 'Request A First Main Character',
+  'create-alt': 'Add A New Alt',
+  'link-alt': 'Link An Existing Character As An Alt',
+  rename: 'Rename A Character',
+  'change-spec': 'Change Main Specialization',
+  'change-off-spec': 'Set Or Change Off-Spec',
+  'promote-main': 'Promote An Alt To Main',
 } as const
 export type CharacterRequestKind = keyof typeof characterRequestLabels
 export type CharacterSnapshot = Pick<PlayerRecord, 'name' | 'className' | 'specialization'> & {

@@ -7,8 +7,8 @@ import { emptyReadinessChecklist, readinessChecks } from '../../src/shared/membe
 
 setUpGuildEmulator()
 const flag = (uid = UID.member, ready = true) => ({
-  schemaVersion: 1, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, ready])),
-  ready, updatedBy: uid, updatedAt: serverTimestamp(),
+  schemaVersion: 2, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, ready])),
+  ready: false, reviewStatus: ready ? 'pending' : 'incomplete', updatedBy: uid, updatedAt: serverTimestamp(),
 })
 async function link(uid = UID.member) {
   await asAdmin(async (db) => {
@@ -25,7 +25,8 @@ describe('character readiness authorization', () => {
       await link(uid)
       await expectAllowed(setDoc(guildDoc(dbFor(who), `characterReadiness/${PLAYER_1}`), flag(uid)))
       await expectAllowed(setDoc(guildDoc(dbFor(who), `characterReadiness/${PLAYER_2}`), flag(uid, false)))
-      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.ready, true)
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.ready, false)
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.reviewStatus, 'pending')
       assert.equal((await stored(`characterReadiness/${PLAYER_2}`))?.ready, false)
     })
   }
@@ -79,7 +80,7 @@ describe('character readiness authorization', () => {
       await setDoc(guildDoc(db, `roster/${PLAYER_2}`), rosterDoc('Newmain', { linkedUid: UID.member }))
       await updateDoc(guildDoc(db, `members/${UID.member}`), { playerId: PLAYER_2 })
     })
-    assert.equal((await stored(`characterReadiness/${PLAYER_2}`))?.ready, true)
+    assert.equal((await stored(`characterReadiness/${PLAYER_2}`))?.reviewStatus, 'pending')
     await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), flag(UID.member, false)))
     await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_2}`), flag()))
   })
@@ -92,18 +93,18 @@ describe('character readiness shape and lifecycle', () => {
     { ...flag(), updatedBy: UID.guildLeader },
     { ...flag(), updatedAt: Timestamp.fromMillis(0) },
     { ...flag(), role: 'Guild Leader' },
-    { ...flag(), schemaVersion: 2 },
+    { ...flag(), schemaVersion: 1 },
     { ...flag(), schemaVersion: '1' },
     { ...flag(), checklist: [] },
     { ...flag(), checklist: null },
     { ...flag(), checklist: { ...flag().checklist, extra: true } },
-    ...['schemaVersion', 'checklist', 'ready', 'updatedBy', 'updatedAt'].map((key) => without(flag(), key)),
+    ...['schemaVersion', 'checklist', 'ready', 'reviewStatus', 'updatedBy', 'updatedAt'].map((key) => without(flag(), key)),
   ]
   invalid.forEach((payload, index) => test(`refuses malformed or forged flag ${index}`, async () => {
     await link()
     await expectDenied(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), payload))
   }))
-  test('owner can update true to false but nobody can delete', async () => {
+  test('owner can save incomplete progress after submission but nobody can delete', async () => {
     await link()
     await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), flag()))
     await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), flag(UID.member, false)))
@@ -123,16 +124,110 @@ describe('character readiness shape and lifecycle', () => {
       const incomplete = { ...flag().checklist, [key]: false }
       await expectDenied(setDoc(ref, { ...flag(), checklist: incomplete }))
       await expectDenied(setDoc(guildDoc(dbFor('guildLeader'), `characterReadiness/${PLAYER_1}`), { ...flag(UID.guildLeader), checklist: incomplete }))
-      await expectAllowed(setDoc(ref, { ...flag(), ready: false, checklist: incomplete }))
+      await expectAllowed(setDoc(ref, { ...flag(), reviewStatus: 'incomplete', checklist: incomplete }))
       assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.ready, false)
       await expectAllowed(setDoc(ref, flag()))
     })
   }
-  test('partial progress is saved without readiness; all checks require ready true', async () => {
+  test('partial progress stays incomplete; full completion requires pending review, not ready true', async () => {
     await link()
     const ref = guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`)
-    await expectAllowed(setDoc(ref, { ...flag(), ready: false, checklist: { ...emptyReadinessChecklist(), level60: true, gear: true } }))
-    await expectDenied(setDoc(ref, { ...flag(), ready: false }))
+    await expectAllowed(setDoc(ref, { ...flag(), reviewStatus: 'incomplete', checklist: { ...emptyReadinessChecklist(), level60: true, gear: true } }))
+    await expectDenied(setDoc(ref, { ...flag(), ready: true }))
+    await expectAllowed(setDoc(ref, flag()))
+  })
+
+  describe('leader readiness review', () => {
+    const review = (uid: string, approved = true, reviewNote = '') => ({
+      reviewStatus: approved ? 'approved' : 'rejected', ready: approved,
+      reviewedBy: uid, reviewedAt: serverTimestamp(), reviewNote, updatedAt: serverTimestamp(),
+    })
+    async function submit() {
+      await link()
+      await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), flag()))
+    }
+    test('Guild Leader can approve a submitted checklist without changing its owner or checks', async () => {
+      await submit()
+      await expectAllowed(updateDoc(guildDoc(dbFor('guildLeader'), `characterReadiness/${PLAYER_1}`), review(UID.guildLeader)))
+      const saved = await stored(`characterReadiness/${PLAYER_1}`)
+      assert.equal(saved?.ready, true)
+      assert.equal(saved?.reviewedBy, UID.guildLeader)
+      assert.equal(saved?.updatedBy, UID.member)
+    })
+    test('Guild Leader must submit before approving even their own or a directly edited checklist', async () => {
+      await link(UID.guildLeader)
+      const ref = guildDoc(dbFor('guildLeader'), `characterReadiness/${PLAYER_1}`)
+      await expectDenied(setDoc(ref, { ...flag(UID.guildLeader), ...review(UID.guildLeader) }))
+      await expectAllowed(setDoc(ref, flag(UID.guildLeader)))
+      await expectAllowed(updateDoc(ref, review(UID.guildLeader)))
+    })
+    test('Raid Leader cannot approve or reject readiness, including their own submission', async () => {
+      await submit()
+      const ref = guildDoc(dbFor('raidLeader'), `characterReadiness/${PLAYER_1}`)
+      await expectDenied(updateDoc(ref, review(UID.raidLeader)))
+      await expectDenied(updateDoc(ref, review(UID.raidLeader, false, 'Review preparation')))
+      await expectDenied(updateDoc(ref, review(UID.guildLeader)))
+      await link(UID.raidLeader)
+      await expectAllowed(setDoc(ref, flag(UID.raidLeader)))
+      await expectDenied(updateDoc(ref, review(UID.raidLeader)))
+      await expectDenied(updateDoc(ref, review(UID.raidLeader, false, 'Review preparation')))
+    })
+    test('a member cannot forge approval, a reviewer, or downgrade back to version 1', async () => {
+      await submit()
+      const ref = guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`)
+      await expectDenied(updateDoc(ref, review(UID.member)))
+      await expectDenied(updateDoc(ref, review(UID.guildLeader)))
+      await expectDenied(setDoc(ref, { ...without(flag(), 'reviewStatus'), schemaVersion: 1, ready: true }))
+    })
+    test('review cannot change submitted checks, approve partial progress, or overwrite an approved review', async () => {
+      await submit()
+      const ref = guildDoc(dbFor('guildLeader'), `characterReadiness/${PLAYER_1}`)
+      await expectDenied(updateDoc(ref, { ...review(UID.guildLeader), checklist: { ...flag().checklist, gear: false } }))
+      await expectAllowed(updateDoc(ref, review(UID.guildLeader)))
+      await expectDenied(updateDoc(ref, review(UID.guildLeader, false, 'Changed decision')))
+      await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), flag(UID.member, false)))
+      await expectDenied(updateDoc(ref, review(UID.guildLeader)))
+    })
+    test('review requires a current timestamp and bounded reason; rejected checklists can be resubmitted', async () => {
+      await submit()
+      const ref = guildDoc(dbFor('guildLeader'), `characterReadiness/${PLAYER_1}`)
+      for (const patch of [{ reviewNote: '' }, { reviewNote: ' ' }, { reviewNote: 'x'.repeat(301) }, { reviewedAt: Timestamp.fromMillis(0) }, { reviewedBy: UID.member }]) {
+        await expectDenied(updateDoc(ref, { ...review(UID.guildLeader, false, 'Please review your preparation'), ...patch }))
+      }
+      await expectAllowed(updateDoc(ref, review(UID.guildLeader, false, 'Please review your preparation')))
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.ready, false)
+      await expectAllowed(setDoc(guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`), flag()))
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.reviewedBy, undefined)
+      await expectAllowed(updateDoc(ref, review(UID.guildLeader)))
+    })
+    test('saving an unchecked step clears approval; completing again needs another review', async () => {
+      await submit()
+      const leaderRef = guildDoc(dbFor('guildLeader'), `characterReadiness/${PLAYER_1}`)
+      await expectAllowed(updateDoc(leaderRef, review(UID.guildLeader)))
+      const ownerRef = guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`)
+      await expectAllowed(setDoc(ownerRef, { ...flag(), reviewStatus: 'incomplete', checklist: { ...flag().checklist, gear: false } }))
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.reviewedAt, undefined)
+      await expectAllowed(setDoc(ownerRef, flag()))
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.ready, false)
+    })
+    test('version-1 ready records remain readable; future saves require the approval schema', async () => {
+      await link()
+      const legacy = { schemaVersion: 1, checklist: flag().checklist, ready: true, updatedBy: UID.member, updatedAt: serverTimestamp() }
+      await asAdmin((db) => setDoc(guildDoc(db, `characterReadiness/${PLAYER_1}`), legacy))
+      const ref = guildDoc(dbFor('member'), `characterReadiness/${PLAYER_1}`)
+      await expectAllowed(getDoc(ref))
+      assert.equal((await getDoc(ref)).data()?.ready, true)
+      await expectDenied(setDoc(ref, legacy))
+      await expectAllowed(setDoc(ref, flag(UID.member, false)))
+      await expectAllowed(setDoc(ref, flag()))
+      assert.equal((await stored(`characterReadiness/${PLAYER_1}`))?.reviewStatus, 'pending')
+    })
+    for (const who of ['anonymous', 'stranger', 'otherGuildLeader'] as const) {
+      test(`${who} cannot approve another guild's checklist`, async () => {
+        await submit()
+        await expectDenied(updateDoc(guildDoc(dbFor(who), `characterReadiness/${PLAYER_1}`), review(UID.guildLeader)))
+      })
+    }
   })
   test('legacy clients cannot create or overwrite readiness; owners can replace a legacy record with a checklist', async () => {
     await link()
@@ -142,6 +237,6 @@ describe('character readiness shape and lifecycle', () => {
     await asAdmin((db) => setDoc(guildDoc(db, `characterReadiness/${PLAYER_1}`), legacy))
     await expectAllowed(setDoc(ref, flag()))
     await expectDenied(setDoc(ref, legacy))
-    await expectDenied(updateDoc(ref, { ready: false, updatedAt: serverTimestamp() }))
+    await expectDenied(updateDoc(ref, { ready: true, updatedAt: serverTimestamp() }))
   })
 })

@@ -76,8 +76,13 @@ describe('character choices and warnings', () => {
   test('level-60 selected characters are eligible before the full checklist is complete', () => {
     const partial = { id: 'alt', ready: false, checklist: { ...emptyReadinessChecklist(), level60: true } }
     assert.deepEqual(scheduledCandidates(roster, [partial], [{ id: 'account', characterId: 'alt', status: 'accept' }]).map((entry) => entry.id), ['alt'])
-    assert(placementWarnings('alt', roster, [partial], [], [], '').includes('Character has not completed all raid readiness checkpoints'))
+    assert(placementWarnings('alt', roster, [partial], [], [], '').includes('Character is not raid ready; checklist completion needs leader approval'))
     assert.deepEqual(scheduledCandidates(roster, [{ ...partial, checklist: { ...partial.checklist, level60: false } }], [{ id: 'account', characterId: 'alt', status: 'accept' }]), [])
+  })
+  test('pending approval keeps level-60 candidates available with an unready warning', () => {
+    const pending = { id: 'main', ready: false, checklist, reviewStatus: 'pending' as const }
+    assert.deepEqual(scheduledCandidates(roster, [pending], []).map((entry) => entry.id), ['main'])
+    assert(placementWarnings('main', roster, [pending], [], [], '').some((warning) => warning.includes('leader approval')))
   })
   test('foreign and nested links are not choices', () => {
     assert.equal(characterAccount('alt', [main, { ...alt, linkedUid: 'other' }]), undefined)

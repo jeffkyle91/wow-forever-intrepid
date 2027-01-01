@@ -82,14 +82,14 @@ export function DashboardTab({ ctx }: { ctx: TabContext }) {
   return <div className="dash-grid">
     <Panel icon={<Swords size={15} />} title="My Characters" help={<HelpPopover label="About My Characters" trigger={<CircleHelp size={16} aria-hidden="true" />}>
       <p>Used to manage your main and alt characters.</p>
-      <p>Open each character's readiness checklist to record preparation and see progress. Save all nine checks to mark that character raid ready.</p>
+      <p>Open each character's readiness checklist to record preparation and see progress. Completing all nine checks submits them for Guild Leader approval before the character is raid ready.</p>
     </HelpPopover>}>
       <ul className="dash-list">{characters.map((character, index) => <li key={character.id} className={`${classAccent(character.className)} dash-ready-character`}>
         <span className="dash-character">{index > 0 && <CornerDownRight className="alt-link-icon" size={14} aria-hidden="true" />}<ClassAvatar player={character} /><span><strong>{character.name}{character.surname ? ` ${character.surname}` : ''}</strong><small>Main spec: {character.specialization} {character.className}{character.offSpecialization ? ` · Off-spec: ${character.offSpecialization}` : ''} · {index === 0 ? 'Main character' : 'Alt character'}</small></span></span>
         <RolePill role={character.role} />
         <RaidReadinessControl characterId={character.id} name={character.name} ctx={ctx} />
       </li>)}</ul>
-      <p className="dash-note">Save each character's preparation checklist independently. All nine steps are required to be raid ready; this does not reserve a spot or restrict sign-ups.</p>
+      <p className="dash-note">Save each character's preparation checklist independently. All nine steps and leader approval are required to be raid ready; this does not reserve a spot or restrict sign-ups.</p>
       {ctx.data.readinessError && <p role="alert">{ctx.data.readinessError}</p>}
     </Panel>
 

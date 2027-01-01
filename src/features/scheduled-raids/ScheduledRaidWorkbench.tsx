@@ -60,7 +60,7 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
   const notes = (character: PlayerRecord) => {
     const incomplete = !readiness.some((entry) => entry.id === character.id && entry.ready)
     const details = showReview ? placementWarnings(character.id, characters, readiness, responses, afkEntries, raid.date)
-      : incomplete ? ['Character has not completed all raid readiness checkpoints'] : []
+      : incomplete ? ['Character is not raid ready; checklist completion needs leader approval'] : []
     const account = characterAccount(character.id, characters)
     if (showReview && placedIds.includes(character.id) && !roster.invitations.some((invitation) => invitation.uid === account?.uid || invitation.mainId === character.id)) details.push("Not on this raid's invitation list; copied position retained for review")
     if (!details.length) return null

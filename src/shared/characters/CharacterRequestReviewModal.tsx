@@ -42,31 +42,31 @@ export function CharacterRequestReviewModal({ requestId, review, close, live }: 
       live.feedback.setBusy(false)
     }
   }
-  return <Modal title={request?.kind === 'create-main' ? 'First-main request' : 'Character-change request'} onClose={close}>
+  return <Modal title={request?.kind === 'create-main' ? 'First-Main Request' : 'Character-Change Request'} onClose={close}>
     <div className="modal-form character-request-detail">
       {request ? <>
         <div className="character-request-summary"><span className="character-request-kicker">Roster change</span><span className={`character-request-status character-request-status-${request.status}`}>{pending ? <Clock3 size={12} /> : <ShieldCheck size={12} />}{request.status}</span><h3>{characterRequestLabels[request.kind]}</h3><p>{request.displayName || 'Guild member'} <span aria-hidden="true">·</span> {request.requestedAt.toDate().toLocaleString()}</p></div>
-        <section className="character-request-section" aria-label="Current at submission"><h4>Current at submission</h4>
+        <section className="character-request-section" aria-label="Current At Submission"><h4>Current At Submission</h4>
           {request.before ? <CharacterRequestCharacter {...request.before} label={request.before.mainId ? 'Alt character' : 'Main character'} /> : <p className="character-request-placeholder">{request.kind === 'create-main' ? 'No character linked to this account.' : 'New character · not yet on the roster'}</p>}
           <p className="character-request-caption">Main at submission: {mainName}</p>
           {pending && request.before && (current
-            ? <><h4>Current roster details</h4><CharacterRequestCharacter {...current} label={current.mainId ? 'Alt character' : 'Main character'} /></>
+            ? <><h4>Current Roster Details</h4><CharacterRequestCharacter {...current} label={current.mainId ? 'Alt character' : 'Main character'} /></>
             : <p role="status">Current roster details are unavailable. Approval will recheck the character on the server.</p>)}
         </section>
-        <section className="character-request-section character-request-proposed" aria-label="Requested change"><h4>Requested change</h4>
+        <section className="character-request-section character-request-proposed" aria-label="Requested Change"><h4>Requested Change</h4>
           <CharacterRequestCharacter name={requestedName || requestCharacterName(request)} surname={request.proposed.surname ?? basis?.surname} className={requestedClass} specialization={requestedSpec} offSpecChange={offSpecChange} role={request.proposed.role ?? basis?.role} label={request.kind === 'promote-main' || request.kind === 'create-main' ? 'Main character' : request.kind === 'create-alt' || request.kind === 'link-alt' ? 'Alt character' : pending && request.before && !current ? 'Requested details at submission' : 'On approval'} />
           {changes.length > 0 && <dl className="character-request-changes">{changes.map((key) => <div key={key}><dt>{proposalLabels[key]}</dt><dd>{request.before && <span className="character-request-old">{request.before[key] || 'None'} <span aria-label="changes to">→</span> </span>}<span>{request.proposed[key] || 'None'}</span></dd></div>)}</dl>}
           {request.kind === 'promote-main' && <p>Moves the account link and makes {mainName} and its other direct alts alts of this character. IDs, team assignments and historical snapshots stay unchanged.</p>}
           {request.kind === 'link-alt' && <p>Links this character as a direct alt of {mainName}. It must still be unlinked and have no alts of its own.</p>}
         </section>
-        <section className="character-request-section" aria-label="Member note"><h4><MessageSquare size={13} /> Member note</h4><p className="character-request-note">{request.note || 'No note provided.'}</p></section>
+        <section className="character-request-section" aria-label="Member Note"><h4><MessageSquare size={13} /> Member Note</h4><p className="character-request-note">{request.note || 'No note provided.'}</p></section>
         {pending ? <p className="character-request-safety"><ShieldCheck size={15} /> Approval rechecks {request.kind === 'create-main' ? 'active membership and that no main is already linked' : 'ownership and details relevant to the request'}. Conflicting requests must be rejected or withdrawn and submitted again.</p> : <section className="character-request-section" aria-label="Decision"><h4><ShieldCheck size={13} /> Decision</h4><p>{request.resolvedByName || 'Guild member'} · {request.resolvedAt?.toDate().toLocaleString()}</p><p className="character-request-note">{request.resolutionNote || 'No resolution note.'}</p></section>}
-        {pending && canReview && <section className="character-request-section" aria-label="Guild Leader review"><h4><ShieldCheck size={13} /> Guild Leader review</h4><label>Review note <span className="field-hint">Optional; visible to the requester</span><textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={3} disabled={live.feedback.busy} placeholder="Add context for your decision..." /></label></section>}
+        {pending && canReview && <section className="character-request-section" aria-label="Guild Leader Review"><h4><ShieldCheck size={13} /> Guild Leader Review</h4><label>Review note <span className="field-hint">Optional; visible to the requester</span><textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={3} disabled={live.feedback.busy} placeholder="Add context for your decision..." /></label></section>}
       </> : <p role="alert">This request is no longer available.</p>}
       {error && <p role="alert" className="character-request-error">{error}</p>}
       <div className="modal-actions"><button className="button button-secondary" onClick={close}>Close</button>
-        {pending && canWithdraw && <button className="button button-secondary" disabled={live.feedback.busy} onClick={() => resolve('withdraw')}>Withdraw request</button>}
-        {pending && canReview && <><button className="button button-secondary character-request-reject" disabled={live.feedback.busy} onClick={() => resolve('reject')}><X size={14} /> Reject request</button><button className="button button-primary" disabled={live.feedback.busy} onClick={() => resolve('approve')}><Check size={14} /> Approve request</button></>}
+        {pending && canWithdraw && <button className="button button-secondary" disabled={live.feedback.busy} onClick={() => resolve('withdraw')}>Withdraw Request</button>}
+        {pending && canReview && <><button className="button button-secondary character-request-reject" disabled={live.feedback.busy} onClick={() => resolve('reject')}><X size={14} /> Reject Request</button><button className="button button-primary" disabled={live.feedback.busy} onClick={() => resolve('approve')}><Check size={14} /> Approve Request</button></>}
       </div>
     </div>
   </Modal>

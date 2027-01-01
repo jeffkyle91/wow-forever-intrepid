@@ -1,14 +1,17 @@
-.raid-readiness-control { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-height: 44px; max-width: 180px; padding: 6px 8px; margin: 6px 0; border: 1px solid #bdcddd; border-radius: 6px; background: transparent; color: inherit; font: 400 12px/1.5 var(--sans); text-align: center; cursor: pointer; }
+.raid-readiness-control { display: flex; flex-direction: column; align-items: stretch; box-sizing: border-box; gap: 4px; min-height: 44px; max-width: 180px; padding: 6px 8px; margin: 6px 0; border: 1px solid #bdcddd; border-radius: 6px; background: transparent; color: inherit; font: 400 12px/1.5 var(--sans); text-align: center; cursor: pointer; }
+.raid-readiness-control-readonly { cursor: default; }
 .raid-readiness-control:disabled { opacity: 0.6; cursor: default; }
 .raid-readiness-control:focus-visible, .raid-readiness-check:has(input:focus-visible) { outline: 2px solid #2877b9; outline-offset: 3px; }
 .raid-readiness-control small { font-size: 11px; }
 .raid-readiness-control-compact { justify-content: center; width: 100%; min-height: 0; gap: 2px; padding: 3px 8px; margin: 0; }
+.raid-readiness-control-compact > span:first-child { font-size: 11px; white-space: normal; }
 .raid-readiness-track { display: block; height: 5px; min-width: 72px; border-radius: 3px; background: #dce5ed; overflow: hidden; }
 .raid-readiness-track > span { display: block; height: 100%; }
-html:has(.raid-readiness-form), body:has(.raid-readiness-form) { overflow: hidden; }
+html:has(.modal .raid-readiness-form), body:has(.modal .raid-readiness-form) { overflow: hidden; }
 .modal:has(> .raid-readiness-form) { overscroll-behavior: contain; }
 .raid-readiness-form { color: #526578; font: 400 13px/1.6 var(--sans); }
 .raid-readiness-form > p { margin: 12px 0; }
+.raid-readiness-review-actions { flex-wrap: wrap; }
 .raid-readiness-progress { display: grid; gap: 5px; padding: 12px; border-radius: 6px; background: #edf4fa; }
 .raid-readiness-progress label { font-weight: 600; }
 .raid-readiness-progress progress { --readiness-track: #dce5ed; appearance: none; display: block; width: 100%; height: 14px; border: 0; border-radius: 7px; overflow: hidden; background: var(--readiness-track); }

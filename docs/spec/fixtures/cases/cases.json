@@ -316,6 +316,12 @@
     "expect": "E_SCHEMA"
   },
   {
+    "file": "cases/invites-bad-no-lists.txt",
+    "box": "invites",
+    "expect": "E_PAYLOAD",
+    "layer": "content"
+  },
+  {
     "file": "cases/invites-bad-no-players.txt",
     "box": "invites",
     "expect": "E_PAYLOAD",
@@ -358,10 +364,10 @@
     "box": "invites",
     "expect": "OK",
     "rowErrors": [
-      "bench:2",
-      "bench:3",
-      "player:2",
-      "player:6"
+      "list:2/bench:2",
+      "list:2/bench:3",
+      "list:2/player:2",
+      "list:2/player:6"
     ]
   },
   {

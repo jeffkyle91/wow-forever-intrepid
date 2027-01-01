@@ -44,8 +44,9 @@ DROPS = ["schema", "id", "at", "by", "journal", "zones"]
 DROP_ZONE = ["zoneId", "name", "kind", "players", "instanceId", "difficultyId", "journalPartial", "journalSkipped", "sources"]
 DROP_SOURCE = ["npcId", "encounterId", "name", "kind", "guessed", "kills", "first", "last", "itemIds", "seen", "journal", "ej"]
 DROP_SEEN = ["itemId", "n", "last", "via", "name", "quality", "boe", "quest"]
-# The invites string (section 15): one team of a scheduled raid, for the addon's Invites tab. Its raid is the night string's (RAID).
-INVITES = ["schema", "id", "at", "by", "raid", "team", "players", "bench"]
+# The invites string (section 15): the teams of a night's scheduled raids, for the addon's Invites tab. A list's raid is the night string's (RAID).
+INVITES = ["schema", "id", "at", "by", "lists"]
+INVITE_LIST = ["raid", "team", "players", "bench"]
 INVITEE = ["name", "surname", "class", "role"]
 SCHEMAS = {"night": 1, "awards": 1, "drops": 1, "invites": 1}
 
@@ -96,11 +97,16 @@ def canonical(kind, model):
         return out
     if kind == "invites":
         out = ordered(model, INVITES, "invites")
-        if "raid" in out:
-            out["raid"] = ordered(out["raid"], RAID, "raid")
-        for part in ("players", "bench"):
-            if part in out:
-                out[part] = [ordered(p, INVITEE, f"{part}[{i}]") for i, p in enumerate(out[part])]
+        lists = []
+        for i, one in enumerate(out.get("lists", [])):
+            entry = ordered(one, INVITE_LIST, f"lists[{i}]")
+            if "raid" in entry:
+                entry["raid"] = ordered(entry["raid"], RAID, f"lists[{i}].raid")
+            for part in ("players", "bench"):
+                if part in entry:
+                    entry[part] = [ordered(p, INVITEE, f"lists[{i}].{part}[{j}]") for j, p in enumerate(entry[part])]
+            lists.append(entry)
+        out["lists"] = lists
         return out
     out = ordered(model, AWARDS, "awards")
     out["awards"] = [dict(ordered(a, AWARD, f"awards[{i}]"), **(
@@ -537,7 +543,8 @@ def check_drops(m):
     return errors
 
 
-MAX_INVITEES = 100  # on the team, and again on the bench
+MAX_INVITEES = 100  # on a team, and again on its bench
+MAX_INVITE_LISTS = 30
 
 
 def invitee_ok(p):
@@ -546,29 +553,34 @@ def invitee_ok(p):
 
 
 def check_invites(m):
-    """Section 15.1. A broken entry is the row error player:N or bench:N; so is a later entry with the full name of an earlier
-    good one (the team before the bench). Entries without a surname are never the same person."""
+    """Section 15.1. A broken entry is the row error list:N/player:M or list:N/bench:M; so is a later entry with the full name of an
+    earlier good one in the same list (the team before the bench). Entries without a surname are never the same person."""
     top_level(is_id(m.get("id")) and is_whole(m.get("at"), 0) and is_text(m.get("by"), 60), "header")
-    raid = m.get("raid")
-    top_level(isinstance(raid, dict) and is_id(raid.get("id")) and isinstance(raid.get("date"), str)
-              and DATE.fullmatch(raid["date"]) is not None and is_text(raid.get("name"), 120, required=False)
-              and raid.get("size") in (None, 10, 20, 40), "raid")
-    top_level(is_text(m.get("team"), 60), "team")
-    players, bench = m.get("players"), m.get("bench", [])
-    top_level(isinstance(players, list) and 1 <= len(players) <= MAX_INVITEES, "players")
-    top_level(isinstance(bench, list) and len(bench) <= MAX_INVITEES, "bench")
-    errors, seen = [], set()
-    for word, entries in (("player", players), ("bench", bench)):
-        for position, entry in enumerate(entries, 1):
-            if not invitee_ok(entry):
-                errors.append(f"{word}:{position}")
-                continue
-            if (entry.get("surname") or "").strip(" ") == "":
-                continue
-            key = name_key(entry["name"] + " " + entry["surname"])
-            if key in seen:
-                errors.append(f"{word}:{position}")
-            seen.add(key)
+    lists = m.get("lists")
+    top_level(isinstance(lists, list) and 1 <= len(lists) <= MAX_INVITE_LISTS, "lists")
+    errors = []
+    for number, one in enumerate(lists, 1):
+        top_level(isinstance(one, dict), "lists")
+        raid = one.get("raid")
+        top_level(isinstance(raid, dict) and is_id(raid.get("id")) and isinstance(raid.get("date"), str)
+                  and DATE.fullmatch(raid["date"]) is not None and is_text(raid.get("name"), 120, required=False)
+                  and raid.get("size") in (None, 10, 20, 40), "raid")
+        top_level(is_text(one.get("team"), 60), "team")
+        players, bench = one.get("players"), one.get("bench", [])
+        top_level(isinstance(players, list) and 1 <= len(players) <= MAX_INVITEES, "players")
+        top_level(isinstance(bench, list) and len(bench) <= MAX_INVITEES, "bench")
+        seen = set()
+        for word, entries in (("player", players), ("bench", bench)):
+            for position, entry in enumerate(entries, 1):
+                if not invitee_ok(entry):
+                    errors.append(f"list:{number}/{word}:{position}")
+                    continue
+                if (entry.get("surname") or "").strip(" ") == "":
+                    continue
+                key = name_key(entry["name"] + " " + entry["surname"])
+                if key in seen:
+                    errors.append(f"list:{number}/{word}:{position}")
+                seen.add(key)
     return errors
 
 
@@ -941,8 +953,11 @@ def cases():
     good_invites = string_for("invites", invites)
 
     def bad_invites(name, **change):
-        model = {key: value for key, value in dict(invites, **change).items() if value is not None}
-        case(name, "invites", string_for("invites", model), "E_PAYLOAD", layer="content")
+        case(name, "invites", string_for("invites", dict(invites, **change)), "E_PAYLOAD", layer="content")
+
+    def bad_list(name, **change):  # the second list broken
+        first, second = invites["lists"][:2]
+        bad_invites(name, lists=[first, {key: value for key, value in dict(second, **change).items() if value is not None}])
     case("bad-invites-string", "night", good_invites, "E_KIND")
     case("bad-wrong-kind", "invites", good_night, "E_KIND")
     case("bad-altered", "invites", good_invites.replace("Jorren", "Jorrem", 1), "E_CHECKSUM")
@@ -950,21 +965,24 @@ def cases():
     case("bad-newer-schema", "invites", string_for("invites", dict(invites, schema=2)), "E_SCHEMA")
     case("bad-two-strings", "invites", good_invites + "\n" + good_invites, "E_MULTIPLE")
     case("ok-wrapped", "invites", "\r\n".join(good_invites[i:i + 76] for i in range(0, len(good_invites), 76)), "OK", sameAs="invites-small")
-    bad_invites("bad-no-players", players=[])
-    bad_invites("bad-missing-raid", raid=None)
-    bad_invites("bad-raid-size", raid=dict(invites["raid"], size=25))
-    bad_invites("bad-blank-team", team="  ")
+    bad_invites("bad-no-lists", lists=[])
     bad_invites("bad-nul-in-by", by="Raid\u0000Desk/1")
-    case("ok-no-bench", "invites", string_for("invites", {k: v for k, v in invites.items() if k != "bench"}), "OK")
+    bad_list("bad-no-players", players=[])
+    bad_list("bad-missing-raid", raid=None)
+    bad_list("bad-raid-size", raid=dict(invites["lists"][1]["raid"], size=25))
+    bad_list("bad-blank-team", team="  ")
+    case("ok-no-bench", "invites", string_for("invites", dict(invites, lists=[
+        {k: v for k, v in one.items() if k != "bench"} for one in invites["lists"]])), "OK")
 
     def broken_invites(m):
-        m["players"][1]["name"] = " "                                       # blank
-        m["players"].append({"name": "jorren", "surname": " ASHVALE"})      # the full name of player 1 again
-        m["players"].append({"name": "Pell"})                               # no surname: never the same as another Pell
-        m["bench"].append({"name": "Tobin", "surname": "Ashvale"})          # on the team already
-        m["bench"].append({"name": "Orla", "surname": "x" * 61})            # a surname over 60
+        one = m["lists"][1]
+        one["players"][1]["name"] = " "                                       # blank
+        one["players"].append({"name": "jorren", "surname": " ASHVALE"})      # the full name of player 1 again
+        one["players"].append({"name": "Pell"})                               # no surname: never the same as another Pell
+        one["bench"].append({"name": "Tobin", "surname": "Ashvale"})          # on the team already
+        one["bench"].append({"name": "Orla", "surname": "x" * 61})            # a surname over 60
     case("ok-row-errors", "invites", string_for("invites", mutated("invites-small", broken_invites)), "OK",
-         ["player:2", "player:6", "bench:2", "bench:3"])
+         ["list:2/bench:2", "list:2/bench:3", "list:2/player:2", "list:2/player:6"])
     return out
 
 

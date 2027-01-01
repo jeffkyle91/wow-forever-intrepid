@@ -5,8 +5,8 @@
 .character-requests-panel h3 { margin: 0; font: 600 13px/1.4 var(--display); }
 .character-requests-panel h3 small { font: 400 11px var(--sans); }
 .character-requests-panel ul { list-style: none; margin: 0; padding: 0; }
-.character-requests-panel li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
-.character-requests-panel li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.character-requests-panel li.character-request-row { grid-template-columns: 28px minmax(0, 1fr) auto; padding: 6px 8px 6px calc(var(--class-stripe-width, 6px) + 7px); margin: 9px 0; }
+.character-requests-panel .character-request-context { white-space: normal; overflow-wrap: anywhere; }
 .character-requests-panel .button { min-height: 44px; white-space: normal; }
 .character-request-history { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .character-request-history input { width: auto; }

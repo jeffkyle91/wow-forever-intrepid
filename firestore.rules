@@ -1222,10 +1222,36 @@ service cloud.firestore {
           return checks is map && checks.keys().hasOnly(fields) && checks.keys().hasAll(fields)
             && checks.level60 is bool && checks.raidRequirements is bool && checks.gear is bool
             && checks.enchants is bool && checks.professions is bool && checks.talentsAndAbilities is bool
-            && checks.rotation is bool && checks.consumables is bool && checks.raidKnowledge is bool
-            && request.resource.data.ready == (checks.level60 && checks.raidRequirements && checks.gear
-              && checks.enchants && checks.professions && checks.talentsAndAbilities
-              && checks.rotation && checks.consumables && checks.raidKnowledge);
+            && checks.rotation is bool && checks.consumables is bool && checks.raidKnowledge is bool;
+        }
+        function completeChecklist() {
+          let checks = request.resource.data.checklist;
+          return checks.level60 && checks.raidRequirements && checks.gear && checks.enchants
+            && checks.professions && checks.talentsAndAbilities && checks.rotation
+            && checks.consumables && checks.raidKnowledge;
+        }
+        function validProgress() {
+          let data = request.resource.data;
+          return data.keys().hasOnly(['schemaVersion', 'checklist', 'ready', 'reviewStatus', 'updatedBy', 'updatedAt'])
+            && data.keys().hasAll(['schemaVersion', 'checklist', 'ready', 'reviewStatus', 'updatedBy', 'updatedAt'])
+            && data.ready == false
+            && data.reviewStatus == (completeChecklist() ? 'pending' : 'incomplete')
+            && data.updatedBy == request.auth.uid;
+        }
+        function validReview() {
+          let data = request.resource.data;
+          return isGuildLeader(guildId)
+            && resource.data.schemaVersion == 2 && resource.data.reviewStatus == 'pending'
+            && completeChecklist()
+            && data.keys().hasOnly(['schemaVersion', 'checklist', 'ready', 'reviewStatus', 'updatedBy', 'updatedAt', 'reviewedBy', 'reviewedAt', 'reviewNote'])
+            && data.keys().hasAll(['schemaVersion', 'checklist', 'ready', 'reviewStatus', 'updatedBy', 'updatedAt', 'reviewedBy', 'reviewedAt', 'reviewNote'])
+            && data.diff(resource.data).affectedKeys().hasOnly(['ready', 'reviewStatus', 'updatedAt', 'reviewedBy', 'reviewedAt', 'reviewNote'])
+            && data.reviewStatus in ['approved', 'rejected']
+            && data.ready == (data.reviewStatus == 'approved')
+            && data.reviewedBy == request.auth.uid && data.reviewedAt == request.time
+            && data.reviewNote is string && data.reviewNote.size() <= 300
+            && data.reviewNote == data.reviewNote.trim()
+            && (data.reviewStatus != 'rejected' || data.reviewNote.size() > 0);
         }
         function ownsCharacter() {
           let member = get(memberPath(guildId, request.auth.uid)).data;
@@ -1238,16 +1264,16 @@ service cloud.firestore {
               || (character.get('mainId', null) == mainId && character.get('linkedUid', null) == null));
         }
         allow read: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member']);
-        allow create, update: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member'])
+        function validRecord() {
+          return hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member'])
           && exists(/databases/$(database)/documents/guilds/$(guildId)/roster/$(playerId))
-          && (isGuildLeader(guildId) || ownsCharacter())
-          && request.resource.data.keys().hasOnly(['schemaVersion', 'checklist', 'ready', 'updatedBy', 'updatedAt'])
-          && request.resource.data.keys().hasAll(['schemaVersion', 'checklist', 'ready', 'updatedBy', 'updatedAt'])
-          && request.resource.data.schemaVersion == 1
+          && request.resource.data.schemaVersion == 2
           && request.resource.data.ready is bool
           && validChecklist()
-          && request.resource.data.updatedBy == request.auth.uid
           && request.resource.data.updatedAt == request.time;
+        }
+        allow create: if validRecord() && (isGuildLeader(guildId) || ownsCharacter()) && validProgress();
+        allow update: if validRecord() && (((isGuildLeader(guildId) || ownsCharacter()) && validProgress()) || validReview());
         allow delete: if false;
       }
 

@@ -463,6 +463,32 @@ describe('scheduled raid creation and copying', () => {
 })
 
 describe('invitation synchronization', () => {
+  test('new completion needs approval for readiness invitations; losing approval never removes retained invitations', async () => {
+    await removeMainStanding()
+    const ref = guild.collection('characterReadiness').doc('main')
+    const pending = { ...readyRecord(), schemaVersion: 2, reviewStatus: 'pending', ready: false }
+    await ref.set(pending)
+    await initialize()
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.deepEqual((await plan()).invitations.map((entry) => entry.uid), ['other-member'])
+    const reviewedAt = Timestamp.now()
+    await ref.set({ ...pending, ready: true, reviewStatus: 'approved', reviewedBy: 'leader', reviewNote: '', updatedAt: reviewedAt, reviewedAt })
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
+    await respond()
+    await ref.set({ ...pending, reviewStatus: 'incomplete', checklist: { ...pending.checklist, enchants: false } })
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
+    assert.equal((await raid.collection('signups').doc('member').get()).data().status, 'accept')
+  })
+  test('pending approval does not block an eligible level-60 scheduled placement or its team invitation', async () => {
+    await removeMainStanding()
+    await guild.collection('characterReadiness').doc('main').set({ ...readyRecord(), schemaVersion: 2, reviewStatus: 'pending', ready: false })
+    await initialize()
+    await move('main', 'blue')
+    assert.deepEqual(ids(await plan(), 10, 'blue'), ['main'])
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
+  })
   test('readiness gains append once, readiness loss retains invite and position', async () => {
     await removeMainStanding()
     await guild.collection('characterReadiness').doc('main').set({ ready: false })

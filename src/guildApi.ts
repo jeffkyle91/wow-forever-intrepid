@@ -34,7 +34,7 @@ import { isMarkedComplete, raidStartEdit, STARTED_RAID_FIXED_MESSAGE } from './s
 import { ATTENDANCE_REASON_MAX, attendanceChange, attendancePeopleProblems, readAttendanceEntry, readAttendanceRecord, type AttendanceLogEntry, type AttendancePeople, type AttendanceRecord } from './shared/raids/attendance'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
-import { isReadinessChecklist, normalizeReadiness, readinessProgress, type ReadinessChecklist } from './shared/members/readiness'
+import { isReadinessChecklist, normalizeReadiness, readinessSubmission, READINESS_REVIEW_NOTE_MAX, type ReadinessChecklist } from './shared/members/readiness'
 import { normalizeCharacterRequest, type CharacterProposal, type CharacterRequest } from './shared/characters/requests'
 export type { PlayerRecord } from './shared/game/players'
 
@@ -196,7 +196,26 @@ export async function setCharacterReadiness(characterId: string, checklist: Read
     if (expectedUpdatedAt ? !current?.updatedAt.isEqual(expectedUpdatedAt) : snapshot.exists()) {
       throw new Error('Readiness changed while you were editing. Close and reopen the checklist to review the latest progress.')
     }
-    transaction.set(ref, { schemaVersion: 1, checklist, ready: readinessProgress(checklist).ready, updatedBy, updatedAt: serverTimestamp() })
+    transaction.set(ref, { ...readinessSubmission(checklist), updatedBy, updatedAt: serverTimestamp() })
+  })
+}
+
+export async function reviewCharacterReadiness(characterId: string, expectedUpdatedAt: Timestamp, decision: 'approved' | 'rejected', note: string) {
+  if (!auth?.currentUser) throw new Error('Sign in to review raid readiness.')
+  const reviewNote = note.trim()
+  if (reviewNote.length > READINESS_REVIEW_NOTE_MAX || (decision === 'rejected' && !reviewNote)) {
+    throw new Error('Enter a review note of up to 300 characters; a reason is required when requesting changes.')
+  }
+  const database = requireDb()
+  const ref = doc(database, 'guilds', guildId, 'characterReadiness', characterId)
+  const reviewedBy = auth.currentUser.uid
+  await runTransaction(database, async (transaction) => {
+    const snapshot = await transaction.get(ref)
+    const current = snapshot.exists() ? normalizeReadiness(characterId, snapshot.data()) : null
+    if (!current || !current.updatedAt.isEqual(expectedUpdatedAt) || current.reviewStatus !== 'pending') {
+      throw new Error('Readiness changed since this review opened. Close and reopen the review to see the latest checklist.')
+    }
+    transaction.update(ref, { reviewStatus: decision, ready: decision === 'approved', reviewNote, reviewedBy, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp() })
   })
 }
 

@@ -702,7 +702,7 @@ The addon keeps the lists of the last string pasted and matches them with the gr
 
 ## 16. The attendance string (addon to app)
 
-Who was there for one raid of the night, for a Guild or Raid Leader to check and save on the Raid Desk (RAID-005's addon evidence). The addon takes the roll by itself, from the lineup the invites string gave it, and makes the string on its Attendance tab; [`attendanceString.ts`](../../src/features/raid-history/attendanceString.ts) reads it and [`attendanceFill.ts`](../../src/features/raid-history/attendanceFill.ts) fills the editor's list from it. It holds facts and no credit: what being late or leaving early costs is the Raid Desk's to say. It names everybody who was in the raid, also players who are not in the guild. No published addon build makes it yet, so this section may still change without a new schema.
+Who was there for one raid of the night, for a Guild or Raid Leader to check and save on the Raid Desk (RAID-005's addon evidence). The addon takes the roll by itself, from the lineup the invites string gave it, and makes the string on its Attendance tab; [`attendanceString.ts`](../../src/features/raid-history/attendanceString.ts) reads it and [`attendanceFill.ts`](../../src/features/raid-history/attendanceFill.ts) fills the editor's list from it. It holds facts and no credit: what being late or leaving early costs is the Raid Desk's to say. It names everybody who was in the raid, also players who are not in the guild. No addon build on CurseForge makes it yet (the loot owner is trying 0.0.67), so this section may still change without a new schema.
 
 ### 16.1 Content
 

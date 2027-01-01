@@ -2,7 +2,8 @@
 -- callbacks it was given; game/CouncilSession decides what is on offer and sends the answers.
 --
 -- One row per item: its picture (hover for the item's tooltip), its name in the color of its quality, the time left or the
--- answer given, four buttons (Best in slot, Upgrade, Off-spec, Pass) and Add note. Add note (Edit note once there is one) opens a
+-- answer given, a button for each answer of the session (the usual Best in slot, Upgrade, Off-spec and Pass, or the loot master's own,
+-- on a second line when they do not fit on one) and Add note. Add note (Edit note once there is one) opens a
 -- small box for the note of that item: Save (or Enter) keeps it and Cancel (or Escape) leaves it as it was. A note written before
 -- the answer goes with it; a note changed after the answer is sent again with it. The note shows under the buttons. An answer
 -- can be changed until the time is up and keeps its note; the button of the answer given is the one that is dimmed.
@@ -10,6 +11,7 @@
 -- The model (read only; the session builds it):
 --   model = {
 --     master = "Jorren Ashvale",          -- who offers (or "you" when the loot master is this player)
+--     choices = { { code, label, short }, ... }, -- the session's answers in order (core/Council; nil: the usual four)
 --     rows = { { sid, n, count, item, name, quality, icon, remaining (seconds), state ("open", "answered", "closed"),
 --                myCode, myLabel, myNote, note (the item's note, sent or waiting for the answer, or nil) }, ... },
 --   }
@@ -30,7 +32,8 @@ ns.UI.ResponseFrame = ResponseFrame
 local NAME = "IntrepidManagerOffers"
 local NOTE_NAME = "IntrepidManagerNote"
 local VISIBLE = 5 -- rows in view; more scroll
-local BUTTON_WIDTH = 80
+local BUTTON_WIDTH = 80 -- at least; a longer answer makes every button wider
+local LINE_WIDTH = 520 -- of the buttons on one line, at most
 local NOTE_BUTTON_WIDTH = 70
 local NOTE_LETTERS = 80 -- the wire's limit for a note (net/CouncilWire MAX_NOTE)
 
@@ -65,14 +68,26 @@ function ResponseFrame.new(kit, callbacks)
   -- the numbers everything else is placed by
   local pad, gap, header = m.pad, m.gap, m.header
   local iconSize = m.headIcon
-  local rowHeight = gap * 4 + header * 2 + m.button
-  local buttonsWidth = #Council.RESPONSES * (BUTTON_WIDTH + gap) + NOTE_BUTTON_WIDTH
-  local width = math.max(480, 10 + pad * 2 + m.bar + 2 + gap + iconSize + gap + buttonsWidth + gap)
-  local inner = width - 10 - pad * 2
-  local rowWidth = inner - m.bar - 2
   local statusWidth = 190
-  local nameWidth = rowWidth - iconSize - gap * 3 - statusWidth
-  local noteWidth = rowWidth - iconSize - gap * 3
+  -- these follow the answers (measure)
+  local choices, buttonWidth, perLine, lines, rowHeight, width, inner, rowWidth, nameWidth, noteWidth
+  local function measure(set)
+    choices, buttonWidth = set, BUTTON_WIDTH
+    for _, choice in ipairs(set) do
+      local _, wide = string.gsub(choice.short, "[MWmw]", "") -- (twice as wide as the others)
+      buttonWidth = math.max(buttonWidth, math.ceil(#choice.short * 6.5 + wide * 5) + 20)
+    end
+    perLine = math.min(#set, math.max(1, math.floor(LINE_WIDTH / (buttonWidth + gap))))
+    lines = math.ceil(#set / perLine)
+    rowHeight = gap * 4 + header * 2 + m.button + (lines - 1) * (m.button + gap)
+    local buttonsWidth = perLine * (buttonWidth + gap) + NOTE_BUTTON_WIDTH
+    width = math.max(480, 10 + pad * 2 + m.bar + 2 + gap + iconSize + gap + buttonsWidth + gap)
+    inner = width - 10 - pad * 2
+    rowWidth = inner - m.bar - 2
+    nameWidth = rowWidth - iconSize - gap * 3 - statusWidth
+    noteWidth = rowWidth - iconSize - gap * 3
+  end
+  measure(Council.RESPONSES)
   local fromTop = pad
   local listTop = fromTop + header + gap
   -- the frame is as tall as its rows (one row at least, five at most; more scroll)
@@ -102,7 +117,7 @@ function ResponseFrame.new(kit, callbacks)
   local function answer(row, code)
     local data = row.data
     if not data then return end
-    call("answer", data.sid, data.n, code)
+    if code then call("answer", data.sid, data.n, code) end
     refresh()
   end
 
@@ -156,11 +171,41 @@ function ResponseFrame.new(kit, callbacks)
     noteBox:HighlightText()
   end
 
+  -- The size and place of a row and of what follows the answers in it, with a button for each answer.
+  local function layout(row)
+    row.frame:SetSize(rowWidth, rowHeight)
+    row.frame:ClearAllPoints()
+    row.frame:SetPoint("TOPLEFT", 0, -(row.index - 1) * rowHeight)
+    row.name:SetWidth(nameWidth)
+    row.note:SetWidth(noteWidth)
+    local function place(region, line, column)
+      region:ClearAllPoints()
+      region:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", gap + column * (buttonWidth + gap), -(header + gap + line * (m.button + gap)))
+    end
+    for i, choice in ipairs(choices) do
+      local button = row.buttons[i]
+      if not button then
+        button = kit.button(row.frame, "", { width = buttonWidth })
+        button:SetScript("OnClick", kit.safe(function() answer(row, row.codes[i]) end))
+        row.buttons[i] = button
+      end
+      button:SetWidth(buttonWidth)
+      button:SetText(choice.short)
+      row.codes[i] = choice.code
+      place(button, math.floor((i - 1) / perLine), (i - 1) % perLine)
+      button:Show()
+    end
+    for i = #choices + 1, #row.buttons do
+      row.codes[i] = nil
+      row.buttons[i]:Hide()
+    end
+    place(row.noteButton, 0, perLine) -- (at the end of the first line)
+    place(row.note, lines, 0)
+  end
+
   local function makeRow(index)
     local row = { index = index }
     local frame = CreateFrame("Frame", nil, list.content)
-    frame:SetSize(rowWidth, rowHeight)
-    frame:SetPoint("TOPLEFT", 0, -(index - 1) * rowHeight)
     kit.fill(frame, index % 2 == 1 and colors.panel or colors.panelAlt)
     row.frame = frame
 
@@ -180,20 +225,25 @@ function ResponseFrame.new(kit, callbacks)
     row.status = kit.label(frame, "", { width = statusWidth, justify = "RIGHT" })
     row.status:SetPoint("TOPRIGHT", -gap, -gap)
 
-    row.buttons = {}
-    for i, response in ipairs(Council.RESPONSES) do
-      local button = kit.button(frame, response.short, { width = BUTTON_WIDTH })
-      button:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", gap + (i - 1) * (BUTTON_WIDTH + gap), -(header + gap))
-      button:SetScript("OnClick", kit.safe(function() answer(row, response.code) end))
-      row.buttons[i] = button
-    end
+    row.buttons, row.codes = {}, {}
     row.noteButton = kit.button(frame, "Add note", { width = NOTE_BUTTON_WIDTH })
-    row.noteButton:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", gap + #Council.RESPONSES * (BUTTON_WIDTH + gap), -(header + gap))
     row.noteButton:SetScript("OnClick", kit.safe(function() openNote(row) end))
     row.note = kit.label(frame, "", { width = noteWidth, color = colors.muted })
-    row.note:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", gap, -(header + gap + m.button + gap))
     rows[index] = row
+    layout(row)
     return row
+  end
+
+  -- Another session's answers: the window, its rows and their buttons take their shape.
+  local function reshape(set)
+    if set == choices then return end
+    measure(set)
+    window.frame:SetWidth(width)
+    from:SetWidth(inner)
+    list.frame:SetWidth(inner)
+    list.content:SetWidth(rowWidth)
+    for _, row in ipairs(rows) do layout(row) end
+    self.metrics.rowHeight, self.metrics.width = rowHeight, width
   end
 
   local function paint(row, data)
@@ -208,8 +258,8 @@ function ResponseFrame.new(kit, callbacks)
     local tint = colors[shade] or colors.text
     row.status:SetTextColor(tint[1], tint[2], tint[3])
     local over = data.state == "closed" or (data.remaining or 0) <= 0
-    for i, response in ipairs(Council.RESPONSES) do
-      local chosen = data.myCode == response.code
+    for i, choice in ipairs(choices) do
+      local chosen = data.myCode == choice.code
       row.buttons[i]:SetEnabled(not over and not chosen)
     end
     local hasNote = type(data.note) == "string" and data.note ~= ""
@@ -221,6 +271,7 @@ function ResponseFrame.new(kit, callbacks)
   -- Show the model; rows beyond it are hidden.
   function self.update(model)
     current = model or { rows = {} }
+    reshape(current.choices or Council.RESPONSES)
     if current.master then
       from:SetText(current.master == "you" and "Your offer" or ("Offered by " .. current.master))
     else

@@ -32,13 +32,20 @@
 --   item = { id, item, itemId, zone (its zone: an id or "none"), boss (the heading it is under), note (nil when notes do not show
 --            or there is none), mine (the player is on it and has not received it), awarded, complete, unassigned,
 --            next (the place of the first line not received and no finished note: the Raid Desk's "TOP PICK" or "NEXT UP"),
---            lines = { { n, kind ("player", "name" or "note"), text, class, awarded, awardedAt, done, me, tag, tagKind }, ... } }
+--            lines = { { n, kind ("player", "name" or "note"), text, class, awarded, awardedAt, done, me, tag, tagKind }, ... },
+--            outside = { { text, decision, date }, ... } or nil, outsideMore = n or nil }
 --     Every line has its place, notes too, as the Raid Desk numbers them; `awarded` is the Raid Desk's RECEIVED, and awardedAt the
 --     date the copy gives it (spec draft 8; only a day on the calendar, "2026-11-28"). tag is the line's label as the Raid Desk's
 --     PriorityList gives it (PriorityView.tag), with the date added in the addon (the loot owner's decision 1a of 2026-11-30;
 --     the Raid Desk's list shows RECEIVED without one): "RECEIVED Nov 28" (the year only when it is not options.year:
 --     "RECEIVED Nov 28, 2025"; with no date, "RECEIVED"), "DONE", "TOP PICK" or "NEXT UP", or nil; tagKind "received", "done" or
 --     "next". Every text comes from the Raid Desk: the window cuts it and doubles each "|" (kit.fitAround).
+--     outside: the awards of the item that no line stands on (spec draft 9, the loot owner's decision 4a of 2026-12-01), oldest
+--     first, as the copy gives them: text (the name as the Raid Desk shows it), decision ("Roll", "Council" or "Other", or nil) and
+--     date (the RECEIVED date's form: "Nov 28", the year only when it is not options.year; nil without one); outsideMore: how
+--     many earlier ones the copy left out. PriorityView.outsideText(item, name) is the line the window shows under the list, as
+--     the Raid Desk's Loot priorities shows it: "Also received outside the list: Jorren Ashvale (Roll, Nov 28)", each name passed
+--     through name() (the window's cut and doubled "|").
 
 local _, ns = ...
 
@@ -57,6 +64,9 @@ PriorityView.COLLAPSED_MAX = 300 -- closed headings kept in the saved variables,
 PriorityView.MINE = "mine" -- the collapse scope while Only mine is on
 -- The tags of a line, as the Raid Desk's PriorityList shows them.
 PriorityView.RECEIVED, PriorityView.DONE, PriorityView.TOP_PICK, PriorityView.NEXT_UP = "RECEIVED", "DONE", "TOP PICK", "NEXT UP"
+-- The line under the list, as the Raid Desk's PriorityList words it (LOOT-015), and how an award was decided, as it labels it.
+PriorityView.ALSO = "Also received outside the list: "
+PriorityView.DECISIONS = { roll = "Roll", council = "Council", other = "Other" }
 
 local MIDDOT = "\194\183" -- the Raid Desk writes an encounter as "<zone> \194\183 <boss>"
 -- The longest key kept, in bytes: "b:", a zoneId, "|" and an encounter of up to 120 characters of up to 4 bytes each (the Raid Desk
@@ -193,7 +203,35 @@ local function itemOf(priority, ctx)
     item.lines[#item.lines + 1] = row
   end
   for _, row in ipairs(item.lines) do row.tag, row.tagKind = PriorityView.tag(row, item.next, ctx.year) end
+  -- the awards outside the list (draft 9), as the copy gives them
+  local outside = {}
+  for _, entry in ipairs(type(priority.outside) == "table" and priority.outside or {}) do
+    if type(entry) == "table" and type(entry.to) == "string" then
+      outside[#outside + 1] = { text = entry.to, decision = PriorityView.DECISIONS[entry.decision],
+        date = PriorityView.receivedDate(entry.awardedAt, ctx.year) }
+    end
+  end
+  local more = type(priority.outsideMore) == "number" and priority.outsideMore >= 1 and priority.outsideMore or nil
+  if #outside > 0 or more then item.outside, item.outsideMore = outside, more end
   return item
+end
+
+-- The line under an item's list (itemOf's outside and outsideMore), or nil when there is nothing outside it: "Also received
+-- outside the list: 2 earlier, Jorren Ashvale (Roll, Nov 28), Garrick Vole (Council, Dec 2)", oldest first as the copy gives
+-- them; the decision or the date left out when the award has none, and the brackets when it has neither. name(text): each name
+-- made ready to show (the window's cut and doubled "|"); default as it is.
+function PriorityView.outsideText(item, name)
+  if type(item) ~= "table" or (item.outside == nil and item.outsideMore == nil) then return nil end
+  name = name or function(text) return text end
+  local parts = {}
+  if item.outsideMore then parts[1] = string.format("%.0f", item.outsideMore) .. " earlier" end
+  for _, entry in ipairs(item.outside or {}) do
+    local facts = {}
+    if entry.decision then facts[#facts + 1] = entry.decision end
+    if entry.date then facts[#facts + 1] = entry.date end
+    parts[#parts + 1] = name(entry.text) .. (#facts > 0 and (" (" .. table.concat(facts, ", ") .. ")") or "")
+  end
+  return PriorityView.ALSO .. table.concat(parts, ", ")
 end
 
 local function byItemName(a, b)

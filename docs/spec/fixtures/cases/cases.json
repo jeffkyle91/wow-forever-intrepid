@@ -297,6 +297,12 @@
     "sameAs": "awards-small"
   },
   {
+    "file": "cases/awards-ok-test-false.txt",
+    "box": "awards",
+    "expect": "OK",
+    "sameAs": "awards-small"
+  },
+  {
     "file": "cases/awards-ok-two-strings.txt",
     "box": "awards",
     "expect": "OK",

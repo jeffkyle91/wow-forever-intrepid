@@ -8,7 +8,7 @@ import { decisionLabel, nightOf } from './recentAwards.ts'
 type Received = { recipient: string; recipientId?: string; awardedAt: string; decision?: unknown }
 
 /** Who received it: the roster's current full name for a character by id ("First Surname"), else the name the award was recorded with. */
-export function receivedBy(award: Received, who: Who): string {
+export function receivedBy(award: Pick<Received, 'recipient' | 'recipientId'>, who: Who): string {
   const player = award.recipientId !== undefined ? who.player(award.recipientId) : undefined
   return player ? [player.name, player.surname?.trim()].filter(Boolean).join(' ') : award.recipient
 }

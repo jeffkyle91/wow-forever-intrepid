@@ -43,6 +43,8 @@ local function setup(options)
       return scene.model
     end,
     check = function() scene.calls[#scene.calls + 1] = { "check" } end,
+    sync = function() scene.calls[#scene.calls + 1] = { "sync" } end,
+    maySync = function() return options.maySync ~= false end,
   })
   scene.parts = scene.window.parts
   return scene
@@ -185,4 +187,45 @@ test("the window holds together for any group: inside, no text too wide, no cont
       deep_eq(problems, {})
     end
   end
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- SETTINGS and PRIORITIES (since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+test("each member's settings and priorities stand beside their version, with the counts; Sync group shows to those who may", function()
+  local members = {
+    row("Mirelle Dunmore", "same", "0.0.15", "MAGE", { settings = "same", priorities = "same" }),
+    row("Ness Coyle", "same", "0.0.15", "ROGUE", { settings = "other", priorities = "older" }),
+    row("Orrin Vale", "same", "0.0.15", "PALADIN", { settings = "same", priorities = "none" }),
+    row("Bram Tollet", "older", "0.0.14", "PRIEST"),
+    row("Zorn Quillby", "missing", nil, "HUNTER"),
+  }
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local scene = setup({ density = density, model = model(members) })
+    scene.window.show()
+    local parts = scene.parts
+    eq(text(scene, parts.headSettings), "SETTINGS")
+    eq(text(scene, parts.headPriorities), "PRIORITIES")
+    local words = {}
+    for i, line in ipairs(parts.rows) do words[i] = text(scene, line.settings) .. "/" .. text(scene, line.priorities) end
+    deep_eq(words, { "yours/yours", "in sync/in sync", "out of sync/older", "in sync/none", "-/-", "-/-" })
+    deep_eq(color(scene, parts.rows[2].settings), shade(scene, "good"))
+    deep_eq(color(scene, parts.rows[3].settings), shade(scene, "bad"))
+    eq(text(scene, parts.syncLine), "Settings: 3 of 6 in sync. Priorities: 2 of 6 in sync.")
+    is_true(shown(scene, parts.sync))
+    press(scene, parts.sync)
+    eq(scene.calls[#scene.calls][1], "sync")
+    deep_eq(Intact.problems(scene.game, scene.window.frame), {})
+    deep_eq(scene.errors, {})
+  end
+  -- a raider sees who is in sync, without the button; alone there is nothing to compare
+  local raider = setup({ model = model(members), maySync = false })
+  raider.window.show()
+  eq(shown(raider, raider.parts.sync), false)
+  eq(text(raider, raider.parts.rows[2].settings), "in sync")
+  local alone = setup()
+  alone.window.show()
+  eq(shown(alone, alone.parts.sync), false)
+  eq(text(alone, alone.parts.syncLine), "")
 end)

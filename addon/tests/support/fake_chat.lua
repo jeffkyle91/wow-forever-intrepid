@@ -18,7 +18,7 @@
 -- that delivery), reorder(batch) (returns the deliveries that arrive in the same instant in the order to deliver them).
 -- A delivery is { from, to, text, chat, number }.
 --
--- A client has: name, inGroup (default true), raid, encounter (sends return AddOnMessageLockdown), combat, offset (added to
+-- A client has: name, inGroup (default true), group (two groups at once: clients hear only those with the same one), raid, encounter (sends return AddOnMessageLockdown), combat, offset (added to
 -- its GetTimePreciseSec, to show that two clocks differ), prefixes (the registered ones), received (count), class (a class token, for
 -- UnitClass), connected (false: UnitIsConnected says no), ignore(delivery) (true: this client's addon never sees that delivery, as an
 -- older build that does not read such a message; it still counts as delivered to the client).
@@ -81,7 +81,7 @@ function FakeChat.new(options)
       if unit == "player" then return client end
       local others = {}
       for _, other in ipairs(world.clients) do
-        if other.inGroup and (client.raid or other ~= client) then others[#others + 1] = other end
+        if other.inGroup and other.group == client.group and (client.raid or other ~= client) then others[#others + 1] = other end
       end
       if client.raid then
         local index = tonumber(string.match(unit or "", "^raid(%d+)$"))
@@ -110,11 +110,11 @@ function FakeChat.new(options)
       if not mine then return nil end
       local list = {}
       for _, other in ipairs(world.clients) do
-        if other.guild and other.guild.name == mine.name then list[#list + 1] = { other.name, other.guild.rank, other.guild.index } end
+        if other.guild and other.guild.name == mine.name then list[#list + 1] = { other.name, other.guild.rank, other.guild.index, other.class } end
       end
-      for _, extra in ipairs(world.roster or {}) do list[#list + 1] = { extra.name, extra.rank, extra.index } end
+      for _, extra in ipairs(world.roster or {}) do list[#list + 1] = { extra.name, extra.rank, extra.index, extra.class } end
       local member = list[index]
-      if member then return member[1], member[2], member[3] end
+      if member then return member[1], member[2], member[3], 60, nil, nil, nil, nil, true, nil, member[4] end -- (the class token is the 11th answer)
     end
     env.C_GuildInfo = { GuildRoster = function() client.rosterAsked = (client.rosterAsked or 0) + 1 end }
     -- the guild's own list of rank names, when the test sets world.rankNames ({ "Guild Master", "Officer", ... }, highest first)
@@ -160,7 +160,7 @@ function FakeChat.new(options)
           end
         else
           for _, other in ipairs(world.clients) do
-            if other.inGroup then recipients[#recipients + 1] = other end
+            if other.inGroup and other.group == client.group then recipients[#recipients + 1] = other end
           end
         end
         for _, recipient in ipairs(recipients) do

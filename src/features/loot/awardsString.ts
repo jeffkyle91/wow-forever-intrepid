@@ -13,7 +13,7 @@ export type AddonPseudo = 'disenchant' | 'guild-bank'
 
 /**
  * One award of an awards string, as section 6.1 has it, with only what the importer uses (session, npcId, zoneId and delivery are read, not kept).
- * `master` is draft 9's and `test` draft 10's (ADDON-004, #221), which docs/spec/exchange-v0.md and its fixtures get with that work.
+ * `master` is draft 9's and `test` draft 10's (ADDON-004, #221).
  */
 export type AddonAward = {
   /** The addon's award id: unique forever. The app's document id is `addon-` + this. */

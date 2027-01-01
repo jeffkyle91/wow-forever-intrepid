@@ -87,6 +87,11 @@ local function setup(options)
       scene.minimapHidden = not shown
     end,
     quickReset = function() record("quickReset") end,
+    unignore = function(id) record("unignore", id) end,
+    editAnswers = function(...)
+      record("editAnswers", ...)
+      return options.editAnswers and options.editAnswers(...)
+    end,
     answers = function() record("answers") return options.answers end,
     voting = function() record("voting") return options.voting end,
   }
@@ -125,12 +130,12 @@ local function called(scene, name)
   return n
 end
 
-test("the tabs and their sentences: six tabs in order, no line explaining any of them, and the Raid Desk's and the council's lines", function()
+test("the tabs and their sentences: seven tabs in order, no line explaining any of them, and the Raid Desk's and the council's lines", function()
   local W = setup().ns.UI.MainWindow
   local titles, ids = {}, {}
   for i, spec in ipairs(W.TABS) do titles[i], ids[i] = spec.title, spec.id end
-  deep_eq(titles, { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
-  deep_eq(ids, { "session", "history", "priorities", "desk", "group", "settings" })
+  deep_eq(titles, { "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" })
+  deep_eq(ids, { "session", "history", "priorities", "assign", "desk", "group", "settings" })
   for _, spec in ipairs(W.TABS) do eq(spec.note, nil) end -- (the loot owner, 2026-11-16: no text that only explains)
   eq(W.nightLine({}), "No night has been imported yet.")
   eq(W.nightLine({ night = "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities." }),
@@ -154,7 +159,7 @@ test("the tabs and their sentences: six tabs in order, no line explaining any of
   eq(why, "Only the loot master votes: you are not in a guild.")
 end)
 
-test("built: one stock window called Intrepid Manager, closed, Escape closes it, six tabs along the bottom in order", function()
+test("built: one stock window called Intrepid Manager, closed, Escape closes it, seven tabs along the bottom in order", function()
   local scene = setup()
   local frame = scene.main.frame
   eq(scene.game.env.IntrepidManagerMain, frame)
@@ -169,7 +174,7 @@ test("built: one stock window called Intrepid Manager, closed, Escape closes it,
     lefts[i] = entry.button:GetLeft()
     eq(scene.game.state(entry.button).points[1].point, "BOTTOMLEFT")
   end
-  deep_eq(labels, { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
+  deep_eq(labels, { "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" })
   for i = 2, #lefts do is_true(lefts[i] > lefts[i - 1]) end
   -- (the tabs are made of kit parts: plain buttons, not the stock tab templates)
   eq(#scene.game.state(scene.parts.tabs[1].button).templates, 0)
@@ -181,7 +186,7 @@ test("the window is as big as the largest page plus the tab bar, and wide enough
   local metrics = scene.main.metrics
   local historyBody = scene.game.state(scene.docked.history.window.frame)
   local panelBody = scene.game.state(scene.docked.session.frame)
-  -- the loot history is the tallest page; since the sixth tab (Priorities) the bar is wider than it: six tabs, the two buttons and
+  -- the loot history is the tallest page; since the sixth tab (Priorities) the bar is wider than it: seven tabs, the two buttons and
   -- room for the line a button writes
   is_true(metrics.pageWidth >= historyBody.width)
   is_true(scene.game.state(scene.parts.message).width >= 200)
@@ -237,16 +242,16 @@ test("a click on a tab shows its page, refreshes it with the data of now, marks 
   press(scene, tab(scene, 3).button)
   eq(scene.settings.mainTab, "priorities")
   is_true(visible(scene, scene.parts.pages.priorities))
-  press(scene, tab(scene, 4).button)
+  press(scene, tab(scene, 5).button)
   eq(scene.settings.mainTab, "desk")
   is_true(visible(scene, scene.parts.pages.desk))
   eq(called(scene, "deskModel"), 1)
-  press(scene, tab(scene, 5).button)
+  press(scene, tab(scene, 6).button)
   eq(scene.settings.mainTab, "group")
   eq(called(scene, "refresh group"), 1)
   eq(called(scene, "councilModel"), 1)
   is_true(visible(scene, scene.docked.group.frame))
-  press(scene, tab(scene, 6).button)
+  press(scene, tab(scene, 7).button)
   eq(scene.settings.mainTab, "settings")
   eq(called(scene, "settingsModel"), 1)
   press(scene, tab(scene, 1).button)
@@ -459,7 +464,7 @@ test("Settings: the minimap box, the key, the version and the typed commands; th
   -- picked again, the page shows what is saved now
   scene.minimapHidden = true
   press(scene, tab(scene, 1).button)
-  press(scene, tab(scene, 6).button)
+  press(scene, tab(scene, 7).button)
   eq(scene.game.state(settings.minimap).checked, false)
   deep_eq(scene.errors, {})
 end)
@@ -528,18 +533,18 @@ end)
 -- The x offset of a tab's button from the window's left (its BOTTOMLEFT anchor).
 local function tabX(scene, n) return scene.game.state(tab(scene, n).button).points[1].x end
 
-test("a raider sees History, Priorities, Group and Settings side by side from the left; the window opens on History and keeps the tab picked", function()
+test("a raider sees History, Priorities, Assignments, Group and Settings side by side from the left; the window opens on History and keeps the tab picked", function()
   local scene = setup({ audience = { lootMaster = false }, settings = { mainTab = "session" } })
   scene.main.open()
-  deep_eq(scene.main.shownTabs(), { "history", "priorities", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "history", "priorities", "assign", "group", "settings" })
   eq(scene.main.current(), "history")
   eq(scene.settings.mainTab, "session") -- (a stand-in: the tab picked stays for when the loot master's tabs come back)
-  for _, n in ipairs({ 1, 4 }) do eq(visible(scene, tab(scene, n).button), false) end
+  for _, n in ipairs({ 1, 5 }) do eq(visible(scene, tab(scene, n).button), false) end
   local pad = scene.kit.m.pad
   eq(tabX(scene, 2), pad)
   is_true(tabX(scene, 3) > tabX(scene, 2))
-  is_true(tabX(scene, 5) > tabX(scene, 3))
-  is_true(tabX(scene, 6) > tabX(scene, 5))
+  is_true(tabX(scene, 6) > tabX(scene, 3))
+  is_true(tabX(scene, 7) > tabX(scene, 6))
   is_true(visible(scene, scene.docked.history.window.frame))
   eq(visible(scene, scene.docked.session.frame), false)
   -- a tab of the loot master's that something asks for (a docked window opening itself) stays hidden: the window stays on History
@@ -547,7 +552,7 @@ test("a raider sees History, Priorities, Group and Settings side by side from th
   eq(scene.main.current(), "history")
   eq(scene.settings.mainTab, "session")
   -- a raider's own pick is kept
-  press(scene, tab(scene, 5).button)
+  press(scene, tab(scene, 6).button)
   eq(scene.main.current(), "group")
   eq(scene.settings.mainTab, "group")
   is_true(visible(scene, scene.parts.answer))
@@ -555,25 +560,25 @@ test("a raider sees History, Priorities, Group and Settings side by side from th
   deep_eq(scene.errors, {})
 end)
 
-test("a loot master sees all six tabs; when the audience changes, the tabs follow and the tab picked comes back", function()
+test("a loot master sees all seven tabs; when the audience changes, the tabs follow and the tab picked comes back", function()
   local scene = setup({ audience = { lootMaster = true } })
   scene.main.open()
-  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "desk", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "assign", "desk", "group", "settings" })
   eq(scene.main.current(), "session")
   press(scene, tab(scene, 2).button)
-  press(scene, tab(scene, 4).button) -- Raid Desk
+  press(scene, tab(scene, 5).button) -- Raid Desk
   eq(scene.settings.mainTab, "desk")
   -- the rank is no longer there (another character, a demotion): the window moves to History, and Raid Desk is kept
   scene.audience = { lootMaster = false }
   scene.main.refreshTabs()
-  deep_eq(scene.main.shownTabs(), { "history", "priorities", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "history", "priorities", "assign", "group", "settings" })
   eq(scene.main.current(), "history")
   is_true(visible(scene, scene.docked.history.window.frame))
   eq(scene.settings.mainTab, "desk")
   -- and back: Raid Desk again
   scene.audience = { lootMaster = true }
   scene.main.refreshTabs()
-  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "desk", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "assign", "desk", "group", "settings" })
   eq(scene.main.current(), "desk")
   eq(tabX(scene, 1), scene.kit.m.pad)
   deep_eq(scene.errors, {})
@@ -582,15 +587,15 @@ end)
 test("without the audience callback every tab shows (the sample windows); the tab lists in words", function()
   local scene = setup()
   scene.main.open()
-  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "desk", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "assign", "desk", "group", "settings" })
   eq(called(scene, "audience"), 0)
   local W = scene.ns.UI.MainWindow
-  eq(#W.visibleTabs({ lootMaster = false }), 4)
-  eq(#W.visibleTabs(nil), 6)
-  deep_eq({ W.visibleTabs({ lootMaster = false })[1].id, W.visibleTabs({ lootMaster = false })[4].id }, { "history", "settings" })
+  eq(#W.visibleTabs({ lootMaster = false }), 5)
+  eq(#W.visibleTabs(nil), 7)
+  deep_eq({ W.visibleTabs({ lootMaster = false })[1].id, W.visibleTabs({ lootMaster = false })[5].id }, { "history", "settings" })
   -- who sees the guild's priorities (core/PriorityView.access): priorities = false hides the tab
   local ids = {}
-  for i, spec in ipairs(W.visibleTabs({ lootMaster = false, priorities = false })) do ids[i] = spec.id end
+  for i, spec in ipairs(W.visibleTabs({ lootMaster = false, priorities = false, assignments = false })) do ids[i] = spec.id end
   deep_eq(ids, { "history", "group", "settings" })
 end)
 
@@ -775,6 +780,49 @@ test("Priorities: each line's tag at its right end, as the Raid Desk labels it; 
   -- a line row painted again for another item takes its new tag, or none
   press(scene, rowWith(scene, "Bracers of Wet Ink").frame)
   deep_eq(lineTags(scene, parts), { "1 Mirelle Dunmore | TOP PICK" })
+  deep_eq(scene.errors, {})
+end)
+
+test("Priorities: under the lines, the awards outside the list as the Raid Desk shows them, muted and wrapped; none without", function()
+  local scene, parts = prioritiesOpen({ sample = true })
+  local muted = rgb(scene.kit.colors.muted)
+  local layout = dofile("tests/support/layout.lua")
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
+  is_true(visible(scene, parts.outside))
+  eq(text(scene, parts.outside), "Also received outside the list: Bram Marrow (Roll, Nov 25), Hesper Quillon (Council, Dec 2)")
+  deep_eq(rgb(color(scene, parts.outside)), muted)
+  -- under the last line, inside the list's room, and the list as tall as the lines and the line together (it scrolls with them)
+  local here = layout.new(scene.game)
+  local line, last, content = here.rect(parts.outside), here.rect(parts.lineRows[5].frame), here.rect(parts.lines.content)
+  is_true(line.top <= last.bottom - 1)
+  is_true(line.left >= content.left and line.right <= content.right + 0.5)
+  eq(scene.game.state(parts.outside).wordWrap, nil)
+  is_true(parts.lines.height >= 5 * scene.kit.m.row + line.height)
+  -- the Shawl: the earlier ones first, last year's date with its year, an award from a list without a decision; wrapped
+  press(scene, rowWith(scene, "Shawl of Finished Business").frame)
+  eq(text(scene, parts.outside), "Also received outside the list: 3 earlier, Dessa Fenwick (Roll, Dec 3, 2025), Fenna Holloway "
+    .. "(Nov 21), Aldebrand Featherstonehaugh-Quillingsworth (Other, Nov 28), Hild Jessop (Roll, Dec 2), Jessa Larkin (Council, Dec 9)")
+  local wrapped = layout.new(scene.game).text(parts.outside)
+  is_true(#wrapped.lines >= 2)
+  is_true(parts.lines.height >= 2 * scene.kit.m.row + wrapped.height)
+  -- an item with none: no line, and the list as tall as its lines
+  press(scene, rowWith(scene, "Cloak of the Mock").frame)
+  eq(visible(scene, parts.outside), false)
+  eq(text(scene, parts.outside), "")
+  eq(parts.lines.height, 4 * scene.kit.m.row)
+  deep_eq(scene.errors, {})
+end)
+
+test("Priorities: a name outside the list too long for a line is cut to a line's room, the rest of the text whole", function()
+  local night = setup().ns.UI.Sample.prioritiesNight()
+  local long = "Bartholomew Featherstonehaugh-Quillingsworth of the Northern Marches and the Southern Reaches, Keeper of Long Names"
+  night.priorities[1].outside = { { to = long, decision = "roll", awardedAt = "2026-11-28" } }
+  local scene, parts = prioritiesOpen({ sample = { night = night } })
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
+  local shown = text(scene, parts.outside)
+  is_true(string.find(shown, "^Also received outside the list: Bartholomew Featherstonehaugh") ~= nil)
+  is_true(string.find(shown, "%.%.%. %(Roll, Nov 28%)$") ~= nil)
+  is_true(#shown < #"Also received outside the list: " + #long + #" (Roll, Nov 28)")
   deep_eq(scene.errors, {})
 end)
 
@@ -1123,7 +1171,7 @@ end)
 test("Priorities: a raider's window has the tab with the same lists, read only; a note the model leaves out does not show", function()
   local scene, parts = prioritiesOpen({ sample = { notes = false }, audience = { lootMaster = false, priorities = true } })
   eq(scene.main.current(), "priorities")
-  deep_eq(scene.main.shownTabs(), { "history", "priorities", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "history", "priorities", "assign", "group", "settings" })
   deep_eq(listed(scene), ALL)
   press(scene, rowWith(scene, "Blade of the Fixture").frame)
   eq(text(scene, parts.title), "Blade of the Fixture")
@@ -1196,13 +1244,14 @@ test("Priorities: with no item picked, the right side shows the first item on sc
   deep_eq(closed.errors, {})
 end)
 
-test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a boss, an item, the dropdown, a line and the tooltip", function()
+test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a boss, an item, the dropdown, a line, the line under the list and the tooltip", function()
   local night = {
     at = 1796866200 - 3600, zones = { { zoneId = 991, name = "Barrow |cffff0000Red" } }, roster = {},
     bosses = { { npcId = 990001, name = "Boss |notes|", zoneId = 991 } },
     priorities = {
       { id = "pr-pipe", item = "Blade |Hitem|h", encounter = "Boss |notes|", note = "see |notes|", lines = {
-        { text = "see |notes| in Discord" }, { name = "Garrick |cffff0000Vole", awarded = true } } },
+        { text = "see |notes| in Discord" }, { name = "Garrick |cffff0000Vole", awarded = true } },
+        outside = { { to = "Pell |Hplayer|h", decision = "roll", awardedAt = "2026-11-28" } } },
     },
   }
   local scene, parts = prioritiesOpen({ sample = { night = night } })
@@ -1211,6 +1260,7 @@ test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a bos
   eq(text(scene, parts.note), "see ||notes||")
   deep_eq(texts(scene, parts.lineRows, "name"), { "see ||notes|| in Discord", "Garrick ||cffff0000Vole" })
   deep_eq(texts(scene, parts.lineRows, "tag"), { "NEXT UP", "RECEIVED" })
+  eq(text(scene, parts.outside), "Also received outside the list: Pell ||Hplayer||h (Roll, Nov 28)")
   press(scene, parts.zone.button)
   deep_eq(texts(scene, parts.zone.lines, "text"), { "All zones", "Barrow ||cffff0000Red" })
   press(scene, parts.zone.lines[2].frame)
@@ -1303,4 +1353,131 @@ test("Priorities: compact and roomy, the top row and the lists hold together in 
     end
     deep_eq(scene.errors, {})
   end
+end)
+
+test("Settings: the ignored items under the rest, each with an x; none, or a raider, shows no list; a long one scrolls inside the page", function()
+  local Layout = dofile("tests/support/layout.lua")
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local ignored = {}
+    for i = 1, 30 do ignored[i] = { id = 500 + i, name = "Old Key of the Very Long Forgotten Name " .. i, quality = 2, icon = 133000 } end
+    local shownModel = { minimapShown = true, version = "0.0.58", quick = { on = false }, ignored = ignored }
+    local scene = setup({ density = density, models = { settings = shownModel } })
+    scene.main.open("settings")
+    local settings = scene.parts.settings
+    eq(text(scene, settings.ignoredHead), "IGNORED ITEMS")
+    is_true(visible(scene, settings.ignoredHead))
+    local layout = Layout.new(scene.game)
+    is_true(layout.rect(settings.ignoredHead).top < layout.rect(settings.help).bottom)
+    is_true(layout.rect(settings.ignoredList.frame).bottom > layout.rect(scene.parts.pages.settings).bottom)
+    press(scene, settings.ignoredRows[2].remove)
+    deep_eq(scene.calls[#scene.calls - 1], { "unignore", 502 })
+    shownModel.ignored = {}
+    press(scene, settings.ignoredRows[1].remove)
+    eq(visible(scene, settings.ignoredHead), false)
+    eq(visible(scene, settings.ignoredList.frame), false)
+    deep_eq(scene.errors, {})
+  end
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- Settings: ANSWERS (since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+-- The page over a real set of answers (core/Council), as the session edits it.
+local function answersScene(density)
+  local scene, set, why
+  local settings = { minimapShown = true, version = "0.0.59", quick = { on = true, choice = "date", label = "Alt run" } }
+  local function paintable()
+    local Council = scene and scene.ns.Council
+    if not Council then return nil end
+    set = set or Council.DEFAULT_SET
+    return { rows = set, custom = not Council.isDefaultSet(set), room = #set <= Council.MAX_CHOICES }
+  end
+  setmetatable(settings, { __index = function(_, key) if key == "answers" then return paintable() end end })
+  scene = setup({ density = density, models = { settings = settings }, editAnswers = function(action, code, value)
+    local Council = scene.ns.Council
+    if action == "reset" then set = Council.DEFAULT_SET return nil end
+    local changed
+    changed, why = Council.editSet(set or Council.DEFAULT_SET, action, code, value)
+    if not changed then return why end
+    set = changed
+  end })
+  scene.set = function() return scene.ns.Council.packSet(set) end
+  scene.main.open("settings")
+  return scene
+end
+local function boxes(scene)
+  local list = {}
+  for _, row in ipairs(scene.parts.settings.answers.rows) do
+    if visible(scene, row.box) then list[#list + 1] = text(scene, row.box) end
+  end
+  return table.concat(list, ",")
+end
+
+test("Settings: the answers are renamed, moved, removed, added and reset in their boxes; a name that cannot be says why and goes back", function()
+  local scene = answersScene()
+  local answers = scene.parts.settings.answers
+  eq(text(scene, answers.head), "ANSWERS")
+  eq(boxes(scene), "Best in slot,Upgrade,Off-spec")
+  eq(text(scene, answers.rows[4].pass), "Pass")
+  eq(scene.game.state(answers.reset).enabled, false)
+  eq(scene.game.state(answers.rows[1].up).enabled, false)
+  eq(scene.game.state(answers.rows[3].down).enabled, false)
+  -- typed over and left: kept
+  answers.rows[2].box:SetFocus()
+  answers.rows[2].box:SetText("Minor upgrade")
+  answers.rows[2].box:ClearFocus()
+  eq(scene.set(), "b=Best in slot,u=Minor upgrade,o=Off-spec")
+  eq(scene.game.state(answers.reset).enabled, true)
+  -- the same name twice: refused with the reason, and the box shows what is kept
+  answers.rows[3].box:SetFocus()
+  answers.rows[3].box:SetText("minor upgrade")
+  answers.rows[3].box:ClearFocus()
+  eq(text(scene, answers.why), "There is an answer minor upgrade already.")
+  eq(boxes(scene), "Best in slot,Minor upgrade,Off-spec")
+  press(scene, answers.rows[3].up)
+  eq(boxes(scene), "Best in slot,Off-spec,Minor upgrade")
+  eq(text(scene, answers.why), "")
+  press(scene, answers.rows[1].down)
+  eq(boxes(scene), "Off-spec,Best in slot,Minor upgrade")
+  -- a new one, its name typed over at once
+  press(scene, answers.add)
+  eq(boxes(scene), "Off-spec,Best in slot,Minor upgrade,New answer")
+  is_true(answers.rows[4].box:HasFocus())
+  answers.rows[4].box:SetText("Greed")
+  press(scene, answers.rows[1].remove) -- (a click elsewhere keeps the name typed first)
+  eq(boxes(scene), "Best in slot,Minor upgrade,Greed")
+  for _ = 1, 2 do
+    press(scene, answers.rows[1].remove)
+  end
+  eq(boxes(scene), "Greed")
+  eq(scene.game.state(answers.rows[1].remove).enabled, false) -- one has to stay
+  press(scene, answers.reset)
+  eq(scene.set(), "b=Best in slot,u=Upgrade,o=Off-spec")
+  eq(boxes(scene), "Best in slot,Upgrade,Off-spec")
+  deep_eq(scene.errors, {})
+end)
+
+test("Settings holds together with six long answers, compact and roomy; a raider has no ANSWERS", function()
+  for _, density in ipairs({ "compact", "roomy" }) do
+    local scene = answersScene(density)
+    local answers = scene.parts.settings.answers
+    for _, name in ipairs({ "MMMMMMMMMMMMMMMM", "Transmog or vend", "Another long one" }) do
+      press(scene, answers.add)
+      local last = answers.rows[#scene.ns.Council.unpackSet(scene.set()) - 1]
+      last.box:SetText(name)
+      last.box:ClearFocus()
+    end
+    eq(scene.game.state(answers.add).enabled, false)
+    answers.rows[1].box:SetText("transmog or vend")
+    answers.rows[1].box:SetFocus()
+    answers.rows[1].box:ClearFocus()
+    is_true(text(scene, answers.why) ~= "")
+    deep_eq(Intact.problems(scene.game, scene.main.frame), {})
+    deep_eq(scene.errors, {})
+  end
+  local raider = setup({ models = { settings = { minimapShown = true, version = "0.0.59" } } })
+  raider.main.open("settings")
+  eq(visible(raider, raider.parts.settings.answers.head), false)
+  eq(boxes(raider), "")
 end)

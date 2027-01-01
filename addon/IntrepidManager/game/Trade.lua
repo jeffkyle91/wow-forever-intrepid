@@ -26,6 +26,8 @@ ns.Game.Trade = Trade
 local WAIT_SHOW = 3 -- seconds the game gets to open the window
 local SETTLE = 0.2 -- seconds after the window shows before the item goes in
 local WAIT_PLACED = 0.6 -- seconds after the click before the slot is read
+local WAIT_AGAIN = 0.4 -- and read again, while it is empty and the game gave no error
+local WAIT_SLOW = 3 -- until so many seconds after the click (a slow server)
 local STAGGER = 0.1 -- seconds between one item and the next (RCLootCouncil leaves the same: they cannot all go in at once)
 local WAIT_CLOSED = 1 -- seconds after the window closes for a late "Trade complete."
 local MAX_RECORDS = 60
@@ -41,6 +43,17 @@ local EVENTS = {
 }
 
 local function round(value) return math.floor(value * 100 + 0.5) / 100 end
+
+-- What two item strings of the same thing share, whatever their link level and other details: the item id, the suffix ("of the Bear")
+-- and the bonus ids. Two items of one id with another suffix are two different things: never traded for each other.
+function Trade.kindOf(item)
+  if type(item) ~= "string" then return nil end
+  local fields = {}
+  for field in string.gmatch(string.match(item, "item:([%-%d:]*)") .. ":", "([^:]*):") do fields[#fields + 1] = field end
+  local kind = (fields[1] or "") .. "/" .. (fields[7] or "")
+  for index = 14, 13 + (tonumber(fields[13]) or 0) do kind = kind .. "/" .. (fields[index] or "") end
+  return kind
+end
 
 function Trade.new(context)
   local out = context.out or print
@@ -107,11 +120,12 @@ function Trade.new(context)
     return ownWindow ~= nil and nameKey(ownWindow) == wanted
   end
 
-  -- The bag and slot of the first item in the bags with this item string (or else the same item id), or nil; and the third value is
-  -- how many bag slots hold this item id. `used` (optional) is a set of "bag:slot" that are taken already by an earlier item.
+  -- The bag and slot of the first item in the bags with this item string (or else one of its kind), or nil; and the third value is
+  -- how many bag slots hold its kind. A slot with one of it that is not locked comes before a stack or a locked one. `used` (optional)
+  -- is a set of "bag:slot" that are taken already by an earlier item.
   function self.locate(item, used)
-    local wanted = ns.Council.itemId(item)
-    local exact, fallback
+    local wanted = Trade.kindOf(item)
+    local found, best
     local holding = 0
     for bag = 0, LAST_BAG do
       local okCount, total = pcall(C_Container.GetContainerNumSlots, bag)
@@ -120,18 +134,17 @@ function Trade.new(context)
           local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
           if ok and type(info) == "table" and info.hyperlink then
             local key = itemKey(info.hyperlink)
-            if key and ns.Council.itemId(key) == wanted then
+            if key and Trade.kindOf(key) == wanted then
               holding = holding + 1
               if not (used and used[bag .. ":" .. slot]) then
-                if key == item then exact = exact or { bag, slot } end
-                fallback = fallback or { bag, slot }
+                local rank = ((info.stackCount or 1) > 1 and 4 or 0) + (info.isLocked and 2 or 0) + (key == item and 0 or 1)
+                if not best or rank < best then found, best = { bag, slot }, rank end
               end
             end
           end
         end
       end
     end
-    local found = exact or fallback
     if found then return found[1], found[2], holding end
   end
 
@@ -159,7 +172,7 @@ function Trade.new(context)
   end
 
   local function sameKey(key, item)
-    return key == item or ns.Council.itemId(key) == ns.Council.itemId(item)
+    return key == item or Trade.kindOf(key) == Trade.kindOf(item)
   end
 
   -- What is in the player's trade slots now: a list of item strings.
@@ -204,7 +217,7 @@ function Trade.new(context)
   local function leftItems(current)
     local now, taken, list = {}, {}, {}
     for _, entry in ipairs(current.placedList) do
-      local id = ns.Council.itemId(entry.item)
+      local id = Trade.kindOf(entry.item)
       if now[id] == nil then
         local _, _, holding = self.locate(entry.item)
         now[id] = holding or 0
@@ -235,6 +248,7 @@ function Trade.new(context)
     if #saved.runs < MAX_RECORDS then saved.runs[#saved.runs + 1] = current.record end
     say(words)
     if current.onResult then current.onResult(result) end
+    if current.onEnd then current.onEnd(result, current.lastError) end
   end
 
   local function firstEmptySlot()
@@ -246,7 +260,7 @@ function Trade.new(context)
 
   local function sameItem(link, item)
     local key = itemKey(link)
-    return key ~= nil and (key == item or ns.Council.itemId(key) == ns.Council.itemId(item))
+    return key ~= nil and sameKey(key, item)
   end
 
   -- Say that the items are in the window, and tell whoever asked.
@@ -260,8 +274,19 @@ function Trade.new(context)
     if callback then callback(current.partial and "partial" or "placed", n) end
   end
 
-  -- An item could not be added. With nothing in the window yet the run ends; with some items in, they stay and the rest is told.
-  local function failed(current, result, words)
+  local place
+
+  -- An item could not be added: the next one is tried (one the game refuses must not hold back the others), unless `last`. With
+  -- nothing in the window after them all the run ends; with some items in, they stay and the rest is told.
+  local function failed(current, result, words, last)
+    if not last and current.index < #current.entries then
+      say(words)
+      current.partial = result
+      current.record.partial = result
+      current.index = current.index + 1
+      C_Timer.After(STAGGER, function() place(current) end)
+      return
+    end
     if #current.placedList == 0 then return finish(current, result, words) end
     current.partial = result
     current.record.partial = result
@@ -270,12 +295,12 @@ function Trade.new(context)
   end
 
   -- The next item goes in: pick it up from its bag slot, click an empty trade slot, read the slot; then the one after it.
-  local function place(current)
+  place = function(current)
     if run ~= current or current.closing then return end
     current.waiting = nil
     local entry = current.entries[current.index]
     local slot = firstEmptySlot()
-    if not slot then return failed(current, "no free slot", "all six trade slots are taken. Make room, then try again.") end
+    if not slot then return failed(current, "no free slot", "all six trade slots are taken. Make room, then try again.", true) end
     -- The item may have moved since it was found.
     local ok, info = pcall(C_Container.GetContainerItemInfo, entry.bag, entry.slot)
     if not (ok and type(info) == "table" and sameItem(info.hyperlink, entry.item)) then
@@ -284,6 +309,11 @@ function Trade.new(context)
       entry.bag, entry.slot = bag, bagSlot
       current.used[bag .. ":" .. bagSlot] = true
       ok, info = pcall(C_Container.GetContainerItemInfo, bag, bagSlot)
+    end
+    if ok and type(info) == "table" and (info.stackCount or 1) > 1 then
+      -- (an award is for one: the whole stack would go)
+      step("stack", false, info.stackCount)
+      return failed(current, "stack", tostring(info.hyperlink) .. " is a stack of " .. info.stackCount .. ": split one off into its own bag slot, or hand it over yourself.")
     end
     if ok and type(info) == "table" and info.isLocked then
       step("locked", false, nil)
@@ -302,12 +332,16 @@ function Trade.new(context)
     step("click", clicked, clicked and nil or string.sub(tostring(why), 1, 60))
     if current.blocked then
       pcall(ClearCursor)
-      return failed(current, "blocked", "the game blocked the click on the trade slot (" .. tostring(current.blocked) .. ").")
+      return failed(current, "blocked", "the game blocked the click on the trade slot (" .. tostring(current.blocked) .. ").", true)
     end
-    C_Timer.After(WAIT_PLACED, function()
+    local clickedAt = GetTime()
+    current.lastError = nil
+    local function look()
       if run ~= current then return end
       local linked, link = pcall(GetTradePlayerItemLink, slot)
       local placed = linked and link ~= nil and sameItem(link, entry.item)
+      -- (a slow server shows it later: an item that went in unseen would be traded and never marked as given)
+      if not placed and open and not current.lastError and GetTime() - clickedAt < WAIT_SLOW then return C_Timer.After(WAIT_AGAIN, look) end
       step("placed", placed, slot)
       if GetCursorInfo() then pcall(ClearCursor) end
       if not placed then
@@ -322,7 +356,8 @@ function Trade.new(context)
         reportPlaced(current)
         -- The run stays open until the window closes, to see whether the trade went through.
       end
-    end)
+    end
+    C_Timer.After(WAIT_PLACED, look)
   end
 
   -- The window is open (it was, or it just opened): wait a moment for it to settle, then place the item.
@@ -420,7 +455,8 @@ function Trade.new(context)
   -- Give items: an item string or a list of them (six at most go into one window). options.unit (a unit token: "target", "party2",
   -- "raid7"), options.label (who, for the chat), options.onResult(result, count) (called with "placed" when the items are in the
   -- window, "partial" when only some are, or with the reason none is), options.onCompleted(given) when the trade went through, with
-  -- the list of the item strings that left. Returns true when it started.
+  -- the list of the item strings that left, options.onEnd(result, error) once when the run is over ("completed", "cancelled", "no
+  -- window" and the other reasons; error: the game's own error text, when it gave one). Returns true when it started.
   function self.give(items, options)
     options = options or {}
     if type(items) == "string" then items = { items } end
@@ -447,6 +483,23 @@ function Trade.new(context)
       end
       items, carried = fresh, run
     end
+    -- Nobody follows the open window, but some of these items are in it already (put in by hand, or shown too late by the game): they
+    -- are part of this trade too.
+    local adopted = {}
+    if open and not run then
+      local pool, fresh = windowItems(), {}
+      for _, item in ipairs(items) do
+        local at
+        for i, key in ipairs(pool) do at = at or (sameKey(key, item) and i) end
+        if at then
+          table.remove(pool, at)
+          adopted[#adopted + 1] = { item = item }
+        else
+          fresh[#fresh + 1] = item
+        end
+      end
+      items = fresh
+    end
     if run and run.placed then finish(run, "left open", "the earlier item is still in the open window.") end
     if run then
       say("still busy with the last one.")
@@ -461,14 +514,18 @@ function Trade.new(context)
       local bag, slot, holding = self.locate(item, used)
       if bag then
         used[bag .. ":" .. slot] = true
-        local id = ns.Council.itemId(item)
+        local id = Trade.kindOf(item)
         if before[id] == nil then before[id] = holding end
         entries[#entries + 1] = { item = item, bag = bag, slot = slot }
       else
         missing = missing + 1
       end
     end
-    if #entries == 0 then
+    for _, entry in ipairs(adopted) do
+      local id = Trade.kindOf(entry.item)
+      if before[id] == nil then before[id] = select(3, self.locate(entry.item)) or 0 end
+    end
+    if #entries == 0 and #adopted == 0 then
       say(#items <= 1 and "that item is not in your bags." or "none of those items is in your bags.")
       return false
     end
@@ -479,10 +536,10 @@ function Trade.new(context)
     end
     local waiting = #items - missing - #entries
     if waiting > 0 then say("only six items fit in one trade: " .. waiting .. " more wait for the next one.") end
-    local record = { at = round(GetTime()), item = ns.Council.itemId(entries[1].item), count = #entries, steps = {}, events = {}, windowWasOpen = open }
+    local record = { at = round(GetTime()), item = ns.Council.itemId((entries[1] or adopted[1]).item), count = #entries + #adopted, steps = {}, events = {}, windowWasOpen = open }
     run = {
       entries = entries, index = 1, placedList = {}, used = used, before = before, record = record, started = GetTime(),
-      label = options.label, unit = options.unit, onResult = options.onResult, onCompleted = options.onCompleted,
+      label = options.label, unit = options.unit, onResult = options.onResult, onCompleted = options.onCompleted, onEnd = options.onEnd,
     }
     if carried then
       for _, entry in ipairs(carried.placedList) do run.placedList[#run.placedList + 1] = entry end
@@ -499,6 +556,16 @@ function Trade.new(context)
     end
     local current = run
     step("locate", true, nil)
+    if #adopted > 0 then
+      for _, entry in ipairs(adopted) do run.placedList[#run.placedList + 1] = entry end
+      run.placed = true
+      step("adopted", true, #adopted)
+      snapshot()
+      if #entries == 0 then
+        reportPlaced(current)
+        return true
+      end
+    end
     if open then
       windowReady(current)
       return true
@@ -537,13 +604,24 @@ function Trade.new(context)
   end
 
   function self.isOpen() return open end
+
+  -- Which of these players the open window is with ({ { name, unit }, ... }), or nil: only when the game says so itself.
+  function self.openWith(players)
+    if not open then return nil end
+    for _, player in ipairs(players) do
+      if partner(player.name, player.unit) == "same" then return player end
+    end
+    return nil
+  end
   function self.running() return run ~= nil end
 
   -- Is this item string part of the trade under way (on its way into the window, or in it)?
   function self.holds(item)
     if not run then return false end
-    for _, entry in ipairs(run.entries) do
-      if entry.item == item then return true end
+    for _, list in ipairs({ run.entries, run.placedList }) do
+      for _, entry in ipairs(list) do
+        if entry.item == item then return true end
+      end
     end
     return false
   end

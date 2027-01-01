@@ -1,21 +1,23 @@
 -- Intrepid Manager: the main window (/im or /im show, the minimap button, a key of the player's choice). One window with a tab for
--- each part of the addon, along the bottom: Loot session, History, Priorities, Raid Desk, Group and Settings. Frames only: it shows the models it
--- is given and calls the callbacks it was given.
+-- each part of the addon, along the bottom: Loot session, History, Priorities, Assignments, Raid Desk, Group and Settings. Frames only:
+-- it shows the models it is given and calls the callbacks it was given.
 --
--- The loot session panel (ui/SessionPanel), the loot history (ui/HistoryWindow) and the version list (ui/VersionWindow) are the
--- addon's own windows, docked in the pages of their tabs: main.dock(id) is what kit.window needs for that. The Raid Desk page, the
--- council beside the version list, and the Settings page are built here. "Answer window" and "Voting window", bottom right on every
--- tab, open those two windows again (they also open by themselves during a session); when there is nothing to show, a short line left
+-- The loot session panel (ui/SessionPanel), the loot history (ui/HistoryWindow), the assignments (ui/AssignWindow) and the version list
+-- (ui/VersionWindow) are the addon's own windows, docked in the pages of their tabs: main.dock(id) is what kit.window needs for that. The
+-- Raid Desk page, the council beside the version list, and the Settings page are built here. "Answer window" and "Voting window", bottom
+-- right on every tab, open those two windows again (they also open by themselves during a session); when there is nothing to show, a short line left
 -- of them says so (main.say). No line explains a tab: the loot owner wants no text that only says what a control does (2026-11-16).
 --
 -- Who sees which tab (the loot owner's decisions 1b and 2a of 2026-11-16): Loot session and Raid Desk are the loot master's tools, shown
 -- only when callbacks.audience() says lootMaster (the guild rank the council starts at or higher, or a session of their own); everyone
 -- sees History, Group and Settings. Priorities (ADDON-004 as proposed) shows unless callbacks.audience() says priorities = false
--- (core/PriorityView.access: who sees the guild's priorities is the maintainer's decision). The tabs that show sit side by side from the left. A raider's window opens on History; the tab
--- kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
+-- (core/PriorityView.access: who sees the guild's priorities is the maintainer's decision). Assignments is everyone's, and shows unless
+-- callbacks.audience() says assignments = false (its files are new in 0.0.61: until the game is restarted). The tabs that show sit
+-- side by side from the left. A raider's window opens on History; the tab kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
 -- shows (the sample windows).
 --
--- The window has one size: the largest page (the loot history) plus the bar at the bottom; smaller pages sit at the top left. The tab picked last is kept in settings.mainTab and the window opens on it.
+-- The window has one size: the largest page plus the bar at the bottom; smaller pages sit at the top left. The tab picked last is kept in
+-- settings.mainTab and the window opens on it.
 --
 --   local main = ns.UI.MainWindow.new(kit, callbacks, { settings = IntrepidManagerDB.settings })
 --   local panel = ns.UI.SessionPanel.new(kit, panelCallbacks, { dock = main.dock("session") })   -- and the others
@@ -32,17 +34,20 @@
 --                     drops = { zones, recent } (zones in the drop log, and of them those seen in the last 7 days) }
 --   importNight(), exportAwards(), drops()   the three buttons of the Raid Desk tab
 --   prioritiesModel(state) the Priorities tab: { headline = "Copied 2 hours ago: 87 priorities." (core/PriorityView.headline),
+--                     test = true (the sync test's test copy shows: the headline, which says TEST, is orange),
 --                     view = core/PriorityView.rows's answer for `state` }, state being the window's choices as PriorityView.rows
 --                     takes them ({ zone, mine, hide, collapsed, during, openAll }); the window keeps them in settings.priorities
 --                     (core/PriorityView.prefs)
 --   councilModel()    the council beside the version list: { rank, names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil }
 --   settingsModel()   the Settings tab: { minimapShown, version, quick } (the council rank is fixed in the addon: the Group tab shows
 --                     it); quick = { on, choice ("night", "date" or "practice"), label (Custom's name) } for the loot master, nil for
---                     anyone else (Quick Session Mode does not show)
+--                     anyone else (Quick Session Mode does not show); answers = the session's answersModel, for the loot master only
+--   editAnswers(action, code, value)  an edit of ANSWERS ("rename", "move", "remove", "add" or "reset"): nil, or why it was refused
 --   minimap(shown)    the box "Show the minimap button" was ticked or cleared
 --   quickReset()      Quick Session Mode's Reset
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
 --   voting()          "Voting window": the same
+--   testMode()        "Test mode" on the Group tab, which shows only when audience() says testMode = true
 --   audience()        { lootMaster = true or false, priorities = true or false }: whether the loot master's tabs show, and the
 --                     Priorities tab (missing: it shows) (asked when the window opens, a tab is
 --                     picked, or main.refreshTabs() is called)
@@ -66,6 +71,7 @@ MainWindow.TABS = {
   { id = "session", title = "Loot session", lootMaster = true },
   { id = "history", title = "History" },
   { id = "priorities", title = "Priorities", priorities = true },
+  { id = "assign", title = "Assignments", assignments = true },
   { id = "desk", title = "Raid Desk", lootMaster = true },
   { id = "group", title = "Group" },
   { id = "settings", title = "Settings" },
@@ -77,7 +83,8 @@ function MainWindow.visibleTabs(audience)
   for _, spec in ipairs(MainWindow.TABS) do
     local master = not spec.lootMaster or audience == nil or audience.lootMaster
     local priorities = not spec.priorities or audience == nil or audience.priorities ~= false
-    if master and priorities then list[#list + 1] = spec end
+    local assignments = not spec.assignments or audience == nil or audience.assignments ~= false
+    if master and priorities and assignments then list[#list + 1] = spec end
   end
   return list
 end
@@ -90,6 +97,7 @@ local HELP_LINE = "/im help lists the typed commands."
 -- game has no icon for (game/CouncilSession's too), and why the list is empty (core/PriorityView.rows's `empty`).
 MainWindow.HIDE = "Hide completed & unassigned"
 MainWindow.MINE = "Only mine"
+MainWindow.NEW_ANSWER = "New answer" -- until its name is typed over
 MainWindow.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
 MainWindow.EMPTY_WHY = {
   mine = "You are on none of these lists.",
@@ -176,12 +184,12 @@ function MainWindow.new(kit, callbacks, options)
   -- the numbers everything else is placed by
   local pad, gap, header = m.pad, m.gap, m.header
   local roomy = m.name == "roomy"
-  local tabWidth, tabHeight = roomy and 108 or 88, m.button + 4
+  local tabWidth, tabHeight = roomy and 108 or 86, m.button + 4
   local buttonWidth = roomy and 128 or 104
   local topHeight = 0 -- (the pages start right under the title)
   local barHeight = gap + tabHeight + pad -- the tabs and the two buttons
-  -- (room for the tabs, the two buttons and the line a button writes: the Priorities tab made six, 2026-11-21)
-  local messageRoom = roomy and 230 or 210
+  -- (room for the tabs, the two buttons and the line a button writes: the Assignments tab made seven, 2026-12-28)
+  local messageRoom = roomy and 230 or 200
   local minWidth = pad * 2 + #MainWindow.TABS * tabWidth + (#MainWindow.TABS - 1) * 2 + gap * 4 + buttonWidth * 2 + gap + messageRoom
   local minHeight = 300
 
@@ -348,7 +356,8 @@ function MainWindow.new(kit, callbacks, options)
   -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground, each
   -- with its tag at the right end as the Raid Desk labels it (PriorityView.tag: RECEIVED, DONE in the muted color; TOP PICK or
   -- NEXT UP in gold, with the next line's number). The addon adds the date the copy gives after RECEIVED; the Raid Desk's list
-  -- shows none.
+  -- shows none. Under the lines, in the muted color, the awards outside the list as the Raid Desk shows them
+  -- (PriorityView.outsideText: "Also received outside the list: Jorren Ashvale (Roll, Nov 28)"), wrapped, and scrolled with them.
   -- The zone, the closed headings and both checkboxes are kept in settings.priorities (PriorityView.prefs); while Only mine is on
   -- every heading starts open, and what is closed then lasts until it is turned off (PriorityView's collapse scope).
   local function buildPriorities(page, pageWidth, pageHeight)
@@ -436,10 +445,13 @@ function MainWindow.new(kit, callbacks, options)
     local lines = kit.scrollList(page, rightWidth, pageHeight - linesTop - pad)
     lines.frame:SetPoint("TOPLEFT", rightX, -linesTop)
     kit.fill(lines.frame, colors.panelAlt)
+    local outsideWidth = lineWidth - gap * 2
+    local outside = kit.label(lines.content, "", { color = colors.muted, width = outsideWidth, wrap = true })
+    outside:SetJustifyV("TOP")
     local itemRows, lineRows = {}, {}
     parts.priorities = { headline = headline, zone = zoneDrop, collapse = collapseButton, expand = expandButton, hide = hideBox,
       mine = mineBox, items = items, itemsEmpty = itemsEmpty, titleIcon = titleIcon, title = title, titleHit = titleHit, note = note,
-      lines = lines, itemRows = itemRows, lineRows = lineRows }
+      lines = lines, outside = outside, itemRows = itemRows, lineRows = lineRows }
 
     -- An item's picture: the game's icon by its id, else the question mark. When the game has no picture for the id yet, it is
     -- asked for the item, and the list is painted again when GET_ITEM_INFO_RECEIVED says the item came.
@@ -704,7 +716,21 @@ function MainWindow.new(kit, callbacks, options)
         entry.ground:SetColorTexture(ground[1], ground[2], ground[3], 1)
       end
       for i = lineCount + 1, #lineRows do lineRows[i].frame:Hide() end
-      lines.setContentHeight(lineCount * m.row)
+      -- under the lines: the awards outside the list, each name cut to a line's room and its "|" doubled
+      local below = item and View.outsideText(item, function(text) return kit.fitAround("", text, "", nameWidth) end) or nil
+      local height = lineCount * m.row
+      outside:ClearAllPoints()
+      outside:SetPoint("TOPLEFT", gap, -(height + gap))
+      outside:SetText(below or "")
+      outside:SetShown(below ~= nil)
+      if below then
+        local ok, textHeight = pcall(function() return outside:GetStringHeight() end)
+        if not (ok and type(textHeight) == "number" and textHeight > 0) then
+          textHeight = m.row * math.ceil(#below * (roomy and 7.5 or 6.5) / outsideWidth)
+        end
+        height = height + gap + math.ceil(textHeight) + gap
+      end
+      lines.setContentHeight(height)
       followTip(nil, item)
     end
 
@@ -719,6 +745,8 @@ function MainWindow.new(kit, callbacks, options)
         during = cs.during, openAll = scope ~= "" }) or {}
       view = type(model.view) == "table" and model.view or View.rows(nil)
       headline:SetText(kit.fit(tostring(model.headline or ""), headlineWidth))
+      local tone = model.test and colors.warn or colors.muted
+      headline:SetTextColor(tone[1], tone[2], tone[3])
       hideBox:SetChecked(prefs.hide == true)
       mineBox:SetChecked(prefs.mine == true)
       local choices = {}
@@ -770,6 +798,10 @@ function MainWindow.new(kit, callbacks, options)
     local width = math.min(pageWidth - x - pad, roomy and 600 or 500)
     local head = line(page, "COUNCIL", x, pad + 2, width, "gold")
     local rankLine = line(page, "", x, pad + header + gap + 2, width, "muted")
+    local testWidth = roomy and 100 or 84
+    local testButton = kit.button(page, "Test mode", { width = testWidth }) -- (for officers: game/TestMode)
+    testButton:SetPoint("TOPLEFT", x + width - testWidth, -pad)
+    testButton:SetScript("OnClick", kit.safe(function() ask("testMode") end))
     local namesHead = line(page, "", x, pad + header * 2 + gap * 3, width, "muted")
     local listTop = pad + header * 3 + gap * 3
     local footTop = pageHeight - pad - header * 2 - gap
@@ -780,11 +812,12 @@ function MainWindow.new(kit, callbacks, options)
     local why = line(page, "", x, footTop, width, "warn")
     local rows = {}
     local nameWidth = width - m.bar - 2 - gap * 2
-    parts.council = { head = head, rank = rankLine, namesHead = namesHead, list = list, why = why, rows = rows }
+    parts.council = { head = head, rank = rankLine, namesHead = namesHead, list = list, why = why, rows = rows, test = testButton }
     painters.group = function()
+      testButton:SetShown((ask("audience") or {}).testMode == true)
       local model = ask("councilModel") or {}
       local heading, rankText, whyText = MainWindow.councilLines(model)
-      rankLine:SetText(kit.fit(rankText, width))
+      rankLine:SetText(kit.fit(rankText, width - testWidth - gap))
       namesHead:SetText(kit.fit(heading, width))
       why:SetText(whyText and kit.fit(whyText, width) or "")
       local names = model.names or {}
@@ -807,15 +840,136 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
-  -- Settings: Quick Session Mode (the loot master's only), the minimap button, the key, the version and the typed commands. (The
+  -- ANSWERS, on the right of the Settings page (the loot master's only): the names of the answers a session asks for, best first: a box
+  -- for each, Up and Down, x, then Pass, which stays; Add answer and Reset. A name is kept with Enter or when the box is left.
+  -- buildAnswers returns place(top) and paint(model) (model: the session's answersModel, or nil to hide it).
+  local function buildAnswers(page, x, width)
+    local step = m.button + 2
+    local upWidth, downWidth, removeWidth = 34, 46, m.button
+    local boxWidth = width - upWidth - downWidth - removeWidth - gap * 5
+    local head = line(page, "ANSWERS", x, 0, width, "gold")
+    local addButton = kit.button(page, "Add answer", { width = 90 })
+    local resetButton = kit.button(page, "Reset", { width = 60 })
+    local why = line(page, "", x, 0, width, "warn")
+    local rows = {}
+    local top, listed = 0, 0
+    local paint -- (below)
+
+    local function edit(action, code, value)
+      local problem = ask("editAnswers", action, code, value)
+      why:SetText(type(problem) == "string" and kit.fit(problem, width) or "")
+      if painters.settings then painters.settings() end
+    end
+    -- the name in the box, when it was changed
+    local function commit(row)
+      if row.code and row.box:GetText() ~= row.label then edit("rename", row.code, row.box:GetText()) end
+    end
+    -- (a click on a button leaves the keyboard in the box: the name typed is kept first)
+    local function leaveBoxes()
+      for _, row in ipairs(rows) do
+        if row.box:HasFocus() then row.box:ClearFocus() end
+      end
+    end
+    local function button(text, size, act)
+      local made = kit.button(page, text, { width = size })
+      made:SetScript("OnClick", kit.safe(function()
+        leaveBoxes()
+        act()
+      end))
+      return made
+    end
+    local function rowAt(i)
+      if rows[i] then return rows[i] end
+      local row = {}
+      row.box = kit.input(page, { width = boxWidth, maxLetters = ns.Council and ns.Council.MAX_CHOICE or 16 })
+      row.box:SetScript("OnEditFocusLost", kit.safe(function() commit(row) end))
+      row.box:SetScript("OnEscapePressed", kit.safe(function(box)
+        box:SetText(row.label or "")
+        box:ClearFocus()
+      end))
+      row.up = button("Up", upWidth, function() edit("move", row.code, -1) end)
+      row.down = button("Down", downWidth, function() edit("move", row.code, 1) end)
+      row.remove = button("x", removeWidth, function() edit("remove", row.code) end)
+      row.pass = line(page, "", x, 0, boxWidth, "muted")
+      rows[i] = row
+      return row
+    end
+    local function place(newTop)
+      top = newTop
+      head:ClearAllPoints()
+      head:SetPoint("TOPLEFT", x, -top)
+      for i, row in ipairs(rows) do
+        local y = top + header + 4 + (i - 1) * step
+        for _, region in ipairs({ row.box, row.up, row.down, row.remove, row.pass }) do region:ClearAllPoints() end
+        row.box:SetPoint("TOPLEFT", x + 6, -(y + math.floor((m.button - m.input) / 2)))
+        row.pass:SetPoint("TOPLEFT", x + 6, -(y + math.floor((m.button - header) / 2)))
+        row.up:SetPoint("TOPLEFT", x + 6 + boxWidth + gap, -y)
+        row.down:SetPoint("TOPLEFT", x + 6 + boxWidth + upWidth + gap * 2, -y)
+        row.remove:SetPoint("TOPLEFT", x + 6 + boxWidth + upWidth + downWidth + gap * 3, -y)
+      end
+      local below = top + header + 4 + listed * step + gap
+      addButton:ClearAllPoints()
+      addButton:SetPoint("TOPLEFT", x, -below)
+      resetButton:ClearAllPoints()
+      resetButton:SetPoint("TOPLEFT", x + 90 + gap, -below)
+      why:ClearAllPoints()
+      why:SetPoint("TOPLEFT", x, -(below + m.button + gap))
+    end
+    function paint(model)
+      listed = model and #model.rows or 0
+      for _, region in ipairs({ head, addButton, resetButton, why }) do region:SetShown(model ~= nil) end
+      for i = 1, listed do
+        local row, choice, isPass = rowAt(i), model.rows[i], model.rows[i].code == "p"
+        row.code, row.label = not isPass and choice.code or nil, choice.label
+        row.pass:SetText(isPass and choice.label or "")
+        for _, region in ipairs({ row.box, row.up, row.down, row.remove }) do region:SetShown(not isPass) end
+        if not isPass and not row.box:HasFocus() then row.box:SetText(choice.label) end
+        row.up:SetEnabled(i > 1)
+        row.down:SetEnabled(i < listed - 1)
+        row.remove:SetEnabled(listed > 2)
+      end
+      for i = listed + 1, #rows do
+        rows[i].code = nil
+        rows[i].pass:SetText("")
+        for _, region in ipairs({ rows[i].box, rows[i].up, rows[i].down, rows[i].remove }) do region:Hide() end
+      end
+      if model then
+        addButton:SetEnabled(model.room == true)
+        resetButton:SetEnabled(model.custom == true)
+      end
+      place(top)
+    end
+    addButton:SetScript("OnClick", kit.safe(function()
+      leaveBoxes()
+      local before = listed
+      edit("add", nil, MainWindow.NEW_ANSWER)
+      if listed > before then -- (the new one is the last before Pass: its name is there to be typed over)
+        rows[listed - 1].box:SetFocus()
+        rows[listed - 1].box:HighlightText()
+      end
+    end))
+    resetButton:SetScript("OnClick", kit.safe(function()
+      leaveBoxes()
+      edit("reset")
+    end))
+    return { place = place, paint = paint, parts = { head = head, rows = rows, add = addButton, reset = resetButton, why = why } }
+  end
+
+  -- Settings: Quick Session Mode and the ignored items (the loot master's only; the items when there are any), the minimap button, the
+  -- key, the version and the typed commands. (The
   -- council rank is not a setting: it is fixed in the addon, and the Group tab shows it.)
-  local function buildSettings(page, width)
+  local function buildSettings(page, width, pageHeight)
     local resetWidth = 90
     local quickHead = line(page, "QUICK SESSION MODE", pad, pad, width, "gold")
     local quickState = line(page, "", pad, pad, width - resetWidth - gap * 2)
     local quickReset = kit.button(page, "Reset", { width = resetWidth })
     local quickText = kit.label(page, MainWindow.QUICK_TEXT, { color = colors.muted, width = width, wrap = true })
     local quickHeight = header + 2 + m.button + gap + header * 2 + gap * 4
+    -- (the lines below it keep to the left half: the answers are on the right)
+    local ignoredWidth = math.min(width, roomy and 420 or 330)
+    local whole = width
+    local answers = buildAnswers(page, pad + ignoredWidth + gap * 6, math.min(whole - ignoredWidth - gap * 6, roomy and 400 or 330))
+    width = ignoredWidth
     local below = {}
     local function at(region, y) below[#below + 1] = { region = region, y = y } end
     local y = 0
@@ -837,7 +991,56 @@ function MainWindow.new(kit, callbacks, options)
     y = y + header + 2
     local helpLine = line(page, HELP_LINE, pad, y, width, "muted")
     at(helpLine, y)
-    parts.settings = { minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
+    y = y + header + gap * 4
+    -- the ignored items, in what is left of the page
+    local ignoredHead = line(page, "IGNORED ITEMS", pad, y, width, "gold")
+    at(ignoredHead, y)
+    y = y + header + 2
+    local ignoredRow = m.itemRow
+    local ignoredShown = math.max(2, math.floor((pageHeight - pad * 2 - quickHeight - y) / ignoredRow))
+    local ignoredList = kit.scrollList(page, ignoredWidth, ignoredShown * ignoredRow)
+    at(ignoredList.frame, y)
+    local ignoredRows = {}
+    local function ignoredAt(i)
+      if ignoredRows[i] then return ignoredRows[i] end
+      local row = { frame = CreateFrame("Frame", nil, ignoredList.content) }
+      row.frame:SetSize(ignoredWidth - m.bar - 2, ignoredRow)
+      row.frame:SetPoint("TOPLEFT", 0, -(i - 1) * ignoredRow)
+      kit.fill(row.frame, i % 2 == 1 and colors.panel or colors.panelAlt)
+      row.icon = kit.icon(row.frame, ignoredRow - 4, 1, nil)
+      row.icon:SetPoint("LEFT", gap, 0)
+      row.nameWidth = ignoredWidth - m.bar - 2 - (ignoredRow - 4) * 2 - gap * 4
+      row.name = kit.label(row.frame, "", { width = row.nameWidth })
+      row.name:SetPoint("LEFT", row.icon, "RIGHT", gap, 0)
+      row.remove = kit.button(row.frame, "x", { width = ignoredRow - 4 })
+      row.remove:SetHeight(ignoredRow - 4)
+      row.remove:SetPoint("RIGHT", -gap, 0)
+      row.remove:SetScript("OnClick", kit.safe(function()
+        if row.id then ask("unignore", row.id) end
+        if painters.settings then painters.settings() end
+      end))
+      ignoredRows[i] = row
+      return row
+    end
+    local function paintIgnored(items)
+      ignoredHead:SetShown(#items > 0)
+      ignoredList.frame:SetShown(#items > 0)
+      for i, item in ipairs(items) do
+        local row = ignoredAt(i)
+        row.id = item.id
+        row.frame:Show()
+        kit.setIcon(row.icon, item.quality or 1, item.icon)
+        local color = ns.UI.Kit.qualityColor(item.quality or 1)
+        row.name:SetText(kit.fit(tostring(item.name), row.nameWidth))
+        row.name:SetTextColor(color[1], color[2], color[3])
+      end
+      for i = #items + 1, #ignoredRows do
+        ignoredRows[i].id = nil
+        ignoredRows[i].frame:Hide()
+      end
+      ignoredList.setContentHeight(#items * ignoredRow)
+    end
+    parts.settings = { answers = answers.parts, ignoredHead = ignoredHead, ignoredList = ignoredList, ignoredRows = ignoredRows, minimap = minimapBox, key = keyLine, version = versionLine, help = helpLine, quickHead = quickHead,
       quickState = quickState, quickReset = quickReset, quickText = quickText }
 
     -- (the sections below Quick Session Mode move up when it does not show)
@@ -848,12 +1051,13 @@ function MainWindow.new(kit, callbacks, options)
         entry.region:SetPoint("TOPLEFT", pad, -(top + entry.y))
       end
       quickReset:ClearAllPoints()
-      quickReset:SetPoint("TOPLEFT", pad + width - resetWidth, -(pad + header + 2))
+      quickReset:SetPoint("TOPLEFT", pad + whole - resetWidth, -(pad + header + 2))
       quickState:ClearAllPoints()
       quickState:SetPoint("TOPLEFT", pad, -(pad + header + 2 + math.floor((m.button - header) / 2)))
       quickText:ClearAllPoints()
       quickText:SetPoint("TOPLEFT", pad, -(pad + header + 2 + m.button + gap))
       for _, region in ipairs({ quickHead, quickState, quickReset, quickText }) do region:SetShown(quickShown) end
+      answers.place(top)
     end
 
     painters.settings = function()
@@ -862,8 +1066,10 @@ function MainWindow.new(kit, callbacks, options)
       versionLine:SetText(kit.fit("Intrepid Manager " .. tostring(model.version or "?") .. ".", width))
       local quick = model.quick
       place(quick ~= nil)
+      paintIgnored(model.ignored or {})
+      answers.paint(model.answers)
       if quick then
-        quickState:SetText(kit.fit(MainWindow.quickLine(quick), width - resetWidth - gap * 2))
+        quickState:SetText(kit.fit(MainWindow.quickLine(quick), whole - resetWidth - gap * 2))
         if quick.on then quickReset:Enable() else quickReset:Disable() end
       end
     end
@@ -911,7 +1117,7 @@ function MainWindow.new(kit, callbacks, options)
     buildDesk(pages.desk, contentWidth)
     buildPriorities(pages.priorities, pageWidth, pageHeight)
     buildCouncil(pages.group, pageWidth, pageHeight)
-    buildSettings(pages.settings, contentWidth)
+    buildSettings(pages.settings, contentWidth, pageHeight)
     self.metrics = { width = pageWidth + 10, height = topHeight + pageHeight + barHeight + 28, pageWidth = pageWidth,
       pageHeight = pageHeight, top = topHeight, bar = barHeight }
   end

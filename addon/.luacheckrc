@@ -66,6 +66,7 @@ read_globals = {
   "GiveMasterLoot",
   "InCombatLockdown",
   "IsEncounterInProgress",
+  "SendChatMessage",
   "IsInGroup",
   "IsInRaid",
   "issecretvalue",
@@ -82,6 +83,7 @@ read_globals = {
   "GetUnitName",
   "InitiateTrade",
   "UnitExists",
+  "CheckInteractDistance",
   "UnitIsConnected",
   "UnitName",
   -- the drop log (game/DropWatch.lua)
@@ -89,7 +91,6 @@ read_globals = {
   "C_Spell",
   "GetInstanceInfo",
   "GetLootRollItemInfo",
-  "GetActiveLootRollIDs",
   "GetLootRollItemLink",
   "GetLootSourceInfo",
   "GetSpellInfo",
@@ -97,13 +98,13 @@ read_globals = {
   "UnitClassification",
   "UnitGUID",
   "UpdateAddOnMemoryUsage", -- /im history stats, behind an existence check
-  -- the group loot test (game/RollTest.lua) and the guild run of the message test (net/MsgTest.lua)
+  -- the roll part of Test mode (game/RollTest.lua) and the guild run of the message test (net/MsgTest.lua)
   "C_Loot",
-  "ConfirmLootRoll",
   "GetOptOutOfLoot",
   "IsInGuild",
   "RollOnLoot",
-  "SetOptOutOfLoot",
+  "UnitGroupRolesAssigned",
+  "UnitIsGroupAssistant",
   "UnitIsGroupLeader",
   -- the minimap button (ui/MinimapButton.lua)
   "Minimap",

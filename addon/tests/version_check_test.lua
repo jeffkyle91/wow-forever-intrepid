@@ -11,6 +11,7 @@ local function member(world, name, version, class)
   local game = UI.new()
   local joined = world.join(game, name)
   joined.class = class
+  joined.guild = { name = "Test Guild", rank = "Member", index = 4 }
   local ns = {}
   load_core(ns, "Names", "Council", "Votes", "Version")
   game.load("IntrepidManager/net/CouncilWire.lua", ns)

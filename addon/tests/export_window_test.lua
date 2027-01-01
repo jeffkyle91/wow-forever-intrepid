@@ -20,6 +20,7 @@ local function setup(options)
   })
   scene.window = ns.UI.ExportWindow.new(scene.kit, {
     everything = function(on) scene.calls[#scene.calls + 1] = { "everything", on } end,
+    next = function() scene.calls[#scene.calls + 1] = { "next" } end,
     done = function() scene.calls[#scene.calls + 1] = { "done" } end,
   })
   scene.parts = scene.window.parts
@@ -91,6 +92,7 @@ test("a new window is closed and says there is nothing to export; Select all wai
   eq(text(scene, scene.parts.heading), "AWARDS STRING")
   eq(text(scene, scene.parts.doneButton), "Done")
   eq(text(scene, scene.parts.selectButton), "Select all")
+  eq(scene.game.state(scene.parts.nextButton).shown, false) -- (only when awards did not fit)
   eq(scene.game.state(scene.parts.doneButton).templates[1], "UIPanelButtonTemplate") -- the red one
   eq(scene.game.state(scene.parts.selectButton).templates[1], "UIPanelButtonGrayTemplate")
 end)
@@ -248,11 +250,23 @@ test("nothing sticks out and no two controls overlap: compact, roomy, flat, in e
   end
 end)
 
-test("awards that did not fit are said first, in orange: this string is not all of them", function()
+test("awards that did not fit are said first, in orange: this string is not all of them, and Next gives the next one", function()
   local scene = setup()
   scene.window.open(vm({ everything = true, count = 240, left = 75, sessionOpen = true }))
-  eq(text(scene, scene.parts.warning), "75 more didn't fit: import this one, copy a new night, then export again.")
+  eq(text(scene, scene.parts.warning), "75 more didn't fit: import this one, then press Next.")
   isColor(scene, scene.parts.warning, "warn")
+  is_true(scene.game.state(scene.parts.nextButton).shown ~= false)
+  eq(text(scene, scene.parts.nextButton), "Next")
+  eq(text(scene, scene.parts.heading), "AWARDS STRING")
+  press(scene, scene.parts.nextButton)
+  deep_eq(scene.calls, { { "next" } })
+  -- the second string, the last: no Next, and the heading counts it
+  scene.window.update(vm({ everything = true, count = 75, left = 0, part = 2 }))
+  eq(scene.game.state(scene.parts.nextButton).shown, false)
+  eq(text(scene, scene.parts.heading), "AWARDS STRING 2")
+  eq(text(scene, scene.parts.warning), "")
+  scene.window.open(vm())
+  eq(text(scene, scene.parts.heading), "AWARDS STRING")
   eq(scene.ns.UI.ExportWindow.warning({ left = 0, sessionOpen = true }), "A loot session is open: awards given from now on are not in this string.")
   eq(scene.ns.UI.ExportWindow.warning({}), "")
 end)

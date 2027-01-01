@@ -33,11 +33,12 @@ KNOWN = ["id", "rev"]
 PLAYER = ["k", "id", "name", "surname", "class", "role", "main", "locked"]
 BOSS = ["npcId", "name", "zoneId"]
 ZONE = ["zoneId", "name"]
-PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
+PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines", "outside", "outsideMore"]
 LINE = ["k", "name", "text", "awarded", "awardedAt", "done"]
+OUTSIDE = ["toId", "to", "decision", "awardedAt"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
 AWARD = ["id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
-         "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status"]
+         "priority", "encounter", "npcId", "zoneId", "label", "master", "note", "delivery", "status"]
 DELIVERY = ["state", "at", "how"]
 # The drops string (section 14), in the order IntrepidManager/core/Drops.lua writes it.
 DROPS = ["schema", "id", "at", "by", "journal", "zones"]
@@ -79,7 +80,9 @@ def canonical(kind, model):
             out["zones"] = [ordered(z, ZONE, f"zones[{i}]") for i, z in enumerate(out["zones"])]
         out["priorities"] = [
             dict(ordered(p, PRIORITY, f"priorities[{i}]"),
-                 lines=[ordered(line, LINE, f"priorities[{i}].lines[{j}]") for j, line in enumerate(p.get("lines", []))])
+                 lines=[ordered(line, LINE, f"priorities[{i}].lines[{j}]") for j, line in enumerate(p.get("lines", []))],
+                 **({"outside": [ordered(entry, OUTSIDE, f"priorities[{i}].outside[{j}]")
+                                 for j, entry in enumerate(p["outside"])]} if "outside" in p else {}))
             for i, p in enumerate(out.get("priorities", []))
         ]
         return out
@@ -339,6 +342,17 @@ def top_level(ok, what):
         raise ReadError("E_PAYLOAD", what)
 
 
+MAX_OUTSIDE = 60  # awards outside a priority's list a reader takes (draft 9: the Raid Desk writes at most 5)
+DECISIONS = ("council", "roll", "other")
+
+
+def outside_ok(entry):
+    """An award outside a priority's list (draft 9): who received it (as the Raid Desk shows the name), their roster id, how it
+    was decided and its date, the last three optional."""
+    return (isinstance(entry, dict) and is_text(entry.get("to"), 121) and optional(entry.get("toId"), is_id)
+            and entry.get("decision") in (None, *DECISIONS) and optional(entry.get("awardedAt"), is_calendar_date))
+
+
 def check_night(m):
     top_level(is_id(m.get("id")) and is_int(m.get("at")) and is_text(m.get("by"), 60), "header")
     top_level(is_int(m.get("phase")) and m["phase"] >= 0, "phase")
@@ -432,11 +446,28 @@ def check_night(m):
             if "text" in line or line.get("awarded") is not True or not is_calendar_date(line["awardedAt"]):
                 errors.append(f"{pid}/line:{n}")
                 del line["awardedAt"]
+        # The awards outside the list (draft 9) only say who else received the item: a wrong one is left out with the row error
+        # "<id>/outside:<n>"; an `outside` that is not a list of at most 60, or an `outsideMore` that is not a whole number from 1,
+        # is left out whole ("<id>/outside", "<id>/outsideMore"). The priority stays.
+        if p.get("outside") is not None:
+            if not isinstance(p["outside"], list) or len(p["outside"]) > MAX_OUTSIDE:
+                errors.append(f"{pid}/outside")
+                del p["outside"]
+            else:
+                kept = [entry for entry in p["outside"] if outside_ok(entry)]
+                errors += [f"{pid}/outside:{n}" for n, entry in enumerate(p["outside"], 1) if not outside_ok(entry)]
+                if len(kept) < len(p["outside"]):
+                    if kept:
+                        p["outside"] = kept
+                    else:
+                        del p["outside"]
+        if p.get("outsideMore") is not None and not (is_int(p["outsideMore"]) and p["outsideMore"] >= 1):
+            errors.append(f"{pid}/outsideMore")
+            del p["outsideMore"]
     return errors
 
 
 PSEUDO = ("disenchant", "guild-bank")
-DECISIONS = ("council", "roll", "other")
 
 
 def check_awards(m):
@@ -467,6 +498,10 @@ def check_awards(m):
               and optional(a.get("priority"), is_id) and is_text(a.get("encounter"), 120, required=False)
               and optional(a.get("npcId"), is_game_id) and optional(a.get("zoneId"), is_game_id)
               and is_text(a.get("label"), 60, required=False)
+              # The loot master who made the award (draft 9): when present, 1 to 60 characters, never blank.
+              and optional(a.get("master"), lambda v: is_text(v, 60))
+              # A test award of the addon's sync test (draft 10): `test` is true or absent (false is absent, section 3).
+              and is_true(a.get("test"))
               and is_text(a.get("note"), 500, required=False) and delivery_ok and a.get("status") in (None, "removed"))
         if not ok:
             errors.append(aid)
@@ -964,6 +999,10 @@ def cases():
         m["awards"][4]["label"] = "x" * 61                         # a label over 60 characters (draft 5)
     case("ok-row-errors", "awards", string_for("awards", mutated("awards-small", broken_awards)), "OK",
          ["s-tpt2u0-q4tz-2", "s-tpt55c-j7wd-2", "s-tpg4mo-k3p9-2", "award:6", "s-tpt55c-j7wd-9"])
+    # `"test":false` (draft 10) is the same as no `test` (section 3): a real award, read as the good string reads.
+    test_false = encode_json(canonical("awards", awards)).replace('"id":"s-tpt2u0-q4tz-1",', '"id":"s-tpt2u0-q4tz-1","test":false,', 1)
+    assert '"test":false' in test_false
+    case("ok-test-false", "awards", raw_envelope("awards", test_false), "OK", sameAs="awards-small")
 
     # The drops string (section 14): the app's drop list import reads every string it finds, as the awards importer does.
     drops = load("drops-small")
@@ -1159,6 +1198,8 @@ A1, A2, A3, A4, A5 = ("s-tpt2u0-q4tz-1", "s-tpt2u0-q4tz-2", "s-tpt55c-j7wd-1", "
 def night_content_cases():
     """(name, edits, expect) on night-small: E_PAYLOAD when a top-level field is wrong, else the row errors."""
     lines = ["priorities", 3, "lines", 1]
+    outside = ["priorities", 1, "outside"]
+    outside1 = outside + [1]
     return [
         # The header and the lists: a wrong one means nothing in the string can be trusted.
         ("id-invalid", [put(["id"], "has space")], PAYLOAD),
@@ -1336,6 +1377,41 @@ def night_content_cases():
                                       put(lines + ["awardedAt"], "2026-11-28")], ["pr-blade/line:1", "pr-typed/line:1"]),
         ("line-awardedat-on-a-skipped-priority", [put(["priorities", 1, "lines", 1, "awardedAt"], "x"),
                                                   put(["priorities", 1, "lines", 2, "k"], 99)], ["pr-blade"]),
+        # The awards outside a list (draft 9) only say who else received the item: a wrong one is left out with a row error, and a
+        # wrong list or count is left out whole; the priority stays.
+        ("outside-missing", [drop(outside)], []),
+        ("outside-empty", [put(outside, [])], []),
+        ("outside-to-121", [put(outside1 + ["to"], long(121))], []),
+        ("outside-to-122", [put(outside1 + ["to"], long(122))], ["pr-blade/outside:1"]),
+        ("outside-to-blank", [put(outside1 + ["to"], "  ")], ["pr-blade/outside:1"]),
+        ("outside-to-missing", [drop(outside1 + ["to"])], ["pr-blade/outside:1"]),
+        ("outside-to-number", [put(outside1 + ["to"], 5)], ["pr-blade/outside:1"]),
+        ("outside-to-nul", [put(outside1 + ["to"], "Tobin\u0000Ashvale")], ["pr-blade/outside:1"]),
+        ("outside-toid-missing", [drop(outside1 + ["toId"])], []),
+        ("outside-toid-invalid", [put(outside1 + ["toId"], "bad id")], ["pr-blade/outside:1"]),
+        ("outside-decision-missing", [drop(outside1 + ["decision"])], []),
+        ("outside-decision-unknown", [put(outside1 + ["decision"], "epgp")], ["pr-blade/outside:1"]),
+        ("outside-decision-capitalized", [put(outside1 + ["decision"], "Roll")], ["pr-blade/outside:1"]),
+        ("outside-awardedat-missing", [drop(outside1 + ["awardedAt"])], []),
+        ("outside-awardedat-leap-day", [put(outside1 + ["awardedAt"], "2024-02-29")], []),
+        ("outside-awardedat-not-a-day", [put(outside1 + ["awardedAt"], "2026-02-30")], ["pr-blade/outside:1"]),
+        ("outside-awardedat-other-form", [put(outside1 + ["awardedAt"], "11/25/2026")], ["pr-blade/outside:1"]),
+        ("outside-entry-not-an-object", [put(outside + [2], "Garrick Vole")], ["pr-blade/outside:2"]),
+        ("outside-two-wrong", [put(outside1 + ["to"], ""), add(outside, {"to": "Pell", "decision": "Roll"})],
+         ["pr-blade/outside:1", "pr-blade/outside:3"]),
+        ("outside-not-a-list", [put(outside, {"to": "Garrick Vole"})], ["pr-blade/outside"]),
+        ("outside-text", [put(outside, "Garrick Vole")], ["pr-blade/outside"]),
+        ("outside-60", [put(outside, [{"to": "Garrick Vole"}] * 60)], []),
+        ("outside-61", [put(outside, [{"to": "Garrick Vole"}] * 61)], ["pr-blade/outside"]),
+        ("outside-on-a-name-only-priority", [put(["priorities", 3, "outside"], [{"to": "Pell", "decision": "other"}])], []),
+        ("outsidemore-5", [put(["priorities", 1, "outsideMore"], 5)], []),
+        ("outsidemore-zero", [put(["priorities", 1, "outsideMore"], 0)], ["pr-blade/outsideMore"]),
+        ("outsidemore-fraction", [put(["priorities", 1, "outsideMore"], 1.5)], ["pr-blade/outsideMore"]),
+        ("outsidemore-text", [put(["priorities", 1, "outsideMore"], "5")], ["pr-blade/outsideMore"]),
+        ("outsidemore-without-outside", [drop(outside), put(["priorities", 1, "outsideMore"], 3)], []),
+        ("outside-and-outsidemore-wrong", [put(outside, 5), put(["priorities", 1, "outsideMore"], -2)],
+         ["pr-blade/outside", "pr-blade/outsideMore"]),
+        ("outside-on-a-skipped-priority", [put(outside1 + ["to"], ""), put(["priorities", 1, "lines", 2, "k"], 99)], ["pr-blade"]),
         # Several at once.
         ("several-rows-wrong", [put(["raid", "date"], "soon"), put(["roster", 3, "name"], ""), put(["bosses", 2, "npcId"], 0),
                                 put(["priorities", 3, "item"], "")], ["boss:2", "pr-typed", "raid", "roster:3"]),
@@ -1399,6 +1475,16 @@ def awards_content_cases():
         ("award-encounter-blank", [put(["awards", 1, "encounter"], "")], []),
         ("award-npcid-zero", [put(["awards", 1, "npcId"], 0)], [A1]),
         ("award-zoneid-zero", [put(["awards", 1, "zoneId"], 0)], [A1]),
+        ("award-master-60", [put(["awards", 1, "master"], long(60))], []),
+        ("award-master-61", [put(["awards", 1, "master"], long(61))], [A1]),
+        ("award-master-blank", [put(["awards", 1, "master"], "  ")], [A1]),
+        ("award-master-not-text", [put(["awards", 1, "master"], 7)], [A1]),
+        ("award-master-missing", [drop(["awards", 1, "master"])], []),
+        # `test` (draft 10): true or absent. The content checks pass a test award; the importer then skips it (section 6.3).
+        ("award-test-true", [put(["awards", 1, "test"], True)], []),
+        ("award-test-text", [put(["awards", 1, "test"], "true")], [A1]),
+        ("award-test-number", [put(["awards", 1, "test"], 1)], [A1]),
+        ("award-test-object", [put(["awards", 1, "test"], {})], [A1]),
         ("award-note-501", [put(["awards", 1, "note"], long(501))], [A1]),
         ("award-note-500", [put(["awards", 1, "note"], long(500))], []),
         ("award-delivery-missing", [drop(["awards", 1, "delivery"])], [A1]),
@@ -1584,7 +1670,9 @@ def verify():
 # Measurement: synthetic data shaped like a real night (invented names; ids shaped like the app's)
 # ---------------------------------------------------------------------------------------------------------
 
-def synthetic_night(items, roster_size=60, lines_per_item=8, known=20, seed=1):
+def synthetic_night(items, roster_size=60, lines_per_item=8, known=20, seed=1, outside=(4, 1)):
+    """outside = (every, count): every `every`-th item has `count` awards outside its list (draft 9); with more than 5, the
+    newest 5 and outsideMore, as Copy for addon writes them."""
     rng = random.Random(seed)
     letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
     fid = lambda: "".join(rng.choice(letters) for _ in range(20))  # Firestore ids are 20 characters
@@ -1609,6 +1697,16 @@ def synthetic_night(items, roster_size=60, lines_per_item=8, known=20, seed=1):
                     "encounter": boss["name"], "npcId": boss["npcId"], "zoneId": boss["zoneId"], "lines": lines}
         if i % 3 == 0:
             priority["note"] = "Tanks first, then whoever attends most."
+        every, count = outside
+        if count > 0 and i % every == 0:
+            entries = []
+            for n in range(count):
+                who = roster[(i * 7 + n) % roster_size]
+                entries.append({"toId": who["id"], "to": f"{who['name']} {who['surname']}", "decision": "roll",
+                                "awardedAt": f"2026-11-{n % 28 + 1:02d}"})
+            priority["outside"] = entries[-5:]
+            if count > 5:
+                priority["outsideMore"] = count - 5
         priorities.append(priority)
     return {"schema": 1, "id": "n-" + fid()[:12], "at": 1796866200, "by": "RaidDesk/2026.12.09", "phase": 0,
             "known": [{"id": f"s-tpt2u0-{fid()[:4].lower()}-{n}", "rev": 1796866200 + n} for n in range(1, known + 1)],
@@ -1624,16 +1722,19 @@ def synthetic_awards(count, seed=2):
                        "itemId": 200000 + n, "item": f"Generated Item of the Night {n}",
                        "toId": "".join(rng.choice("abcdefghij0123456789") for _ in range(20)),
                        "to": "Jorren Ashvale", "priority": "".join(rng.choice("klmnop456789") for _ in range(20)),
-                       "encounter": "Boss Number 3", "npcId": 10003, "zoneId": 2000,
+                       "encounter": "Boss Number 3", "npcId": 10003, "zoneId": 2000, "master": "Mirelle Dunmore",
                        "delivery": {"state": "received", "at": 1796866260 + n * 60, "how": "master-loot"}})
     return {"schema": 1, "id": "a-tpt9k0-q4tz", "at": 1796876000, "by": "IntrepidManager/0.1.0", "awards": awards}
 
 
 def measure():
-    print("night strings (60 roster entries, 8 lines per item, 15 bosses, 20 known awards)")
+    print("night strings (60 roster entries, 8 lines per item, 15 bosses, 20 known awards, an award outside the list on one "
+          "item in four)")
     for items in [10, 50, 100, 200, 400]:
         print(f"{items:>6} items {len(string_for('night', synthetic_night(items))):>9,}")
     print(f"   100 items with 500 known awards {len(string_for('night', synthetic_night(100, known=500))):>9,}")
+    print(f"   100 items with 5 awards outside the list on each (and 3 earlier) "
+          f"{len(string_for('night', synthetic_night(100, outside=(1, 8)))):>9,}")
     print("awards strings")
     for count in [10, 40, 100]:
         print(f"{count:>6} awards {len(string_for('awards', synthetic_awards(count))):>8,}")

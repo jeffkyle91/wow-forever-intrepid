@@ -71,6 +71,28 @@ return function(story)
     return log
   end
 
+  -- The last week's raids only, and three test awards a loot master made with /im sync test (build 0.0.49) after the
+  -- dungeon run that Saturday evening, as an officer's addon holds them.
+  local function lastWeek()
+    local log = {}
+    for _, award in ipairs(sampleLog()) do
+      if award.at >= WED + 21 * DAY then log[#log + 1] = award end
+    end
+    return log
+  end
+  local function syncTests()
+    local at = WED + 24 * DAY + 3 * HOUR + 30 * 60
+    local list = {}
+    for k, item in ipairs({ "Stand-in Sword", "Stand-in Stone", "Stand-in Blade" }) do
+      list[k] = {
+        id = "t-tpu8b0-k3p9-" .. k, rev = at, session = "t-tpu8b0-k3p9", at = at, date = os.date("!%Y-%m-%d", at), itemId = 910000 + k,
+        item = item, to = "Mirabel Quint", decision = "other", label = "TEST", master = "Mirabel Quint", delivery = { state = "assigned" },
+        test = true, n = k,
+      }
+    end
+    return list
+  end
+
   local function open(options, log, search)
     local game = story.reset({})
     local ns = {}
@@ -79,9 +101,11 @@ return function(story)
     local names = { "Bram Tollet", "Jorren Ashvale", "Mirabel Quint", "Odile Fenwick", "Tavian Marrow", "Disenchant", "Guild bank" }
     local window = ns.UI.HistoryWindow.new(kit, { names = function() return names end })
     window.kit, window.ns = kit, ns
+    local history = ns.History.build(log, clock)
+    if options and options.tests then history.tests = ns.History.tests(options.tests, clock) end
+    if options and options.trials then history.tests = ns.History.join(ns.History.trials(options.trials, clock), history.tests) end
     window.open({
-      history = ns.History.build(log, clock), year = 2026, limit = 10000, search = search,
-      today = ns.History.dayNumber(2027, 1, 2),
+      history = history, year = 2026, limit = 10000, search = search, today = ns.History.dayNumber(2027, 1, 2),
     })
     return window, game
   end
@@ -166,6 +190,32 @@ return function(story)
   typed.parts.box:SetText("delete this session")
   game.fire(typed.parts.box, "OnTextChanged", true)
   story.snap("Delete this session: the words typed, the button on")
+
+  -- the sync test (build 0.0.49)
+  window, game = open({ tests = syncTests() }, lastWeek())
+  story.snap("Test awards (/im sync test, build 0.0.49) on an officer's addon: a TEST night of their own after the real nights, "
+    .. "its day in orange, never mixed into the real night of the same evening; All raids, the count and the line under the "
+    .. "lists are the real awards only")
+
+  game.fire(window.parts.raidList.lines[6].frame, "OnClick", "LeftButton")
+  story.snap("The TEST night picked: the three test awards, Test in orange, the count says test awards; no menu, and Export is "
+    .. "off (no export ever holds a test award)")
+
+  -- a test session (build 0.0.57)
+  local trials = {}
+  for k, made in ipairs(syncTests()) do
+    made.test, made.label, made.trial, made.place, made.decision = nil, nil, true, "Practice Hall", "roll"
+    made.id, made.session, made.roll = "s-tpu9b0-k3p9-" .. k, "s-tpu9b0-k3p9", 90 - k * 9
+    made.delivery = { state = k == 1 and "received" or "assigned", at = made.at + 60, how = "trade" }
+    trials[k] = made
+  end
+  window, game = open({ trials = trials }, lastWeek())
+  game.fire(window.parts.raidList.lines[6].frame, "OnClick", "LeftButton")
+  story.snap("A test session's night picked (the box Test session): its awards in orange, and Export night copies them as test loot")
+
+  open({ tests = syncTests() }, {})
+  story.snap("Test awards and no real award yet (the live sync test, before any raid): the line on the right says where the "
+    .. "test awards are; the count stays at the real awards")
 
   open(nil, sampleLog(), "cloak")
   story.snap("A search for an item: the raids on the left are those with a match, with how many")

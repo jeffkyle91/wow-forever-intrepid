@@ -173,23 +173,23 @@ test("a client without the message API still loads and says why the message test
   is_true(string.find(game.output(), "error: ", 1, true) ~= nil)
 end)
 
-test("/im rolltest records rolls from the first moment and answers one only when typed, on the whole addon", function()
+test("rolls are recorded from the first moment, and no typed command answers one (/im rolltest is gone since 0.0.60), on the whole addon", function()
   local sent = {}
   local game = load({ prepare = function(g)
     g.env.GetLootRollItemLink = function() return "|cff1eff00|Hitem:101::::::::70:::::|h[Odd Ring]|h|r" end
     g.env.GetLootRollItemInfo = function() return 1, "Odd Ring", 1, 2, false, true, true, false, nil, nil, nil, 0, false end
     g.env.RollOnLoot = function(rollId, rollType) sent[#sent + 1] = { rollId, rollType } end
+    g.env.SetOptOutOfLoot = function() sent[#sent + 1] = "optout" end
   end })
   game.send("START_LOOT_ROLL", 31, 60000)
   game.advance(5)
-  eq(#sent, 0)
   eq(game.env.IntrepidManagerDB.rolltest.rolls[1].itemId, 101)
-  game.say("rolltest pass")
-  deep_eq(sent, { { 31, 0 } })
-  game.say("rolltest")
-  is_true(string.find(game.output(), "Roll test: not armed, 1 roll open, 1 recorded.", 1, true) ~= nil)
+  for _, words in ipairs({ "pass", "need", "greed", "arm pass 0", "optout on", "method master", "confirm", "" }) do game.say("rolltest " .. words) end
+  game.send("START_LOOT_ROLL", 32, 60000)
+  game.advance(5)
+  eq(#sent, 0)
   game.say("help")
-  is_true(string.find(game.output(), "/im rolltest [pass, need, arm, confirm, off, optout, method or report]", 1, true) ~= nil)
+  eq(string.find(game.output(), "rolltest", 1, true), nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
   eq(string.find(game.output(), "the roll test could not start listening", 1, true), nil)
 end)
@@ -572,7 +572,7 @@ test("/im award and /im trade answer on the whole addon: no session yet, and the
   game.say("trade stop")
   is_true(string.find(game.output(), "Trade: nothing is running.", 1, true) ~= nil)
   game.say("help")
-  is_true(string.find(game.output(), "/im award <item> <name>, /im trade <name>", 1, true) ~= nil)
+  is_true(string.find(game.output(), "/im award <item> <name>, /im trade <name or all>", 1, true) ~= nil)
   eq(string.find(game.output(), "error: ", 1, true), nil)
 end)
 
@@ -702,7 +702,7 @@ test("/im help prints the list of commands, with show and help in it", function(
   local game = loadWithMain()
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Priorities, Assignments, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
   is_true(string.find(text, "/im selftest [label]", 1, true) ~= nil)
   is_true(string.find(text, "/im history [words or stats]", 1, true) ~= nil)
   eq(game.named.IntrepidManagerMain, nil) -- nothing was opened
@@ -800,9 +800,11 @@ test("Settings on the whole addon: no council rank to type; the box hides the mi
   is_true(game.visible(button))
   game.say("")
   game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  local boxes = {}
   for _, widget in ipairs(game.frames) do
-    is_true(not (game.state(widget).kind == "EditBox" and game.visible(widget))) -- no rank box: the rank is fixed in the addon
+    if game.state(widget).kind == "EditBox" and game.visible(widget) then boxes[#boxes + 1] = game.state(widget).text end
   end
+  deep_eq(boxes, { "Best in slot", "Upgrade", "Off-spec" }) -- the answers; no rank box: the rank is fixed in the addon
   eq(buttonWith(game, "Save"), nil)
   local check
   for _, widget in ipairs(game.frames) do
@@ -956,7 +958,7 @@ end)
 -- The tab titles along the bottom of the main window, left to right.
 local function shownTabTitles(game)
   local list = {}
-  for _, title in ipairs({ "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" }) do
+  for _, title in ipairs({ "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" }) do
     local button = tabButton(game, title)
     if button then list[#list + 1] = { title, button:GetLeft() } end
   end
@@ -966,17 +968,17 @@ local function shownTabTitles(game)
   return titles
 end
 
-test("a raider (a Member) gets History, Priorities, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
+test("a raider (a Member) gets History, Priorities, Assignments, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
   local game = loadWithMain({ raider = true })
   game.say("")
   is_true(game.visible(game.named.IntrepidManagerMain))
-  deep_eq(shownTabTitles(game), { "History", "Priorities", "Group", "Settings" })
+  deep_eq(shownTabTitles(game), { "History", "Priorities", "Assignments", "Group", "Settings" })
   is_true(game.visible(game.named.IntrepidManagerHistory))
   eq(game.visible(game.named.IntrepidManagerLootSession), false)
   eq(buttonWith(game, "Export"), nil) -- the loot history's Export is the loot master's
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Priorities, Assignments, Group and Settings), /im show (opens it), /im help (this list), /im version, /im assign (who does what on each boss), /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)", 1, true) ~= nil)
   for _, word in ipairs({ "/im session", "/im award", "/im export", "/im import", "/im selftest", "/im drops" }) do
     eq(string.find(text, word, 1, true), nil)
   end
@@ -1009,21 +1011,97 @@ test("after a /reload over 0.0.40 (0.0.41's new files not loaded) History, help 
   end
 end)
 
-test("an Officer gets all six tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
+test("an Officer gets all seven tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
   local officer = loadWithMain()
   officer.say("")
-  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
+  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" })
   officer.say("help")
   is_true(string.find(officer.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
   local raider = loadWithMain({ raider = true })
   raider.say("")
-  deep_eq(shownTabTitles(raider), { "History", "Priorities", "Group", "Settings" })
+  deep_eq(shownTabTitles(raider), { "History", "Priorities", "Assignments", "Group", "Settings" })
   raider.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown of the Fallen]|h|r")
-  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
+  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Priorities", "Assignments", "Raid Desk", "Group", "Settings" })
   raider.say("help")
   is_true(string.find(raider.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
   eq(string.find(raider.output(), "error", 1, true), nil)
   deep_eq(raider.audit(), {})
+end)
+
+test("the assignments on three whole addons: the officer puts names on Sonya and shares; the raider's jobs open by themselves; the raider's own tab says the same", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitIsGroupLeader = function(unit) return g.env.GetUnitName(unit) == "Bram Tollet" end
+    g.env.UnitIsGroupAssistant = function() return false end
+    g.env.GetServerTime = function() return 1798500000 + math.floor(world.time) end
+    g.env.SendChatMessage = function(text) g.chatted = (g.chatted or "") .. text .. "\n" end
+  end
+  local officer = load({ chat = world, name = "Bram Tollet", prepare = prepare })
+  local raider = load({ chat = world, raider = true, prepare = prepare })
+  local other = load({ chat = world, name = "Ness Coyle", raider = true, prepare = prepare })
+  for _, game in ipairs({ officer, raider, other }) do
+    game.client.raid, game.client.class = true, "PALADIN"
+    game.send("PLAYER_ENTERING_WORLD", true, false)
+  end
+  world.advance(8)
+  officer.say("assign")
+  eq(mainTab(officer), "assign")
+  officer.fire(tabButton(officer, "Roster"), "OnClick", "LeftButton")
+  world.advance(0.1) -- (a change is painted on the next frame)
+  officer.fire(buttonWith(officer, "Add from group"), "OnClick", "LeftButton")
+  world.advance(1)
+  is_true(tabButton(officer, "Jorren Ashvale") ~= nil)
+  officer.fire(tabButton(officer, "Plan"), "OnClick", "LeftButton")
+  world.advance(1)
+  -- a click on Sonya's third job (heals the tanks): the raider
+  local desk = officer.env.IntrepidManagerDB.assign
+  local cell
+  for _, widget in ipairs(officer.frames) do
+    for _, region in ipairs(officer.state(widget).regions) do
+      if officer.state(region).kind == "FontString" and officer.state(region).text == "Heals the tanks" and officer.visible(region) then
+        cell = officer.state(region).points[1].relativeTo
+      end
+    end
+  end
+  officer.fire(cell, "OnClick", "LeftButton")
+  officer.fire(tabButton(officer, "Jorren Ashvale"), "OnClick", "LeftButton")
+  world.advance(1)
+  officer.fire(buttonWith(officer, "Share with raid"), "OnClick", "LeftButton")
+  world.advance(10)
+  eq(raider.env.IntrepidManagerDB.assign.active.from, "Bram Tollet")
+  is_true(raider.visible(raider.named.IntrepidManagerMyJobs))
+  eq(other.named.IntrepidManagerMyJobs, nil) -- (nothing for them: nothing opens)
+  is_true(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMyJobs), "|"), "Sonya Darkhallow|   Heals the tanks", 1, true) ~= nil)
+  is_true(string.find(table.concat(shownTexts(officer, officer.named.IntrepidManagerMain), "|"), "This raid uses Blue, Barrow Deeps: 3 of 3 have it.", 1, true) ~= nil)
+  raider.say("assign")
+  local seen = table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|")
+  is_true(string.find(seen, "shared by Bram Tollet.", 1, true) ~= nil)
+  is_true(string.find(seen, "Jorren Ashvale", 1, true) ~= nil)
+  eq(buttonWith(raider, "Edit"), nil)
+  is_true(desk ~= nil)
+  for _, game in ipairs({ officer, raider, other }) do
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+test("after a /reload over 0.0.60 (0.0.61's new files not loaded) everything else works, there is no Assignments tab, and one line says to restart", function()
+  for _, raider in ipairs({ true, false }) do
+    local game = loadWithMain({ raider = raider, skip = { ["core/Assign.lua"] = true, ["net/AssignSync.lua"] = true, ["game/Assignments.lua"] = true,
+      ["ui/Chooser.lua"] = true, ["ui/AssignWindow.lua"] = true, ["ui/AssignEdit.lua"] = true, ["ui/AssignBox.lua"] = true } })
+    is_true(string.find(game.output(), "the Assignments tab waits until then", 1, true) ~= nil)
+    eq(string.find(game.output(), "could not start", 1, true), nil)
+    game.say("")
+    eq(tabButton(game, "Assignments"), nil)
+    game.fire(tabButton(game, "History"), "OnClick", "LeftButton")
+    is_true(game.visible(game.named.IntrepidManagerHistory))
+    game.say("window main")
+    game.say("assign")
+    is_true(string.find(game.printed[#game.printed], "restart the game to finish installing", 1, true) ~= nil)
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
 end)
 
 test("on the whole addon, a raider's History shows the award a loot master made in a session they were in", function()
@@ -1747,4 +1825,773 @@ test("on the whole addon a night copied without zone names heads each zone with 
   eq(game.env.IntrepidManagerDB.night.zones, nil) -- (the names are the tab's; the night is kept as it came)
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The receipts sync on the whole addon (ADDON-004 as proposed, build 0.0.48)
+-------------------------------------------------------------------------------------------------------------
+
+test("on the whole addon, a loot master below Officer Alt reaches an officer: his History shows the award once, and his export has it", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local officer = load({ chat = world, prepare = prepare })
+  local master = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = prepare })
+  world.advance(100) -- (the login hellos)
+  master.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r")
+  master.say("session start 60 date")
+  world.advance(2)
+  officer.say("respond 1 up")
+  world.advance(1)
+  master.say("award 1 Jorren Ashvale")
+  world.advance(2)
+  master.say("session end")
+  world.advance(120)
+  -- the officer heard it live (core/Seen) and has it from her addon (core/Collected): one row, the receipt
+  local db = officer.env.IntrepidManagerDB
+  eq(#db.seen.log, 1)
+  local receipts = {}
+  for _, award in pairs(db.collected.awards) do receipts[#receipts + 1] = award end
+  eq(#receipts, 1)
+  deep_eq({ receipts[1].item, receipts[1].to, receipts[1].master, receipts[1].sid, receipts[1].n }, { "Crown 401", "Jorren Ashvale",
+    "Mirelle Dunmore", db.seen.log[1].sid, 1 })
+  is_true(string.find(officer.output(), "Receipts: 1 award from Mirelle Dunmore's addon.", 1, true) ~= nil)
+  eq(master.env.IntrepidManagerDB.collected, nil)
+  officer.say("history")
+  local crowns = 0
+  for _, widget in ipairs(officer.frames) do
+    for _, region in ipairs(officer.state(widget).regions) do
+      local state = officer.state(region)
+      if state.kind == "FontString" and state.text == "Crown 401" and officer.visible(region) then crowns = crowns + 1 end
+    end
+  end
+  eq(crowns, 1)
+  -- his export holds it, with her name; hers has it with her name too
+  officer.say("export")
+  is_true(string.find(officer.output(), "1 award to export (1 from other loot masters).", 1, true) ~= nil)
+  local function exported(game)
+    for _, frame in ipairs(game.frames) do
+      local text = game.state(frame).text
+      if type(text) == "string" and string.find(text, "^IM1:awards:") then return game.ns.Envelope.read(text, "awards").model end
+    end
+  end
+  eq(exported(officer).awards[1].master, "Mirelle Dunmore")
+  master.say("export")
+  eq(exported(master).awards[1].master, "Mirelle Dunmore")
+  -- /im sync says so on both
+  officer.say("sync")
+  is_true(string.find(officer.output(), "Receipts: 1 award from 1 loot master, the last from Mirelle Dunmore's addon", 1, true) ~= nil)
+  master.say("sync")
+  is_true(string.find(master.output(), "Receipts: your 1 award of the last 30 days go to the officers' addons.", 1, true) ~= nil)
+  eq(string.find(officer.output(), "error", 1, true), nil)
+  eq(string.find(master.output(), "error", 1, true), nil)
+  deep_eq(officer.audit(), {})
+end)
+
+test("on the whole addon, more receipts than one string holds: Next shows the next string until all were in one, Everything starts over", function()
+  local NOW = 1796867000
+  local awards = {}
+  for night = 1, 16 do
+    local at0 = NOW - (17 - night) * 20 * 3600
+    local session = "s-" .. string.format("%06d", night) .. "-ab" .. string.format("%02d", night)
+    for i = 1, 40 do
+      awards[session .. "-" .. i] = {
+        id = session .. "-" .. i, rev = at0 + i * 60, session = session, at = at0 + i * 60, date = "2026-12-09", phase = 1,
+        itemId = 18000 + i, item = "Test Item Number " .. i, to = "Tobin Ashvale", decision = "council",
+        encounter = "Molten Test Core - Boss " .. (i % 10), npcId = 12000 + i, zoneId = 409, label = "Wed, Dec 9",
+        master = "Mirelle Dunmore", delivery = { state = "received", at = at0 + i * 60 + 30, how = "trade" },
+      }
+    end
+  end
+  local game = loadWithMain({ prepare = function(g)
+    g.env.GetServerTime = function() return NOW end
+    g.env.IntrepidManagerDB = { collected = { schema = 1, awards = awards, gone = {}, peers = {} } }
+  end })
+  game.say("export")
+  local window = game.named.IntrepidManagerExport
+  local box = findBelow(game, window, function(mine) return mine.kind == "EditBox" end)
+  local seen, strings = {}, 0
+  local function take()
+    strings = strings + 1
+    for _, award in ipairs(game.ns.Envelope.read(game.state(box).text, "awards").model.awards) do
+      eq(seen[award.id], nil)
+      seen[award.id] = true
+    end
+  end
+  take()
+  is_true(table.concat(shownTexts(game, window), "|"):find("didn't fit: import this one, then press Next.", 1, true) ~= nil)
+  while buttonWith(game, "Next") do
+    game.fire(buttonWith(game, "Next"), "OnClick", "LeftButton")
+    take()
+    is_true(table.concat(shownTexts(game, window), "|"):find("AWARDS STRING " .. strings, 1, true) ~= nil)
+  end
+  eq(strings, 3)
+  local n = 0
+  for _ in pairs(seen) do n = n + 1 end
+  eq(n, 640)
+  -- the box Everything starts over at the first string
+  local everything = findBelow(game, window, function(mine) return mine.kind == "CheckButton" end)
+  everything:SetChecked(true)
+  game.fire(everything, "OnClick", "LeftButton")
+  is_true(buttonWith(game, "Next") ~= nil)
+  local heading = false
+  for _, text in ipairs(shownTexts(game, window)) do
+    heading = heading or text == "AWARDS STRING"
+    eq(string.match(text, "^AWARDS STRING %d"), nil)
+  end
+  is_true(heading)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("after a /reload over 0.0.46 (0.0.48's new files not loaded) one line says to restart; the rest works, and /im sync says why", function()
+  local game = loadWithMain({ skip = { ["core/Collected.lua"] = true, ["net/AwardSync.lua"] = true } })
+  local restart = "restart the game to finish installing this build: a /reload does not load its new files (the receipts sync waits until then)."
+  is_true(string.find(game.output(), restart, 1, true) ~= nil)
+  eq(string.find(game.output(), "could not start", 1, true), nil)
+  game.say("history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  game.say("export")
+  is_true(string.find(game.output(), "No awards to export yet.", 1, true) ~= nil)
+  local before = #game.printed
+  game.say("sync")
+  is_true(#game.printed >= before + 3)
+  eq(game.printed[#game.printed], "|cff66ccffIntrepid Manager:|r " .. restart)
+  is_true(string.find(game.output(), "You have no copy of the priorities yet.", 1, true) ~= nil)
+  game.say("sync send")
+  is_true(string.find(game.output(), "which copy of the priorities you hold.", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The sync test on the whole addon (build 0.0.49)
+-------------------------------------------------------------------------------------------------------------
+
+-- The stand-ins a game of the sync test needs: items by id, the tooltip, the class.
+local function syncTestPrepare(g)
+  g.env.C_Item = {
+    GetItemIconByID = function(id) return 133000 + id end,
+    GetItemInfoInstant = function(id) return id end,
+    GetItemInfo = function(item)
+      local id = tonumber(item) or tonumber(string.match(tostring(item), "item:(%d+)"))
+      return "Stand-in Item " .. id, "|cffffffff|Hitem:" .. id .. "::::::::70:::::|h[Stand-in Item " .. id .. "]|h|r", 1
+    end,
+  }
+  g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+    AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+  g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+  g.env.debugprofilestop = function() return g.clock * 1000 end
+end
+
+-- The real part of the saved variables: everything but the sync test's key, and the keys every load writes.
+local function realKeys(db)
+  local copy = {}
+  for key, value in pairs(db) do
+    if key ~= "synctest" and key ~= "positions" and key ~= "settings" then copy[key] = value end
+  end
+  return Saved.roundTrip(copy)
+end
+
+test("on the whole addon: /im sync test on a loot master below Officer Alt reaches the officer; History shows a TEST night, no export holds it", function()
+  local world = FakeChat.new()
+  local officer = load({ chat = world, prepare = syncTestPrepare })
+  local master = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = syncTestPrepare })
+  world.advance(100) -- (the login hellos)
+  local officerBefore, masterBefore = realKeys(officer.env.IntrepidManagerDB), realKeys(master.env.IntrepidManagerDB)
+  master.say("sync test")
+  is_true(string.find(master.output(), "Test: 3 test awards to you in a TEST session; the officers' addons hear of them in about 20 seconds.", 1, true) ~= nil)
+  world.advance(90)
+  is_true(string.find(officer.output(), "Test: 3 awards from Mirelle Dunmore's addon.", 1, true) ~= nil)
+  local held = {}
+  for _, award in pairs(officer.env.IntrepidManagerDB.synctest.collected.awards) do held[#held + 1] = award.item end
+  table.sort(held)
+  deep_eq(held, { "Stand-in Item 19019", "Stand-in Item 25", "Stand-in Item 6948" })
+  -- nothing real changed on either: no receipts, no awards log, no loot masters, no awards seen, no night
+  deep_eq(realKeys(officer.env.IntrepidManagerDB), officerBefore)
+  deep_eq(realKeys(master.env.IntrepidManagerDB), masterBefore)
+  eq(officer.env.IntrepidManagerDB.collected, nil)
+  -- /im sync says what test data is held
+  officer.say("sync")
+  is_true(string.find(officer.output(), "Test: 3 test awards from Mirelle Dunmore (expires in 24 h).", 1, true) ~= nil)
+  -- no export holds it, and the Raid Desk tab counts none
+  officer.say("export")
+  is_true(string.find(officer.output(), "No awards to export yet.", 1, true) ~= nil)
+  -- History: under All raids nothing; the TEST night lists the three, with no menu
+  officer.say("history")
+  is_true(officer.visible(officer.named.IntrepidManagerHistory))
+  is_true(onScreen(officer, "No awards yet. Test awards: pick the TEST night.") ~= nil)
+  local _, testNight = onScreenMatch(officer, "^TEST, %d+:%d%d [AP]M$") -- (the night's second line: its place and time)
+  is_true(testNight ~= nil)
+  officer.fire(testNight, "OnClick", "LeftButton")
+  is_true(onScreen(officer, "3 test awards") ~= nil)
+  is_true(onScreen(officer, "Stand-in Item 6948") ~= nil)
+  local line = historyLine(officer, "Stand-in Item 6948")
+  officer.fire(line, "OnClick", "RightButton")
+  eq(onScreen(officer, "Change winner"), nil)
+  -- the loot master's own History lists hers in a TEST night too
+  master.say("history")
+  is_true(onScreen(master, "No awards yet. Test awards: pick the TEST night.") ~= nil)
+  eq(string.find(officer.output(), "error", 1, true), nil)
+  eq(string.find(master.output(), "error", 1, true), nil)
+  deep_eq(officer.audit(), {})
+  deep_eq(master.audit(), {})
+end)
+
+test("on the whole addon: /im sync test prio shows a TEST copy in the Priorities tab; a real import drops it; clear takes it away", function()
+  local world = FakeChat.new()
+  local officer = load({ chat = world, prepare = syncTestPrepare })
+  local raider = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = syncTestPrepare })
+  world.advance(100)
+  officer.say("sync test prio")
+  is_true(string.find(officer.output(), "Test: a test copy of the priorities (14 priorities); the guild's addons take it in a few seconds.", 1, true) ~= nil)
+  world.advance(30)
+  is_true(string.find(raider.output(), "Test: a test copy of the priorities from Jorren Ashvale's addon.", 1, true) ~= nil)
+  eq(raider.env.IntrepidManagerDB.night, nil)
+  raider.say("")
+  raider.fire(tabButton(raider, "Priorities"), "OnClick", "LeftButton")
+  local headline = onScreen(raider, "TEST copy, 24 h left: 14 priorities.")
+  is_true(headline ~= nil)
+  local warn = raider.ns.UI.Kit.new({}).colors.warn
+  eq(raider.state(headline).textColor[1], warn[1])
+  is_true(onScreen(raider, "Blade of the Fixture") ~= nil)
+  raider.say("sync")
+  is_true(string.find(raider.output(), "Test: a test copy from Jorren Ashvale (expires in 24 h).", 1, true) ~= nil)
+  -- the officer's own tab shows it too
+  officer.say("")
+  officer.fire(tabButton(officer, "Priorities"), "OnClick", "LeftButton")
+  is_true(onScreen(officer, "TEST copy, 24 h left: 14 priorities.") ~= nil)
+  -- a real copy pasted in the import window: the tab shows it, the test copy is gone
+  officer.say("import")
+  local box = findBelow(officer, officer.named.IntrepidManagerImport, function(mine) return mine.kind == "EditBox" end)
+  officer.paste(box, read_file(SPEC .. "fixtures/night-small.j.txt"))
+  officer.advance(1)
+  officer.fire(buttonWith(officer, "Import"), "OnClick", "LeftButton")
+  eq(officer.env.IntrepidManagerDB.night.id, "n-7fq2kd91xw")
+  is_true(officer.env.IntrepidManagerDB.synctest.copy.cleared) -- (the officer's own test copy: cleared, so it goes everywhere)
+  eq(officer.env.IntrepidManagerDB.synctest.copy.night, nil)
+  officer.say("sync")
+  eq(string.find(officer.output(), "your test copy", 1, true), nil)
+  -- the raider clears what she holds
+  raider.say("sync test clear")
+  is_true(string.find(raider.output(), "Test: cleared the test copy from Jorren Ashvale.", 1, true) ~= nil)
+  raider.say("sync test clear")
+  is_true(string.find(raider.output(), "Test: nothing to clear.", 1, true) ~= nil)
+  raider.fire(tabButton(raider, "Priorities"), "OnClick", "LeftButton")
+  eq(onScreen(raider, "TEST copy, 24 h left: 14 priorities."), nil)
+  is_true(onScreen(raider, "No priorities in the addon yet.") ~= nil)
+  eq(string.find(officer.output(), "error", 1, true), nil)
+  eq(string.find(raider.output(), "error", 1, true), nil)
+  deep_eq(officer.audit(), {})
+  deep_eq(raider.audit(), {})
+end)
+
+test("/im help has one line for /im sync test; /im sync test with another word says what it takes", function()
+  local game = loadWithMain()
+  game.say("help")
+  local lines = 0
+  for _, line in ipairs(game.printed) do
+    if string.find(line, "/im sync test", 1, true) then lines = lines + 1 end
+  end
+  eq(lines, 1)
+  is_true(string.find(game.output(), "/im sync test [prio or clear]: test awards or a test copy of the priorities for the syncs, gone in 24 hours.", 1, true) ~= nil)
+  game.say("sync test what")
+  eq(game.printed[#game.printed], "|cff66ccffIntrepid Manager:|r /im sync test [prio or clear]: test awards or a test copy of the priorities for the syncs, gone in 24 hours.")
+  local raider = loadWithMain({ raider = true })
+  raider.say("help")
+  is_true(string.find(raider.output(), "/im sync test [prio or clear]", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("after a /reload over 0.0.48 (0.0.49's new file not loaded) /im sync test says to restart; /im sync and help are as before", function()
+  local game = loadWithMain({ skip = { ["net/SyncTest.lua"] = true } })
+  eq(string.find(game.output(), "could not start", 1, true), nil)
+  game.say("sync test")
+  eq(game.printed[#game.printed], "|cff66ccffIntrepid Manager:|r restart the game to finish installing this build: a /reload does not load its new files (the sync test waits until then).")
+  local before = #game.printed
+  game.say("sync")
+  is_true(#game.printed >= before + 3)
+  eq(string.find(game.output(), "Test: ", 1, true), nil)
+  game.say("help")
+  eq(string.find(game.output(), "/im sync test [prio", 1, true), nil)
+  game.say("history")
+  is_true(game.visible(game.named.IntrepidManagerHistory))
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("Test mode on five whole addons: the only officer's button on the Group tab, four raiders press once, off for all; /reload over an older build says restart", function()
+  local names = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Wren Calloway" }
+  local world = FakeChat.new()
+  local games, sent = {}, {}
+  for i, name in ipairs(names) do
+    sent[i] = {}
+    games[i] = load({ chat = world, name = name, raider = i > 1, prepare = function(g)
+      local env = g.env
+      env.UnitClass = function() return "Mage", "MAGE" end
+      env.UnitGUID = function(unit) local who = env.GetUnitName(unit) return who and ("Player-1-" .. string.byte(who, 1) .. #who) end
+      env.UnitIsGroupLeader = function(unit) return env.GetUnitName(unit) == names[1] end
+      env.IsInInstance = function() return true, "party" end
+      env.GetInstanceInfo = function() return "Test Mines", "party", 1, "Normal", 5, 0, false, 36, 5 end
+      env.GetLootRollItemLink = function() return "|cff1eff00|Hitem:25::::::::70:::::|h[Worn Shortsword]|h|r" end
+      env.GetLootRollItemInfo = function() return 1, "Worn Shortsword", 1, 2, false, true, true, false end
+      env.RollOnLoot = function(id, kind)
+        sent[i][#sent[i] + 1] = kind
+        g.send("CANCEL_LOOT_ROLL", id)
+      end
+    end })
+    eq(string.find(games[i].output(), "could not start", 1, true), nil)
+  end
+  local lead = games[1]
+  lead.say("")
+  local function press(game, label)
+    local button = buttonWith(game, label)
+    if not button then error("no button " .. label, 2) end
+    game.fire(button, "OnClick", "LeftButton")
+  end
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  press(lead, "Test mode")
+  is_true(lead.visible(lead.named.IntrepidManagerTestPanel))
+  games[2].say("")
+  games[2].fire(tabButton(games[2], "Group"), "OnClick", "LeftButton")
+  eq(buttonWith(games[2], "Test mode"), nil) -- (the officer's button)
+  press(lead, "Turn on test mode")
+  world.advance(1)
+  for i = 2, 5 do press(games[i], "Pass on my rolls") end
+  world.advance(1)
+  local function roll(id)
+    for _, game in ipairs(games) do game.send("START_LOOT_ROLL", id, 60000, id) end
+    world.advance(8)
+  end
+  roll(7)
+  deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
+  local texts = table.concat(shownTexts(lead, lead.named.IntrepidManagerTestPanel), "|")
+  is_true(string.find(texts, "passing, 1 sent", 1, true) ~= nil)
+  -- an item the leader ignores: nobody's addon answers its roll
+  lead.say("ignore |cff1eff00|Hitem:25::::::::70:::::|h[Worn Shortsword]|h|r")
+  roll(9)
+  deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
+  for _, game in ipairs(games) do game.send("CANCEL_LOOT_ROLL", 9) end
+  press(lead, "Turn off test mode")
+  world.advance(1)
+  roll(8)
+  deep_eq(sent, { { 1 }, { 0 }, { 0 }, { 0 }, { 0 } })
+  press(lead, "My roll results")
+  is_true(string.find(lead.output(), "3 rolls seen; Test mode answered 1;", 1, true) ~= nil)
+  press(lead, "Send test awards")
+  press(lead, "Clear test data")
+  for i, game in ipairs(games) do
+    if i > 1 then eq(buttonWith(game, "Pass on my rolls"), nil) end
+    eq(string.find(string.gsub(game.output(), "calls raised an error", ""), "error", 1, true), nil)
+    eq(game.env.IntrepidManagerDB.testModeErrors, nil)
+    deep_eq(game.audit(), {})
+  end
+
+  local old = load({ chat = FakeChat.new(), skip = { ["game/TestMode.lua"] = true, ["ui/TestPanel.lua"] = true } })
+  is_true(string.find(old.output(), "restart the game to finish installing this build", 1, true) ~= nil)
+  old.say("testmode")
+  is_true(string.find(old.printed[#old.printed], "(Test mode waits until then)", 1, true) ~= nil)
+  old.say("")
+  eq(string.find(old.output(), "error", 1, true), nil)
+end)
+
+test("A boss on five whole addons with buttons only: Test mode collects what can be traded, it lists itself, the top rolls get it by Give items, and it is logged", function()
+  local names = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet", "Ness Coyle", "Wren Calloway" }
+  local world = FakeChat.new()
+  local games, sent, trade = {}, {}, nil
+  local drops = {
+    [1] = { id = 25, name = "Worn Helm", bop = true, class = 4 }, [2] = { id = 26, name = "Bound Stone", bop = true, class = 12 },
+    [3] = { id = 27, name = "Plain Belt", class = 4 },
+  }
+  local bags = { [0] = {} }
+  local function linkOf(drop) return FakeTrade.link(drop.id, drop.name) end
+  for i, name in ipairs(names) do
+    sent[i] = {}
+    games[i] = load({ chat = world, name = name, raider = i > 1, prepare = function(g)
+      local env = g.env
+      if i == 1 then
+        trade = FakeTrade.install(g, { bags = bags })
+        local open = env.InitiateTrade
+        env.InitiateTrade = function(unit) trade.partner = env.GetUnitName(unit) return open(unit) end
+        env.C_TooltipInfo = { GetBagItem = function() return { lines = { { leftText = "You may trade this item with players for the next 3 hrs 59 min" } } } end }
+      end
+      env.UnitClass = function() return "Mage", "MAGE" end
+      env.UnitGUID = function(unit) local who = env.GetUnitName(unit) return who and ("Player-1-" .. string.byte(who, 1) .. #who) end
+      env.UnitIsGroupLeader = function(unit) return env.GetUnitName(unit) == names[1] end
+      env.IsInInstance = function() return true, "party" end
+      env.GetInstanceInfo = function() return "Test Mines", "party", 1, "Normal", 5, 0, false, 36, 5 end
+      env.GetLootRollItemLink = function(id) return linkOf(drops[id]) end
+      env.GetLootRollItemInfo = function(id) return 1, drops[id].name, 1, 2, drops[id].bop == true, true, true, false end
+      env.C_Item = env.C_Item or {}
+      env.C_Item.GetItemInfoInstant = function(id)
+        for _, drop in ipairs(drops) do if drop.id == id then return id, "Type", "Kind", "", 1, drop.class, 0 end end
+      end
+      env.RollOnLoot = function(id, kind)
+        sent[i][#sent[i] + 1] = id .. ":" .. kind
+        g.send("CANCEL_LOOT_ROLL", id)
+        if kind == 1 then
+          bags[0][id] = { id = drops[id].id, name = drops[id].name }
+          g.send("LOOT_ITEM_ROLL_WON", linkOf(drops[id]), 1, 1, 90, false)
+        end
+      end
+    end })
+  end
+  local lead = games[1]
+  local function press(game, label)
+    local button = buttonWith(game, label)
+    if not button then error("no button " .. label, 2) end
+    game.fire(button, "OnClick", "LeftButton")
+  end
+  lead.say("")
+  lead.say("session decided roll")
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  press(lead, "Test mode")
+  press(lead, "Turn on test mode")
+  world.advance(1)
+  for i = 2, 5 do press(games[i], "Pass on my rolls") end
+  world.advance(1)
+  for id = 1, 3 do for _, game in ipairs(games) do game.send("START_LOOT_ROLL", id, 60000, id) end end
+  world.advance(8)
+  deep_eq(sent, { { "1:1", "3:1" }, { "1:0", "3:0" }, { "1:0", "3:0" }, { "1:0", "3:0" }, { "1:0", "3:0" } })
+  -- both are on the list without a press, the stone is not
+  lead.fire(tabButton(lead, "Loot session"), "OnClick", "LeftButton")
+  world.advance(1)
+  local shown = table.concat(shownTexts(lead, lead.named.IntrepidManagerMain or lead.named.IntrepidManagerLootSession), "|")
+  is_true(string.find(shown, "1. Worn Helm", 1, true) ~= nil)
+  is_true(string.find(shown, "2. Plain Belt", 1, true) ~= nil)
+  eq(string.find(shown, "Bound Stone", 1, true), nil)
+  lead.say("session start 30 custom Test run")
+  world.advance(3)
+  games[2].say("respond 1 bis")
+  games[2].say("respond 2 pass")
+  games[3].say("respond 1 pass")
+  games[3].say("respond 2 up")
+  world.advance(2)
+  press(lead, "End session")
+  world.advance(3)
+  press(lead, "Give items")
+  world.advance(3)
+  is_true(trade.slots[1] ~= nil and string.find(trade.slots[1], "item:25:", 1, true) ~= nil)
+  eq(trade.partner, names[2])
+  trade.accept()
+  world.advance(5)
+  eq(trade.partner, names[3])
+  is_true(string.find(trade.slots[1], "item:27:", 1, true) ~= nil)
+  trade.accept()
+  world.advance(5)
+  local log = lead.env.IntrepidManagerDB.awards.log
+  eq(#log, 2)
+  deep_eq({ log[1].itemId, log[2].itemId }, { 25, 27 })
+  eq(buttonWith(lead, "Stop giving"), nil)
+  is_true(string.find(lead.output(), "every item is given.", 1, true) ~= nil)
+  for _, game in ipairs(games) do
+    eq(string.find(string.gsub(game.output(), "calls raised an error", ""), "error", 1, true), nil)
+    eq(game.env.IntrepidManagerDB.testModeErrors, nil)
+    eq((game.env.IntrepidManagerDB.rolltest or {}).errorCount, nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- A test session on the whole addon (build 0.0.57, the box Test session)
+-------------------------------------------------------------------------------------------------------------
+
+test("on the whole addon, a test session: TEST in both histories, out of the usual export and the receipts, its own export marks every award", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = {
+      GetItemIconByID = function(id) return 133000 + id end,
+      GetItemInfo = function(item)
+        local id = tonumber(string.match(item, "item:(%d+)"))
+        return "Crown " .. id, "|cffa335ee|Hitem:" .. id .. "::::::::70:::::|h[Crown " .. id .. "]|h|r", 4
+      end,
+    }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local officer = load({ chat = world, prepare = prepare })
+  local master = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = prepare })
+  world.advance(100)
+  local function run(item, ready)
+    master.say("session add |cffa335ee|Hitem:" .. item .. "::::::::70:::::|h[Crown " .. item .. "]|h|r")
+    if ready then ready() end
+    master.say("session start 60 custom Practice Hall")
+    world.advance(2)
+    master.say("award 1 Jorren Ashvale")
+    world.advance(2)
+    master.say("session end")
+    world.advance(120)
+    master.say("session new")
+    master.say("session new") -- (the award is not given yet: the second press drops it)
+  end
+  local function exported(game)
+    for _, frame in ipairs(game.frames) do
+      local text = game.state(frame).text
+      if type(text) == "string" and string.find(text, "^IM1:awards:") then return game.ns.Envelope.read(text, "awards").model end
+    end
+  end
+  run(401) -- a real one
+  -- the box in the Loot session tab, ticked with the item queued
+  run(402, function()
+    master.say("session")
+    local box
+    for _, widget in ipairs(master.frames) do
+      local mine = master.state(widget)
+      if mine.kind == "CheckButton" and widget.label and widget.label:GetText() == "Test session" then box = widget end
+    end
+    is_true(master.visible(box))
+    eq(box:GetChecked(), false)
+    box:SetChecked(true)
+    master.fire(box, "OnClick", "LeftButton")
+    eq(box:GetChecked(), true)
+  end)
+  is_true(string.find(master.output(), "a test session: its loot stays out of the usual export.", 1, true) ~= nil)
+  -- kept apart: the awards log and the officer's receipts have the real one only
+  local db, theirs = master.env.IntrepidManagerDB, officer.env.IntrepidManagerDB
+  deep_eq({ #db.awards.log, db.awards.log[1].item, #db.practice.log, db.practice.log[1].item, db.practice.log[1].trial },
+    { 1, "Crown 401", 1, "Crown 402", true })
+  local receipts = {}
+  for _, award in pairs(theirs.collected.awards) do receipts[#receipts + 1] = award.item end
+  deep_eq(receipts, { "Crown 401" })
+  deep_eq({ #theirs.seen.log, theirs.seen.log[1].trial, theirs.seen.log[2].trial }, { 2, nil, true })
+  -- the usual export, everything ticked or not, never has it
+  master.say("export")
+  local model = exported(master)
+  deep_eq({ #model.awards, model.awards[1].item, model.awards[1].test }, { 1, "Crown 401", nil })
+  -- the history: its own TEST night on both
+  officer.say("history")
+  is_true(string.find(table.concat(shownTexts(officer, officer.named.IntrepidManagerMain), "|"), "|TEST, ", 1, true) ~= nil)
+  master.say("session add |cffa335ee|Hitem:403::::::::70:::::|h[Crown 403]|h|r") -- (below Officer Alt, Export shows with a session)
+  master.say("history")
+  is_true(string.find(table.concat(shownTexts(master, master.named.IntrepidManagerMain), "|"), "TEST - Practice Hall", 1, true) ~= nil)
+  -- picked, then Export night: that award alone, marked as a test, and the addon's own reader takes the string
+  local picked
+  for _, widget in ipairs(master.frames) do
+    if master.state(widget).kind == "Button" and master.visible(widget) then
+      for _, region in ipairs(master.state(widget).regions) do
+        local mine = master.state(region)
+        if mine.kind == "FontString" and type(mine.text) == "string" and string.find(mine.text, "^TEST %- Practice Hall") then picked = widget end
+      end
+    end
+  end
+  is_true(picked ~= nil)
+  master.fire(picked, "OnClick", "LeftButton")
+  master.fire(buttonWith(master, "Export night"), "OnClick", "LeftButton")
+  model = exported(master)
+  deep_eq({ #model.awards, model.awards[1].item, model.awards[1].to, model.awards[1].test, model.awards[1].label, model.awards[1].master },
+    { 1, "Crown 402", "Jorren Ashvale", true, "Practice Hall", "Mirelle Dunmore" })
+  eq(#master.ns.Awards.check(model).rowErrors, 0)
+  is_true(string.find(table.concat(shownTexts(master, master.named.IntrepidManagerExport), "|"), "1 test award of TEST - Practice Hall", 1, true) ~= nil)
+  -- a right click on it: Delete this session, a yes, and nothing of the test is left; the real award stays
+  master.say("history")
+  master.fire(picked, "OnClick", "RightButton")
+  eq(buttonWith(master, "Rename"), nil)
+  local delete
+  for _, widget in ipairs(master.frames) do
+    if master.state(widget).kind == "Button" and master.visible(widget) then
+      for _, region in ipairs(master.state(widget).regions) do
+        if master.state(region).text == "Delete this session" then delete = widget end
+      end
+    end
+  end
+  master.fire(delete, "OnClick", "LeftButton")
+  master.fire(buttonWith(master, "Delete 1 award"), "OnClick", "LeftButton")
+  deep_eq({ #db.practice.log, #db.awards.log }, { 0, 1 })
+  for _, game in ipairs({ officer, master }) do
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- Build 0.0.58 on the whole addon: the voting window only for Council, and the ignored items
+-------------------------------------------------------------------------------------------------------------
+
+test("on the whole addon: a session decided by Roll opens no voting window for a raider, Council does; the button opens it in both", function()
+  local world = FakeChat.new()
+  local function prepare(g)
+    g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+    g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+      AddDoubleLine = function() end, Show = function() end, Hide = function() end }
+    g.env.UnitClass = function() return "Warrior", "WARRIOR" end
+    g.env.debugprofilestop = function() return g.clock * 1000 end
+  end
+  local master = load({ chat = world, prepare = prepare })
+  local raider = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = prepare })
+  world.advance(100)
+  local function votes(game)
+    local window = game.named.IntrepidManagerVoting
+    return window ~= nil and game.visible(window)
+  end
+  master.say("session decided roll")
+  master.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r")
+  master.say("session start 60 custom Practice Hall")
+  world.advance(3)
+  is_true(raider.visible(raider.named.IntrepidManagerOffers))
+  eq(votes(raider), false)
+  raider.say("votes")
+  is_true(votes(raider))
+  raider.named.IntrepidManagerVoting:Hide()
+  master.say("session decided council")
+  world.advance(1)
+  is_true(votes(raider))
+  master.say("session decided other")
+  world.advance(1)
+  eq(votes(raider), false)
+  for _, game in ipairs({ master, raider }) do
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+test("on the whole addon: Ignore on an item of the list, Settings lists it and its x takes it off; a raider's Settings has no such list", function()
+  local game = loadWithMain()
+  game.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown 401]|h|r |cff1eff00|Hitem:402::::::::70:::::|h[Old Key]|h|r")
+  game.say("session")
+  game.fire(buttonWith(game, "Ignore"), "OnClick", "LeftButton")
+  local settings = game.env.IntrepidManagerDB.settings
+  deep_eq(settings.ignored, { { id = 401, name = "Crown 401", quality = 4 } })
+  local panel = table.concat(shownTexts(game, game.named.IntrepidManagerLootSession), "|")
+  eq(string.find(panel, "Crown 401", 1, true), nil)
+  is_true(string.find(panel, "1. Old Key", 1, true) ~= nil)
+  game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  local texts = table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|")
+  is_true(string.find(texts, "IGNORED ITEMS", 1, true) ~= nil and string.find(texts, "Crown 401", 1, true) ~= nil)
+  game.say("ignore |cff1eff00|Hitem:402::::::::70:::::|h[Old Key]|h|r") -- (typed while Settings is open: it is listed at once)
+  is_true(string.find(table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|"), "Old Key", 1, true) ~= nil)
+  game.fire(buttonWith(game, "x"), "OnClick", "LeftButton")
+  deep_eq(settings.ignored, { { id = 402, name = "Old Key", quality = 2 } })
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+  local raider = loadWithMain({ raider = true })
+  raider.env.IntrepidManagerDB.settings = { ignored = { { id = 401, name = "Crown 401", quality = 4 } } }
+  raider.say("")
+  raider.fire(tabButton(raider, "Settings"), "OnClick", "LeftButton")
+  eq(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|"), "IGNORED ITEMS", 1, true), nil)
+end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The group sync on the whole addon (build 0.0.59): answers renamed in Settings, sent to the group, and seen in the Group tab.
+-------------------------------------------------------------------------------------------------------------
+
+test("three whole addons: the loot master renames an answer in Settings, Sync group sends it, the Group tab says who is in sync, undo brings back", function()
+  local names = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet" }
+  local world = FakeChat.new()
+  local games = {}
+  for i, name in ipairs(names) do
+    games[i] = load({ chat = world, name = name, raider = i == 2, prepare = function(g)
+      g.env.UnitClass = function() return "Mage", "MAGE" end
+      g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
+      g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
+        Show = function() end, Hide = function() end }
+    end })
+    eq(string.find(games[i].output(), "could not start", 1, true), nil)
+  end
+  for _, game in ipairs(games) do game.send("PLAYER_ENTERING_WORLD") end
+  world.advance(10)
+  local lead, raider, officer = games[1], games[2], games[3]
+  lead.say("")
+  lead.fire(tabButton(lead, "Settings"), "OnClick", "LeftButton")
+  local box
+  for _, widget in ipairs(lead.frames) do
+    if lead.state(widget).kind == "EditBox" and lead.visible(widget) and lead.state(widget).text == "Upgrade" then box = widget end
+  end
+  box:SetFocus()
+  box:SetText("Minor upgrade")
+  box:ClearFocus()
+  eq(lead.env.IntrepidManagerDB.settings.choices, "b=Best in slot,u=Minor upgrade,o=Off-spec")
+  world.advance(5)
+  local function group(game)
+    local versions = game.named.IntrepidManagerVersions
+    if not (versions and game.visible(versions)) then
+      game.say("show")
+      game.fire(tabButton(game, "Group"), "OnClick", "LeftButton")
+    end
+    return table.concat(shownTexts(game, game.named.IntrepidManagerVersions), "|")
+  end
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  is_true(string.find(group(lead), "Settings: 1 of 3 in sync.", 1, true) ~= nil)
+  is_true(string.find(group(lead), "out of sync", 1, true) ~= nil)
+  lead.fire(buttonWith(lead, "Sync group"), "OnClick", "LeftButton")
+  world.advance(6)
+  is_true(string.find(group(lead), "Settings: 3 of 3 in sync.", 1, true) ~= nil)
+  eq(string.find(group(lead), "out of sync", 1, true), nil)
+  for i = 2, 3 do
+    eq(games[i].env.IntrepidManagerDB.settings.choices, "b=Best in slot,u=Minor upgrade,o=Off-spec")
+    is_true(string.find(games[i].output(), "settings updated from Jorren Ashvale's addon.", 1, true) ~= nil)
+  end
+  -- a raider sees the columns, not the button, and no ANSWERS in Settings
+  group(raider)
+  is_true(string.find(group(raider), "Settings: 3 of 3 in sync.", 1, true) ~= nil)
+  eq(buttonWith(raider, "Sync group"), nil)
+  raider.fire(tabButton(raider, "Settings"), "OnClick", "LeftButton")
+  eq(string.find(table.concat(shownTexts(raider, raider.named.IntrepidManagerMain), "|"), "ANSWERS", 1, true), nil)
+  raider.say("sync group")
+  is_true(string.find(raider.output(), "only the guild rank Officer Alt and higher can sync their settings to the group.", 1, true) ~= nil)
+  -- the officer takes theirs back: out of sync again, for everyone
+  officer.say("sync undo")
+  world.advance(6)
+  eq(officer.env.IntrepidManagerDB.settings.choices, nil)
+  is_true(string.find(group(lead), "Settings: 2 of 3 in sync.", 1, true) ~= nil)
+  -- Check versions asks for both again
+  lead.fire(buttonWith(lead, "Check versions") or buttonWith(lead, "Check again"), "OnClick", "LeftButton")
+  world.advance(6)
+  is_true(string.find(group(lead), "Settings: 2 of 3 in sync.", 1, true) ~= nil)
+  for _, game in ipairs(games) do
+    eq(string.find(string.gsub(game.output(), "calls raised an error", ""), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
+end)
+
+test("after a /reload over 0.0.58 (0.0.59's new file not loaded) one line says to restart; the answers and the version list work", function()
+  local game = loadWithMain({ skip = { ["net/SettingsSync.lua"] = true } })
+  is_true(string.find(game.output(), "restart the game to finish installing this build", 1, true) ~= nil)
+  game.say("versions")
+  is_true(game.visible(game.named.IntrepidManagerVersions))
+  eq(buttonWith(game, "Sync group"), nil)
+  game.say("sync group")
+  is_true(string.find(game.printed[#game.printed], "(Sync group waits until then)", 1, true) ~= nil)
+  game.say("show")
+  game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+  is_true(string.find(table.concat(shownTexts(game, game.named.IntrepidManagerMain), "|"), "ANSWERS", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("two whole addons: the priorities the loot master pastes reach the raider, and the Group tab says none, then in sync, on both", function()
+  local world = FakeChat.new()
+  local lead = load({ chat = world, prepare = syncTestPrepare })
+  local raider = load({ chat = world, raider = true, name = "Mirelle Dunmore", prepare = syncTestPrepare })
+  lead.send("PLAYER_ENTERING_WORLD")
+  raider.send("PLAYER_ENTERING_WORLD")
+  world.advance(100)
+  lead.say("import")
+  local box = findBelow(lead, lead.named.IntrepidManagerImport, function(mine) return mine.kind == "EditBox" end)
+  lead.paste(box, read_file(SPEC .. "fixtures/night-small.j.txt"))
+  lead.advance(1)
+  lead.fire(buttonWith(lead, "Import"), "OnClick", "LeftButton")
+  lead.say("show")
+  lead.fire(tabButton(lead, "Group"), "OnClick", "LeftButton")
+  local function sync(game) return game.state(onScreenMatch(game, "^Settings: .*in sync%.$")).text end
+  eq(sync(lead), "Settings: 2 of 2 in sync. Priorities: 1 of 2 in sync.")
+  is_true(onScreen(lead, "none") ~= nil)
+  world.advance(60) -- (net/PrioSync passes the copy on)
+  eq(raider.env.IntrepidManagerDB.night.id, "n-7fq2kd91xw")
+  eq(sync(lead), "Settings: 2 of 2 in sync. Priorities: 2 of 2 in sync.")
+  raider.say("show")
+  raider.fire(tabButton(raider, "Group"), "OnClick", "LeftButton")
+  eq(sync(raider), "Settings: 2 of 2 in sync. Priorities: 2 of 2 in sync.")
+  eq(string.find(lead.output(), "error", 1, true), nil)
+  eq(string.find(raider.output(), "error", 1, true), nil)
 end)

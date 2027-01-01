@@ -193,7 +193,7 @@ test("an item that will not come up from its bag, and a click that does nothing 
   inert.trade.listen()
   inert.world.openWindow()
   give(inert)
-  inert.game.advance(1)
+  inert.game.advance(4) -- (a slow server gets 3 seconds)
   eq(last(inert), "Trade: the click did not put the item in the trade slot.")
   eq(inert.world.cursor, nil) -- the item went back
   eq(inert.db.tradetest.runs[1].result, "slot empty")
@@ -528,17 +528,17 @@ test("when an item cannot be added the ones already in the window stay, the rest
   give(scene, { itemOf(401), itemOf(402), itemOf(403) })
   scene.game.advance(5)
   is_true(said(scene, "the item is locked (it may be in another trade or being moved)."))
-  is_true(said(scene, "Mirelle Dunmore can have the item: it is in the trade window."))
+  is_true(said(scene, "Mirelle Dunmore can have 2 items: they are in the trade window."))
   deep_eq(scene.results, { "partial" })
-  eq(calls(scene), "initiate pickup click") -- the third item was not tried
+  eq(calls(scene), "initiate pickup click pickup click") -- (one that cannot go does not hold back the next)
   scene.world.accept()
   scene.game.advance(1.5)
-  deep_eq(scene.given, { itemOf(401) })
+  deep_eq(scene.given, { itemOf(401), itemOf(403) })
   local record = scene.db.tradetest.runs[1]
   eq(record.result, "completed")
   eq(record.partial, "locked")
-  eq(record.placedCount, 1)
-  eq(stepNames(scene), "locate initiate window pickup cursor click placed locked!")
+  eq(record.placedCount, 2)
+  eq(stepNames(scene), "locate initiate window pickup cursor click placed locked! pickup cursor click placed")
 end)
 
 test("an item taken out of the window by hand before the trade is not given", function()

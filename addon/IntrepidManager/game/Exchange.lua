@@ -24,8 +24,9 @@
 --                                               label: the name Custom gave it (below)
 --   exchange.filedParts(filed)              -- the line that says what a session is filed under, for the Loot session tab
 --   exchange.filingQuestion()               -- what Start asks when no night is loaded or the one loaded is old (a dialog's model)
---   exchange.beginSession(key, practice)    -- a loot session starts (key tells it from the others of this load); practice: its
---                                               awards go to the practice log, never the awards log (below)
+--   exchange.beginSession(key, practice, test) -- a loot session starts (key tells it from the others of this load); practice: its
+--                                               awards go to the practice log, never the awards log (below); test: so do they, but
+--                                               filed as a real session's (below)
 --   exchange.awarded(key, entry, winner, votes, filed, decision, roll) -- item `entry` ({ n, item, name }) goes to `winner` (a full
 --                                               name, or "Disenchant" or "Guild bank"); votes is the session's votes on it
 --                                               (core/Votes snapshot), or nil; filed is the session's choice (session.filed);
@@ -34,7 +35,7 @@
 --                                               winner's roll, or nil
 --   exchange.unawarded(key, entry)          -- the award is taken back
 --   exchange.given(key, entry, how)         -- the item reached the winner: how is "trade", "master-loot" or "manual"
---   exchange.exportModel(everything)        -- the view-model of ui/ExportWindow
+--   exchange.exportModel(everything, only, shown) -- the view-model of ui/ExportWindow
 --   exchange.log()                          -- the awards, oldest first (the loot history reads it)
 --   exchange.practiceLog()                  -- the practice awards, oldest first (the loot history shows them marked Practice)
 --   exchange.find(id)                       -- the award with this id and "awards" or "practice", or nil
@@ -44,6 +45,7 @@
 --   exchange.takeBack(id)                   -- the loot history's Take back
 --   exchange.deletePractice(ids)            -- practice awards deleted (ids: a list); returns how many
 --   exchange.deleteAwards(ids)              -- the loot history's Delete this session: awards of either log deleted; how many
+--   exchange.tombstones()                   -- the awards log's deletions the receipts sync passes on (below)
 --   exchange.rename(ids, label)             -- the loot history's Rename: the awards' label (a new revision); how many changed
 --   exchange.defaultLabel()                 -- the name Custom starts with: today's date, "Tue, Nov 17"
 --   exchange.logPractice(sessionId, filed)  -- the practice's awards logged after all, filed under `filed`; returns how many
@@ -61,9 +63,33 @@
 -- standing awards into the awards log, filed as a session would be (its taken-back ones are dropped): their ids were never
 -- exported, so they are new to the Raid Desk. Delete removes practice awards.
 --
+-- A test session (the box Test session in the Loot session tab, since 0.0.57; the loot owner, 2026-12-26). Its awards are made as a
+-- real session's are (raid, phase, roster id, priority), but they are kept in the practice log with trial = true: the usual export
+-- and the officers' receipts sync read the awards log, so they never hold one, and Log it never takes one. Only the loot history's
+-- Export of a TEST night writes them, in a string of their own, each with test = true (spec section 6.1): exportModel's only.test.
+--
 -- Delete this session (the loot owner's decision of 2026-11-17, after typing "delete this session") deletes the awards of a raid or
 -- a night of the loot history from either log. The Raid Desk keeps any it imported already. The highest number each session had is
--- kept in db.awards.deleted (session id -> number), so a number is never used twice, not even after a delete.
+-- kept in db.awards.deleted (session id -> number), so a number is never used twice, not even after a delete. Each award deleted from
+-- the awards log leaves a tombstone in db.awards.gone (id -> { session, at, gone, master }: the award's time, the time of the delete
+-- and its loot master) for Exchange.GONE_KEEP after the award's time, so the receipts sync (net/AwardSync) drops the copies officers'
+-- addons collected.
+--
+-- Who made an award (the loot owner's decision 3a of 2026-12-01): since 0.0.48 every new award has a loot master, the full name of the
+-- character who is loot master (GetUnitName), which the export and the receipts sync write as `master` (spec section 6.1, draft 9);
+-- Change winner keeps the award's. The names are kept beside the logs, in db.masters (id -> name), never on the awards: a build
+-- before 0.0.48 exports every field of an award but its own and stops at one it does not know, so a `master` on the award would
+-- break its export after going back to it. An award made before has none: the first time one is needed (the export or the Raid Desk
+-- tab's count of it, a receipts string, Delete this session's tombstone) it is given the name of the character logged in then, and
+-- keeps it, so its copies, its later revisions and its tombstone all carry one name whichever character of the account sends them
+-- (the saved variables are the account's, so an award an alt made before 0.0.48 goes out under the name logged in that first time).
+--
+-- The export holds the receipts too (context.collected: the awards other loot masters' addons passed on, core/Collected), in time
+-- order with this account's own, by the same rules (spec section 6.1): the loot owner exports them all from his addon.
+--
+-- The sync test (build 0.0.49, net/SyncTest) keeps its test awards and its test copy apart, in db.synctest. Should one ever reach
+-- this code, it is refused: an award with test = true is never in an export (Awards.select), and a test copy of the priorities
+-- (Night.isTest) is never imported as the night.
 --
 -- A label (the same decision) is the name the loot master gave a session or a raid: Custom at Start (it starts as the date), or
 -- Rename in the loot history. Every award keeps it as `label` (spec section 6.1, draft 5: the Raid Desk shows it where the dungeon
@@ -96,7 +122,7 @@ ns.Game.Exchange = Exchange
 local MAX_LOG = 10000
 Exchange.MAX_LOG = MAX_LOG
 -- The fields an award keeps for the addon alone: the export leaves them out (the spec has no such field).
-local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true, practice = true, roll = true }
+local LOCAL_FIELDS = { place = true, votes = true, sid = true, n = true, practice = true, roll = true, trial = true }
 -- How an award was decided (spec section 6.1), picked by the loot master: the "Decided by" setting of the Loot session tab.
 Exchange.DECISIONS = { council = true, roll = true, other = true }
 Exchange.PSEUDO_LABEL = { disenchant = "Disenchant", ["guild-bank"] = "Guild bank" }
@@ -116,6 +142,11 @@ end
 
 -- The longest label (spec section 6.1).
 Exchange.LABEL_MAX = 60
+-- The longest master (spec section 6.1, draft 9).
+Exchange.MASTER_MAX = 60
+-- How long a deleted award's tombstone is kept after the award's time: a day longer than the receipts sync passes awards on
+-- (core/Collected.WINDOW, 30 days).
+Exchange.GONE_KEEP = 31 * 86400
 
 -- A label as typed, made fit to keep (core/Council's cleanLabel, at Exchange.LABEL_MAX characters). Nil when nothing is left.
 function Exchange.cleanLabel(text)
@@ -267,7 +298,8 @@ Exchange.forExport = forExport
 
 -- options: db (the saved variables), version (the addon's), now (server time, default GetServerTime), dateOf(at) (the loot master's
 -- local date as YYYY-MM-DD), random (math.random), sessionOpen() (a loot session runs), place() (the dungeon or raid the player is
--- in, default Exchange.currentPlace).
+-- in, default Exchange.currentPlace), me() (the character's full name, default GetUnitName("player", true)), collected() (the
+-- receipts, oldest first, or nil).
 function Exchange.new(context)
   local db = context.db
   local Council, Names, Ids, Awards, Night, Envelope = ns.Council, ns.Names, ns.Ids, ns.Awards, ns.Night, ns.Envelope
@@ -277,11 +309,24 @@ function Exchange.new(context)
   local place = context.place or Exchange.currentPlace
   local self = {}
 
+  -- The character's full name, as the game shows it, or nil.
+  local function me()
+    local name
+    if context.me then
+      name = context.me()
+    elseif GetUnitName then
+      local ok, got = pcall(GetUnitName, "player", true)
+      name = ok and got or nil
+    end
+    if type(name) == "string" and string.match(name, "[^ ]") then return cut(name, Exchange.MASTER_MAX) end
+    return nil
+  end
+
   local part = Ids.randomPart(random) -- for every session of this load
   local sessions = {} -- key -> { id, next }
   local current = {} -- key .. "/" .. n -> the record of the award the item has now
   local rosterIndex, priorityIndex
-  local nextNumber -- (below)
+  local nextNumber, tombs, masters -- (below)
 
   local function log()
     if not db.awards then db.awards = { schema = 1, log = {} } end
@@ -329,6 +374,7 @@ function Exchange.new(context)
     if type(result) ~= "table" or not result.ok or type(result.model) ~= "table" then
       return { ok = false, message = "That string does not read as a night." }
     end
+    if Night.isTest(result.model) then return { ok = false, message = "That is a test copy (/im sync test prio): it is not imported." } end
     local at = now()
     local held = db.night
     local info = Night.summary(result, at, nil, held)
@@ -426,6 +472,54 @@ function Exchange.new(context)
     return awards.deleted
   end
 
+  -- The tombstones of the awards log's deletions: id -> { session, at, gone, master } (see the top of the file).
+  tombs = function()
+    deleted()
+    if type(db.awards.gone) ~= "table" then db.awards.gone = {} end
+    return db.awards.gone
+  end
+
+  -- The loot master of each award of either log: id -> full name (see the top of the file). Tidied the first time a load asks: a name
+  -- an earlier 0.0.48 build kept on the award moves here, and the names of awards in neither log go.
+  local tidied
+  masters = function()
+    local kept = db.masters
+    if type(kept) == "table" and kept == tidied then return kept end
+    if type(kept) ~= "table" then
+      kept = {}
+      db.masters = kept
+    end
+    local held = {}
+    -- (the logs as they are: a practice award never makes the awards log)
+    local function scan(saved)
+      for _, record in ipairs(type(saved) == "table" and type(saved.log) == "table" and saved.log or {}) do
+        if type(record) == "table" and type(record.id) == "string" then
+          held[record.id] = true
+          if record.master ~= nil then
+            if kept[record.id] == nil and type(record.master) == "string" then kept[record.id] = record.master end
+            record.master = nil
+          end
+        end
+      end
+    end
+    scan(db.awards)
+    scan(db.practice)
+    for id, name in pairs(kept) do
+      if not held[id] or type(name) ~= "string" then kept[id] = nil end
+    end
+    tidied = kept
+    return kept
+  end
+
+  -- The loot master of award `record` of either log: the name kept for it, else (an award made before 0.0.48) the name of the
+  -- character logged in, kept from now on (see the top of the file). Nil when the game gives no name.
+  local function masterOf(record)
+    if type(record) ~= "table" or type(record.id) ~= "string" then return me() end
+    local kept = masters()
+    if type(kept[record.id]) ~= "string" then kept[record.id] = me() end
+    return kept[record.id]
+  end
+
   -- One more than the number of every award of session `sessionId` in either log, or deleted from them (a number is never used
   -- twice).
   local function numberAfter(sessionId)
@@ -465,8 +559,9 @@ function Exchange.new(context)
     return info
   end
 
-  function self.beginSession(key, practice)
-    sessions[key] = { id = Ids.sessionId(now(), part), next = 1, practice = practice == true or nil }
+  function self.beginSession(key, practice, test)
+    practice = practice == true or nil
+    sessions[key] = { id = Ids.sessionId(now(), part), next = 1, practice = practice, test = not practice and test == true or nil }
   end
 
   -- The roster entry a full name belongs to, when exactly one entry of the night has it (spec section 2).
@@ -501,6 +596,7 @@ function Exchange.new(context)
     local label = info.label
     if label == nil and type(filed) == "table" then label = filed.label end
     if type(label) == "string" then record.label = cut(label, Exchange.LABEL_MAX) end
+    if info.test then record.trial = true end
     if info.practice then
       record.practice = true -- (filed under nothing: Log it files it)
     elseif type(filed) == "table" then
@@ -527,6 +623,7 @@ function Exchange.new(context)
       if player then record.toId = player.id end
     end
     record.decision = Exchange.DECISIONS[decision] and decision or "council"
+    masters()[record.id] = me()
     local priority = not info.practice and priorityFor(itemId, player) or nil
     if priority then
       record.priority = priority.id
@@ -548,7 +645,7 @@ function Exchange.new(context)
       end
     end
     if type(roll) == "number" and roll >= 1 and roll <= Council.MAX_ROLL and roll % 1 == 0 then record.roll = roll end
-    local entries = info.practice and practiceLog() or log()
+    local entries = (info.practice or info.test) and practiceLog() or log()
     entries[#entries + 1] = record
     while #entries > MAX_LOG do table.remove(entries, 1) end
     current[key .. "/" .. entry.n] = record
@@ -589,7 +686,7 @@ function Exchange.new(context)
   ---------------------------------------------------------------------------------------------------------------
 
   -- What the exchange knows of session `key` in memory only, as plain data: { id (the session's id in the awards), next (the number
-  -- of its next award), current = { { n, id }, ... } (the award each item has now), practice, label (a rename's name, false when a
+  -- of its next award), current = { { n, id }, ... } (the award each item has now), practice, test, label (a rename's name, false when a
   -- rename took it away, nil when none was made) }, or nil when it has none.
   function self.sessionState(key)
     local info = sessions[key]
@@ -599,7 +696,7 @@ function Exchange.new(context)
       local record = current[key .. "/" .. n]
       if record then list[#list + 1] = { n = n, id = record.id } end
     end
-    return { id = info.id, next = info.next, current = list, practice = info.practice, label = info.label }
+    return { id = info.id, next = info.next, current = list, practice = info.practice, test = info.test, label = info.label }
   end
 
   -- Session `key` again after a /reload, from what sessionState gave: its id and numbering, and the award each item has (found in the
@@ -610,12 +707,13 @@ function Exchange.new(context)
     if type(state.next) ~= "number" or state.next < 1 or state.next % 1 ~= 0 or type(state.current) ~= "table" then
       return false, "no numbering"
     end
-    local byId, practice = {}, nil
+    local byId, practice, trial = {}, nil, state.test == true or nil
     for _, entries in ipairs({ log(), practiceLog() }) do
       for _, record in ipairs(entries) do
         if record.session == state.id and type(record.id) == "string" then
           byId[record.id] = record
           practice = record.practice == true or nil -- (a practice logged since is in the awards log now)
+          trial = trial or record.trial == true or nil
         end
       end
     end
@@ -623,7 +721,7 @@ function Exchange.new(context)
     -- (the numbering never goes back below an award the logs have: a number is never used twice)
     local label = state.label
     if label ~= false then label = Exchange.cleanLabel(label) end
-    sessions[key] = { id = state.id, next = math.max(state.next, numberAfter(state.id)), practice = practice, label = label }
+    sessions[key] = { id = state.id, next = math.max(state.next, numberAfter(state.id)), practice = practice, test = trial, label = label }
     for _, pair in ipairs(state.current) do
       local record = type(pair) == "table" and byId[pair.id] or nil
       if record and record.status ~= "removed" and type(pair.n) == "number" and pair.n >= 1 and pair.n <= Council.MAX_ITEMS then
@@ -651,7 +749,7 @@ function Exchange.new(context)
       end
     end
     if latest and not sessions[key] then
-      sessions[key] = { id = latest.session, next = numberAfter(latest.session), practice = latest.practice == true or nil }
+      sessions[key] = { id = latest.session, next = numberAfter(latest.session), practice = latest.practice == true or nil, test = latest.trial == true or nil }
     end
     local found = {}
     for n = 1, Council.MAX_ITEMS do
@@ -717,7 +815,7 @@ function Exchange.new(context)
     if not pseudo and Names.key(winner) == Names.key(record.to) then return nil, "it is awarded to " .. tostring(record.to) end
     local made = {}
     for key, value in pairs(record) do made[key] = copy(value) end
-    made.status, made.to, made.toId, made.pseudo = nil, nil, nil, nil
+    made.status, made.to, made.toId, made.pseudo, made.master = nil, nil, nil, nil, nil
     -- (the roll was the old winner's: the new one's when the session knows it)
     made.roll = type(roll) == "number" and roll >= 1 and roll <= Council.MAX_ROLL and roll % 1 == 0 and roll or nil
     made.id = Ids.awardId(record.session, nextNumber(record.session))
@@ -726,9 +824,10 @@ function Exchange.new(context)
       made.pseudo, made.to = pseudo, Exchange.PSEUDO_LABEL[pseudo]
     else
       made.to = cut(winner, 121)
-      local player = which == "awards" and rosterEntry(winner) or nil
+      local player = (which == "awards" or record.trial) and rosterEntry(winner) or nil
       if player then made.toId = player.id end
     end
+    masters()[made.id] = masterOf(record)
     removeRecord(record)
     local entries = which == "practice" and practiceLog() or log()
     entries[#entries + 1] = made
@@ -769,7 +868,7 @@ function Exchange.new(context)
       if type(id) == "string" then wanted[id] = true end
     end
     local gone = 0
-    local function sweep(entries)
+    local function sweep(entries, tomb)
       local kept = {}
       for _, record in ipairs(entries) do
         if wanted[record.id] then
@@ -782,16 +881,25 @@ function Exchange.new(context)
             local marks = deleted()
             if not marks[session] or marks[session] < number then marks[session] = number end
           end
+          if tomb and type(record.at) == "number" then
+            -- (after every revision it had: a copy of any revision is older than its tombstone)
+            local at = now()
+            tombs()[record.id] = {
+              session = session, at = record.at, gone = math.max(at, (type(record.rev) == "number" and record.rev or 0) + 1),
+              master = masterOf(record),
+            }
+          end
+          masters()[record.id] = nil
         else
           kept[#kept + 1] = record
         end
       end
       return kept
     end
-    local practice = sweep(practiceLog())
+    local practice = sweep(practiceLog(), false)
     db.practice.log = practice
     if both then
-      local awards = sweep(log())
+      local awards = sweep(log(), true)
       db.awards.log = awards
     end
     return gone
@@ -806,6 +914,26 @@ function Exchange.new(context)
   function self.deleteAwards(ids)
     return deleteFrom(ids, true)
   end
+
+  -- The tombstones of the awards log's deletions (see the top of the file), as a list of { id, session, at, gone, master }; the
+  -- ones older than Exchange.GONE_KEEP are let go first.
+  function self.tombstones()
+    local list, cutoff = {}, now() - Exchange.GONE_KEEP
+    local kept = tombs()
+    for id, tomb in pairs(kept) do
+      if type(tomb) ~= "table" or type(tomb.at) ~= "number" or tomb.at < cutoff then
+        kept[id] = nil
+      else
+        if tomb.master == nil then tomb.master = me() end -- (kept from now on, as an award's)
+        list[#list + 1] = { id = id, session = tomb.session, at = tomb.at, gone = tomb.gone, master = tomb.master }
+      end
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    return list
+  end
+
+  -- The loot master of award `record` of either log (see the top of the file), or nil.
+  function self.masterOf(record) return masterOf(record) end
 
   -- The awards `ids` (a list) named `label` (nil or blank: no name, the place shows again). Each award of the awards log that
   -- changes is a new revision. Returns how many changed.
@@ -831,6 +959,7 @@ function Exchange.new(context)
         named[record.session or ""] = true
         if record.label ~= label then
           record.label = label
+          if record.trial then record.rev = Ids.nextRev(record.rev, now()) end
           changed = changed + 1
         end
       end
@@ -849,8 +978,8 @@ function Exchange.new(context)
     if type(sessionId) ~= "string" then return 0 end
     local kept, moved, entries = {}, 0, log()
     for _, record in ipairs(practiceLog()) do
-      if record.session ~= sessionId then
-        kept[#kept + 1] = record
+      if record.session ~= sessionId or record.trial then
+        kept[#kept + 1] = record -- (a test session's awards are never logged)
       elseif record.status ~= "removed" then
         record.practice = nil
         if type(filed) == "table" and filed.how == "night" then
@@ -884,28 +1013,93 @@ function Exchange.new(context)
   -- The export
   ---------------------------------------------------------------------------------------------------------------
 
+  -- The awards of the test sessions, in the practice log's order.
+  local function trials()
+    local list = {}
+    for _, record in ipairs(practiceLog()) do
+      if record.trial then list[#list + 1] = record end
+    end
+    return list
+  end
+
+  -- The awards log and the receipts (context.collected, oldest first) as one list in time order, and the receipts as a set. An
+  -- award of the log is never taken from another addon, so an id is in one of the two; the log's wins all the same.
+  local function withReceipts()
+    local others = context.collected and context.collected() or nil
+    local own = log()
+    if type(others) ~= "table" or #others == 0 then return own, {} end
+    local ids, theirs = {}, {}
+    for _, record in ipairs(own) do ids[record.id] = true end
+    local list, i, j = {}, 1, 1
+    while i <= #own or j <= #others do
+      local mine, other = own[i], others[j]
+      if other and (ids[other.id] or other.test ~= nil) then
+        j = j + 1 -- (a test award never reaches the receipts; one that did is left out all the same)
+      elseif mine and (not other or (mine.at or 0) <= (other.at or 0)) then
+        list[#list + 1] = mine
+        i = i + 1
+      else
+        list[#list + 1] = other
+        theirs[other] = true
+        j = j + 1
+      end
+    end
+    return list, theirs
+  end
+
   -- The view-model of the export window (ui/ExportWindow): which awards the string holds is decided by Awards.select (spec 6.1),
-  -- and the string never passes Awards.LIMIT: what does not fit waits for the next export (`left`). `only` = { ids = award id ->
-  -- true, label = "Molten Core - Wed, Dec 9, 2026, 8:05 PM" }: those awards only, a night or a raid of the loot history.
-  function self.exportModel(everything, only)
+  -- and the string never passes Awards.LIMIT: what does not fit waits for the next string (`left`). `only` = { ids = award id ->
+  -- true, label = "Molten Core - Wed, Dec 9, 2026, 8:05 PM" }: those awards only, a night or a raid of the loot history. The
+  -- receipts are in it with this account's own (`others`: how many of the string's awards are receipts). `shown` = { [award id] =
+  -- rev }: the awards the earlier strings of this export held (the window's Next), left out unless they changed since; `vm.shown`
+  -- is the same of this string.
+  -- (only.test: the awards of test sessions among only.ids, each with test = true, and no other)
+  function self.exportModel(everything, only, shown)
     local at = now()
     local night = db.night and { model = { phase = db.night.phase }, known = db.night.known or {} } or nil
     everything = everything and not only
-    local selected = Awards.select(log(), night, at, everything, only and only.ids)
-    local plain = {}
-    for index, award in ipairs(selected.awards) do plain[index] = forExport(award) end
+    local test = only ~= nil and only.test == true
+    local source, theirs
+    if test then source, theirs = trials(), {} else source, theirs = withReceipts() end
+    local selected = Awards.select(source, night, at, everything, only and only.ids)
+    if type(shown) == "table" then
+      local awards, kinds = {}, {}
+      for index, award in ipairs(selected.awards) do
+        local rev = shown[award.id]
+        if not (type(rev) == "number" and rev >= award.rev) then
+          awards[#awards + 1] = award
+          kinds[#awards] = selected.kinds[index]
+        end
+      end
+      selected.awards, selected.kinds = awards, kinds
+    end
+    local plain, others = {}, {}
+    for index, award in ipairs(selected.awards) do
+      plain[index] = forExport(award)
+      if theirs[award] then
+        others[index] = true
+      else
+        plain[index].master = masterOf(award)
+      end
+      if test then plain[index].test = true end
+    end
     selected.awards = plain
-    selected = Awards.fit(selected)
+    selected = Awards.fit(selected, nil, test)
+    local count = 0
+    for index = 1, selected.count do
+      if others[index] then count = count + 1 end
+    end
     local vm = {
       count = selected.count, new = selected.new, changed = selected.changed, left = selected.left, hasNight = night ~= nil,
       everything = everything and true or false, sessionOpen = context.sessionOpen and context.sessionOpen() or false,
-      session = only and only.label or nil,
+      session = only and only.label or nil, others = count, shown = {}, test = test or nil,
     }
+    for _, award in ipairs(selected.awards) do vm.shown[award.id] = award.rev end
     if selected.count > 0 then
       vm.text = Awards.encode({
         schema = 1, id = Ids.exportId(at, random), at = at, by = "IntrepidManager/" .. cut(context.version or "unknown", 40),
         awards = selected.awards,
-      })
+      }, test)
     end
     return vm
   end

@@ -25,8 +25,9 @@ local KNOWN = Json.object({ "id", "rev" })
 local PLAYER = Json.object({ "k", "id", "name", "surname", "class", "role", "main", "locked" })
 local BOSS = Json.object({ "npcId", "name", "zoneId" })
 local LINE = Json.object({ "k", "name", "text", "awarded", "awardedAt", "done" })
-local PRIORITY = Json.object({ "id", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines" },
-  { lines = Json.listOf(LINE) })
+local OUTSIDE = Json.object({ "toId", "to", "decision", "awardedAt" })
+local PRIORITY = Json.object({ "id", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines", "outside", "outsideMore" },
+  { lines = Json.listOf(LINE), outside = Json.listOf(OUTSIDE) })
 local NIGHT = Json.object({ "schema", "id", "at", "by", "phase", "raid", "known", "roster", "bosses", "priorities" }, {
   raid = Json.object({ "id", "date", "name", "size" }),
   known = Json.listOf(KNOWN),
@@ -36,7 +37,7 @@ local NIGHT = Json.object({ "schema", "id", "at", "by", "phase", "raid", "known"
 })
 local DELIVERY = Json.object({ "state", "at", "how" })
 local AWARD = Json.object({ "id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to",
-  "pseudo", "decision", "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status" },
+  "pseudo", "decision", "priority", "encounter", "npcId", "zoneId", "label", "master", "note", "delivery", "status" },
   { delivery = DELIVERY })
 local AWARDS = Json.object({ "schema", "id", "at", "by", "awards" }, { awards = Json.listOf(AWARD) })
 

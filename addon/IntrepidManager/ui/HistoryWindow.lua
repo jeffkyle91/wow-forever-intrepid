@@ -17,8 +17,12 @@
 --
 -- Both lists draw only the lines on screen, so ten thousand awards cost no more frames than twenty.
 --
+-- Since 0.0.48 an officer's window lists the receipts too (other loot masters' awards their addons passed on, core/Collected), as the
+-- loot master's own awards are listed, their loot master in the tooltip; Export holds them, and they have no menu (only their loot
+-- master changes them), and Rename and Delete this session leave them as they are.
+--
 -- The loot master's practice awards (since 0.0.36) are listed with the state Practice, in orange; Export never holds them. A right
--- click on one of the loot master's own awards (never on one only seen, and never in a raider's window) opens its menu
+-- click on one of the loot master's own awards (never on one only seen or a receipt, and never in a raider's window) opens its menu
 -- (HistoryWindow.menu): Change winner (a list of names with a find box), Decided by, Take back, and for a practice award Log this
 -- practice, Delete and Delete this practice. The engine asks before what cannot be undone. The award right-clicked is marked (the
 -- picked color) until the menu, the name list or the engine's question closes.
@@ -26,9 +30,14 @@
 -- Since 0.0.37 a right click on a night or a raid on the left (the loot master's only) picks it and opens its menu
 -- (HistoryWindow.groupMenu): Rename (a raid, or a night of one raid) and Delete this session.
 --
+-- The sync test's awards (build 0.0.49, net/SyncTest; vm.history.tests, made by History.tests) show only in TEST nights of their
+-- own, listed after the real nights (none while the Raider or Dates dropdown picks something: those are the real history's), their
+-- day in orange: pick one to see its awards, with the state Test in orange. They are never under All raids, never counted in the
+-- count at the top right, the line under the lists, the Raider or Dates dropdowns; they have no menu, and Export is off for them.
+--
 -- The view-model (read only; the engine builds it):
 --   vm = {
---     history = History.build(log, clock),   -- the rows, the raids and the nights
+--     history = History.build(log, clock),   -- the rows, the raids and the nights (history.tests: History.tests, the sync test's)
 --     year    = 2026,                        -- this year: older rows show their year instead of the time
 --     today   = 20796,                       -- History.dayNumber of today, for "the last 7 days"
 --     limit   = 10000,                       -- how many awards the log keeps
@@ -42,7 +51,8 @@
 --                  "other"), "takeback", "log", "delete" or "deleteAll" (row.session: the practice); done(): call it when the
 --                  question asked about it closes (the mark goes)
 --   group(action, pick, done)   a choice of the menu of a night or a raid: "rename" or "deleteGroup"; pick = { kind, key, name
---                  (what it is called now), ids (its awards, every one listed), count }; done as edit's
+--                  (what it is called now), ids (its awards, every one listed but the receipts), count, others (its receipts) };
+--                  done as edit's
 --   names()        the names Change winner offers: { "Bram Tollet", ... } (the engine adds Disenchant and Guild bank)
 --
 -- options.dock (optional): build it in a page of the main window instead of a window of its own (kit.window's dock).
@@ -58,6 +68,9 @@ local VISIBLE = 20 -- award lines on screen; the night list shows half as many, 
 local CHOICES = 12 -- lines of a dropdown's list
 local EMPTY = "No awards yet."
 HistoryWindow.EMPTY = EMPTY
+-- (no award yet, but test awards of the sync test are listed on the left)
+local EMPTY_TESTS = "No awards yet. Test awards: pick the TEST night."
+HistoryWindow.EMPTY_TESTS = EMPTY_TESTS
 local NOTHING = "Nothing matches."
 
 local function number(n)
@@ -85,6 +98,14 @@ function HistoryWindow.countText(shown, total)
   return number(shown) .. " of " .. awards(total)
 end
 
+-- A test session's awards (the box Test session, since 0.0.57; History.trials) are in TEST nights too, marked trial: Export copies
+-- those the loot master made, in a string of their own, and Delete this session deletes them.
+
+-- The count at the top right while a TEST night or raid is picked: "3 test awards".
+function HistoryWindow.testCountText(shown)
+  return shown == 1 and "1 test award" or (number(shown) .. " test awards")
+end
+
 -- The second line of a raid in the raid list: "Molten Core, 8:05 PM".
 function HistoryWindow.raidLine(raid)
   return raid.placeText .. (raid.time and (", " .. raid.time) or "")
@@ -93,6 +114,7 @@ end
 -- Where an award stands, in full: "Given in a trade, 9:47 PM", "Awarded, not given yet" or "Taken back"; a practice award's begins
 -- "Practice: ". An award this client only saw is "Awarded" (whether it was given, only the loot master knows).
 function HistoryWindow.stateText(row)
+  if row.test and not row.trial then return row.state end
   if row.removed then return "Taken back" end
   if row.seen then return "Awarded" end
   local text
@@ -103,23 +125,23 @@ function HistoryWindow.stateText(row)
     if row.givenHow then text = text .. " " .. row.givenHow end
     if row.givenWhen then text = text .. ", " .. row.givenWhen end
   end
-  return row.practice and ("Practice: " .. text) or text
+  return row.practice and ("Practice: " .. text) or row.trial and ("Test: " .. text) or text
 end
 
 -- The color of an award's state: taken back red, practice orange, given green, else muted.
 function HistoryWindow.stateColor(row, colors)
   if row.removed then return colors.bad end
-  if row.practice then return colors.warn end
+  if row.practice or row.test then return colors.warn end
   return row.received and colors.good or colors.muted
 end
 
 HistoryWindow.DECISIONS = { { "council", "Council" }, { "roll", "Roll" }, { "other", "Other" } }
 
--- The menu of one of the loot master's awards (a right click), or nil: none for an award only seen, nor for one taken back unless it
--- is a practice award (which can still be deleted). `count`: how many awards its practice has. Each entry is { id, text, value,
--- checked } or { heading = true, text }.
+-- The menu of one of the loot master's awards (a right click), or nil: none for an award only seen or a receipt, nor for one taken
+-- back unless it is a practice award (which can still be deleted). `count`: how many awards its practice has. Each entry is { id,
+-- text, value, checked } or { heading = true, text }.
 function HistoryWindow.menu(row, count)
-  if row.seen then return nil end
+  if row.seen or row.collected or (row.test and not row.trial) then return nil end
   local entries = {}
   local function add(entry) entries[#entries + 1] = entry end
   if not row.removed then
@@ -131,20 +153,23 @@ function HistoryWindow.menu(row, count)
     end
     if not row.practice then add({ id = "takeback", text = "Take back" }) end
   end
-  if row.practice then
+  if row.practice or row.trial then
     add({ id = "delete", text = "Delete" })
-    if (count or 0) > 1 then add({ id = "deleteAll", text = "Delete this practice (" .. string.format("%.0f", count) .. ")" }) end
+    if (count or 0) > 1 then
+      add({ id = "deleteAll", text = "Delete this " .. (row.trial and "test" or "practice") .. " (" .. string.format("%.0f", count) .. ")" })
+    end
   end
   return #entries > 0 and entries or nil
 end
 
 -- The menu of an entry of the list on the left ({ night = n } or { raid = r }, as HistoryWindow.entries makes them), or nil (All
--- raids): Rename for a raid or a night of one raid (its raid), then Delete this session.
-function HistoryWindow.groupMenu(entry)
+-- raids, a night or raid of receipts only: `receiptsOnly`, or a TEST night or raid of the sync test): Rename for a raid or a night of
+-- one raid (its raid; not a test's), then Delete this session.
+function HistoryWindow.groupMenu(entry, receiptsOnly)
   local group = entry and (entry.raid or entry.night)
-  if not group then return nil end
+  if not group or receiptsOnly or (group.test and not group.trial) then return nil end
   local entries = {}
-  if HistoryWindow.renamed(entry) then entries[#entries + 1] = { id = "rename", text = "Rename" } end
+  if not group.trial and HistoryWindow.renamed(entry) then entries[#entries + 1] = { id = "rename", text = "Rename" } end
   entries[#entries + 1] = { id = "deleteGroup", text = "Delete this session" }
   return entries
 end
@@ -237,30 +262,37 @@ function HistoryWindow.nightLine(night)
 end
 
 -- The list on the left: All raids, then every night with an award in `counts` (or picked) and, under a night of more than one
--- raid, those of its raids with an award in `counts` (or picked). Each entry is { all = true }, { night = n } or { raid = r },
--- with its count. `counts` is History.raidCounts of the awards that pass the filters, `total` their number.
-function HistoryWindow.entries(history, counts, total, selected)
+-- raid, those of its raids with an award in `counts` (or picked); then the same of the TEST nights (history.tests) with an award in
+-- `testCounts`. Each entry is { all = true }, { night = n } or { raid = r }, with its count. `counts` is History.raidCounts of the
+-- awards that pass the filters, `total` their number; `testCounts` the same of the test awards (nil: none listed unless picked).
+function HistoryWindow.entries(history, counts, total, selected, testCounts)
   local list = { { all = true, count = total } }
-  for _, night in ipairs(history.nights or {}) do
-    local n = counts[night] or 0
-    local picked = selected ~= nil and (selected == night or selected.night == night)
-    if n > 0 or picked then
-      list[#list + 1] = { night = night, count = n }
-      if #night.raids > 1 then
-        for _, raid in ipairs(night.raids) do
-          local count = counts[raid] or 0
-          if count > 0 or raid == selected then list[#list + 1] = { raid = raid, count = count } end
+  local function add(nights, found)
+    for _, night in ipairs(nights or {}) do
+      local n = found[night] or 0
+      local picked = selected ~= nil and (selected == night or selected.night == night)
+      if n > 0 or picked then
+        list[#list + 1] = { night = night, count = n }
+        if #night.raids > 1 then
+          for _, raid in ipairs(night.raids) do
+            local count = found[raid] or 0
+            if count > 0 or raid == selected then list[#list + 1] = { raid = raid, count = count } end
+          end
         end
       end
     end
   end
+  add(history.nights, counts)
+  add(history.tests and history.tests.nights, testCounts or {})
   return list
 end
 
--- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master and logged, not only awards it saw
--- or practice awards? Export copies only those.
+-- Does `entry` (a night or a raid of `history`) hold an award this account made as loot master and logged, or a receipt, not only
+-- awards it saw or practice awards? Export copies only those.
 function HistoryWindow.hasOwn(history, entry)
-  for _, row in ipairs(history.rows or {}) do
+  local from = entry.test and (history.tests or {}) or history
+  if entry.test and not entry.trial then return false end
+  for _, row in ipairs(from.rows or {}) do
     if (row.night == entry or row.raid == entry) and not row.seen and not row.practice then return true end
   end
   return false
@@ -665,15 +697,18 @@ function HistoryWindow.new(kit, callbacks, options)
     menuFrame:Show()
   end
 
+  -- The history a row, a night or a raid is in: the real one, or the TEST nights' (history.tests).
+  local function listsOf(entry) return entry.test and (current.history.tests or {}) or current.history end
+
   -- Open the menu of `row` at `anchor` (the line right-clicked, the `index`th on screen), and mark the row. Nothing for an award
   -- with no menu.
   function menu.open(row, anchor, index)
     closeDropdowns()
     unmark()
     local inPractice = 0
-    if row.practice then
-      for _, other in ipairs(current.history.rows or {}) do
-        if other.practice and other.session == row.session then inPractice = inPractice + 1 end
+    if row.practice or row.trial then
+      for _, other in ipairs(listsOf(row).rows or {}) do
+        if (other.practice or other.trial) and other.session == row.session then inPractice = inPractice + 1 end
       end
     end
     local entries = HistoryWindow.menu(row, inPractice)
@@ -689,7 +724,11 @@ function HistoryWindow.new(kit, callbacks, options)
   function menu.openGroup(entry, anchor, index)
     closeDropdowns()
     unmark()
-    local entries = HistoryWindow.groupMenu(entry)
+    local group, receiptsOnly = entry.raid or entry.night, true
+    for _, row in ipairs(listsOf(group).rows or {}) do
+      if (row.raid == group or row.night == group) and not row.collected then receiptsOnly = false end
+    end
+    local entries = HistoryWindow.groupMenu(entry, receiptsOnly)
     if not entries then return end
     menu.group, menu.row, menu.anchor, menu.index = entry, nil, anchor, index
     showMenu(entries, anchor, index > VISIBLE / 4, gap * 4)
@@ -698,7 +737,8 @@ function HistoryWindow.new(kit, callbacks, options)
   -- The night or the raid `group` is in the history on screen now (the history may have been built again since the menu opened: a new
   -- award, a raider's, a repaint), found by its key, or a raid renamed by the award it begins with; nil when it is gone.
   local function groupNow(group)
-    local list = (group.kind == "night" and current.history.nights or current.history.raids) or {}
+    local from = listsOf(group)
+    local list = (group.kind == "night" and from.nights or from.raids) or {}
     for _, each in ipairs(list) do
       if each.key == group.key then return each end
     end
@@ -712,12 +752,15 @@ function HistoryWindow.new(kit, callbacks, options)
     local group = groupNow(entry.raid or entry.night)
     if not group then return nil end
     entry = group.kind == "raid" and { raid = group } or { night = group }
-    local ids = {}
-    for _, row in ipairs(current.history.rows or {}) do
-      if row.raid == group or row.night == group then ids[#ids + 1] = row.id end
+    local ids, others = {}, 0
+    for _, row in ipairs(listsOf(group).rows or {}) do
+      if row.raid == group or row.night == group then
+        if row.collected then others = others + 1 else ids[#ids + 1] = row.id end
+      end
     end
     local raid = HistoryWindow.renamed(entry)
-    return { kind = group.kind, key = group.key, name = raid and raid.placeText or group.label, ids = ids, count = #ids }
+    return { kind = group.kind, key = group.key, name = raid and raid.placeText or group.label, ids = ids, count = #ids, others = others,
+      test = group.trial }
   end
 
   function menu.pick(entry)
@@ -814,7 +857,7 @@ function HistoryWindow.new(kit, callbacks, options)
       line.day:SetText(kit.fit(entry.night.day, dayWidth))
       line.place:SetText(kit.fit(HistoryWindow.nightLine(entry.night), placeWidth))
       line.count:SetText(number(entry.count))
-      setColor(line.day, colors.gold)
+      setColor(line.day, entry.night.test and colors.warn or colors.gold)
       setColor(line.place, colors.text)
     else
       line.selected:SetShown(entry.raid == selected)
@@ -898,19 +941,33 @@ function HistoryWindow.new(kit, callbacks, options)
   -- lists stay where they were scrolled to); `keepLeft`: a night or raid was picked (the list on the left stays where it was).
   paintAll = function(keepPlace, keepLeft)
     local history = current.history
+    local tests = history.tests or { rows = {}, raids = {}, nights = {} }
     local filter = { text = searchBox:GetText() or "", to = raider, period = period, today = current.today }
     local all = History.filter(history, filter)
+    -- (the TEST nights: the search applies, the Raider and Dates dropdowns are the real history's, so none is listed, or stays
+    -- picked, with them)
+    local testAll = {}
+    if raider == nil and period == nil then
+      testAll = History.filter(tests, { text = filter.text })
+    elseif selected and selected.test then
+      selected = nil
+    end
+    local testPicked = selected ~= nil and selected.test == true
     if selected then
       filter.raid = selected.kind == "raid" and selected or nil
       filter.night = selected.kind == "night" and selected or nil
-      shownRows = History.filter(history, filter)
+      if testPicked then
+        shownRows = History.filter(tests, { text = filter.text, raid = filter.raid, night = filter.night })
+      else
+        shownRows = History.filter(history, filter)
+      end
     else
       shownRows = all
     end
-    shownRaids = HistoryWindow.entries(history, History.raidCounts(all), #all, selected)
+    shownRaids = HistoryWindow.entries(history, History.raidCounts(all), #all, selected, History.raidCounts(testAll))
     raidList.set(#shownRaids, keepPlace or keepLeft)
     awardList.set(#shownRows, keepPlace)
-    count:SetText(HistoryWindow.countText(#shownRows, #history.rows))
+    count:SetText(testPicked and HistoryWindow.testCountText(#shownRows) or HistoryWindow.countText(#shownRows, #history.rows))
     raiderDrop.say(raider or "All")
     datesDrop.say(period and period.label or "Any")
     if selected then
@@ -920,8 +977,10 @@ function HistoryWindow.new(kit, callbacks, options)
       exportButton:SetText("Export")
       exportButton:Disable()
     end
-    if #history.rows == 0 then
-      emptyLine:SetText(EMPTY)
+    if testPicked then
+      emptyLine:SetText(#shownRows == 0 and NOTHING or "")
+    elseif #history.rows == 0 then
+      emptyLine:SetText(#testAll > 0 and EMPTY_TESTS or EMPTY)
     elseif #shownRows == 0 then
       emptyLine:SetText(NOTHING)
     else
@@ -941,7 +1000,7 @@ function HistoryWindow.new(kit, callbacks, options)
   exportButton:SetScript("OnClick", kit.safe(function()
     if not selected or not current.exporter then return end
     closeDropdowns()
-    call("export", { kind = selected.kind, key = selected.key, label = selected.label })
+    call("export", { kind = selected.kind, key = selected.key, label = selected.label, test = selected.trial })
   end))
 
   -- Show this history. The search text and the filters stay, and so does the night or raid picked when the new history still has it.
@@ -954,8 +1013,9 @@ function HistoryWindow.new(kit, callbacks, options)
     exportButton:SetShown(current.exporter)
     if selected then
       local kind, key, first, day = selected.kind, selected.key, selected.first, selected.day
+      local from = selected.test and (current.history.tests or {}) or current.history
       selected = nil
-      local list = (kind == "night" and current.history.nights or current.history.raids) or {}
+      local list = (kind == "night" and from.nights or from.raids) or {}
       for _, entry in ipairs(list) do
         if entry.key == key then selected = entry end
       end

@@ -34,7 +34,7 @@ test("the answers a raider can give, in the order of their claim, and the words 
   eq(Council.codeOf(nil), nil)
   eq(Council.label("u"), "Upgrade")
   eq(Council.label("z"), "z")
-  eq(Council.response("p").short, "Pass")
+  eq(Council.DEFAULT_SET.byCode.p.short, "Pass")
 end)
 
 test("an item string is item: and digits, colons and minus signs, and nothing else", function()
@@ -622,4 +622,117 @@ test("an item is rolled once, after the answers closed, for every answer but Pas
   }) do
     eq(Council.cleanItems(broken), nil)
   end
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- The loot master's own answers (since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+local function names(set)
+  local list = {}
+  for i, choice in ipairs(set) do list[i] = choice.code .. "=" .. choice.label end
+  return table.concat(list, ",")
+end
+
+test("a set of answers: renamed, moved, added and removed, Pass always there and last, and a set is never changed in place", function()
+  local Council = load()
+  local set = Council.DEFAULT_SET
+  eq(names(set), "b=Best in slot,u=Upgrade,o=Off-spec,p=Pass")
+  is_true(Council.isDefaultSet(set))
+  local renamed = Council.editSet(set, "rename", "u", "  Minor   upgrade ")
+  eq(names(renamed), "b=Best in slot,u=Minor upgrade,o=Off-spec,p=Pass")
+  eq(names(set), "b=Best in slot,u=Upgrade,o=Off-spec,p=Pass")
+  eq(Council.isDefaultSet(renamed), false)
+  local added = Council.editSet(renamed, "add", nil, "Greed")
+  eq(names(added), "b=Best in slot,u=Minor upgrade,o=Off-spec,c=Greed,p=Pass") -- (the first free letter)
+  local moved = Council.editSet(added, "move", "c", -1)
+  eq(names(moved), "b=Best in slot,u=Minor upgrade,c=Greed,o=Off-spec,p=Pass")
+  eq(Council.editSet(moved, "move", "b", -1), moved) -- (the first one stays first)
+  eq(Council.editSet(moved, "move", "o", 1), moved) -- (Pass stays last)
+  eq(names(Council.editSet(moved, "remove", "o")), "b=Best in slot,u=Minor upgrade,c=Greed,p=Pass")
+  eq(names(Council.editSet(Council.editSet(set, "remove", "b"), "add", nil, "Need")), "u=Upgrade,o=Off-spec,b=Need,p=Pass")
+  -- back and forth as text
+  eq(names(Council.unpackSet(Council.packSet(moved))), names(moved))
+end)
+
+test("a set refuses what would not work: no name, the same name twice, Pass, too many, none at all", function()
+  local Council = load()
+  local set = Council.DEFAULT_SET
+  local function refused(result, why, expected)
+    eq(result, nil)
+    eq(why, expected)
+  end
+  local result, why = Council.editSet(set, "rename", "u", " ~|: ")
+  refused(result, why, "An answer needs a name.")
+  result, why = Council.editSet(set, "rename", "u", "offspec")
+  refused(result, why, "There is an answer Off-spec already.")
+  result, why = Council.editSet(set, "add", nil, "pass")
+  refused(result, why, "There is an answer pass already.")
+  result, why = Council.editSet(set, "remove", "p")
+  refused(result, why, "There is no such answer.")
+  local one = Council.editSet(Council.editSet(set, "remove", "b"), "remove", "u")
+  result, why = Council.editSet(one, "remove", "o")
+  refused(result, why, "One answer besides Pass has to stay.")
+  local full = set
+  for _, name in ipairs({ "Greed", "Minor", "Transmog" }) do full = Council.editSet(full, "add", nil, name) end
+  eq(#full, 7)
+  result, why = Council.editSet(full, "add", nil, "Alt")
+  refused(result, why, "At most 6 answers besides Pass.")
+  -- a name is cut to fit, never inside a character, and what the messages use to separate goes
+  eq(Council.cleanChoice("A name that is far too long for a button"), "A name that is f")
+  eq(Council.cleanChoice("Need=1, or~so|"), "Need 1 or so")
+  local accents = Council.cleanChoice(string.rep("\195\169", 16))
+  eq(accents, string.rep("\195\169", 14))
+  for _, text in ipairs({ "", "b", "b=", "p=Pass", "b=Need,b=Greed", "B=Need", "b=Need ,c=Greed" }) do eq(Council.unpackSet(text), nil) end
+  eq(Council.unpackSet(nil), nil)
+end)
+
+test("the words to type follow the answers: the usual ones while they keep their names, else the first word, or the whole name", function()
+  local Council = load()
+  eq(Council.wordsText(Council.DEFAULT_SET), "bis, up, os or pass")
+  local set = Council.newSet({ { code = "b", label = "Best in slot" }, { code = "u", label = "Minor upgrade" }, { code = "c", label = "Minor side" },
+    { code = "o", label = "Greed" } })
+  eq(Council.wordsText(set), "bis, minorupgrade, minorside, greed or pass")
+  eq(Council.codeOf("bis", set), "b")
+  eq(Council.codeOf("best", set), "b")
+  eq(Council.codeOf("MinorUpgrade", set), "u")
+  eq(Council.codeOf("minoru", set), "u")
+  eq(Council.codeOf("minor", set), nil) -- (two begin with it)
+  eq(Council.codeOf("greed", set), "o")
+  eq(Council.codeOf("gr", set), "o")
+  eq(Council.codeOf("os", set), nil) -- (its answer has another name now)
+  eq(Council.codeOf("up", set), nil)
+  eq(Council.codeOf("pass", set), "p")
+  eq(Council.codeOf("-", set), nil)
+  -- an answer called Up beside the usual Upgrade: each keeps a word of its own
+  set = Council.editSet(Council.DEFAULT_SET, "add", nil, "Up")
+  eq(Council.wordsText(set), "bis, upgrade, os, up or pass")
+  eq(Council.codeOf("up", set), "c")
+  eq(Council.codeOf("upgrade", set), "u")
+end)
+
+test("a session takes its own answers only, ranks and counts them in their order, and an older addon's answer is fitted to them", function()
+  local Council = load()
+  clock = 0
+  local set = Council.newSet({ { code = "c", label = "Need" }, { code = "u", label = "Minor upgrade" }, { code = "d", label = "Greed" } })
+  local session = Council.newSession({ now = function() return clock end, id = "k", choices = set })
+  session.add(ITEM)
+  session.start()
+  eq(session.respond(1, "Ann Vale", "o"), false)
+  eq(session.respond(1, "Ann Vale", "d"), true)
+  eq(session.respond(1, "Bo Reed", "c"), true)
+  eq(session.respond(1, "Cy Moor", "p"), true)
+  local rows = session.rows(1)
+  eq(rows[1].who .. " " .. rows[1].label, "Bo Reed Need")
+  eq(rows[2].who .. " " .. rows[2].label, "Ann Vale Greed")
+  deep_eq(session.counts(1), { c = 1, u = 0, d = 1, p = 1, total = 3 })
+  eq(Council.fit(set, "b"), "c")
+  eq(Council.fit(set, "u"), "u")
+  eq(Council.fit(set, "o"), "d")
+  eq(Council.fit(set, "p"), "p")
+  eq(Council.fit(set, "x"), nil)
+  eq(Council.fit(Council.newSet({ { code = "c", label = "Want" } }), "u"), "c")
+  -- the saved items read back with the same answers, and not with others
+  is_true(Council.cleanItems(session.store(), set) ~= nil)
+  eq(Council.cleanItems(session.store()), nil)
 end)

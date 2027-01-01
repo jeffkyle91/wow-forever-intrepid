@@ -29,19 +29,27 @@ local isText, isGameId, isObject, isInteger = Check.isText, Check.isGameId, Chec
 local DELIVERY = Json.object({ "state", "at", "how" })
 local AWARD = Json.object({
   "id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
-  "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status",
+  "priority", "encounter", "npcId", "zoneId", "label", "master", "note", "delivery", "status",
 }, { delivery = DELIVERY })
 
 Awards.SHAPE = Json.object({ "schema", "id", "at", "by", "awards" }, { awards = Json.listOf(AWARD) })
 Awards.AWARD = AWARD
 
+-- The shape of a test session's awards string (spec draft 11): the same, with `test` last on each award.
+local testFields = {}
+for index, name in ipairs(AWARD.fields) do testFields[index] = name end
+testFields[#testFields + 1] = "test"
+local TEST_AWARD = Json.object(testFields, { delivery = DELIVERY })
+Awards.TEST_SHAPE = Json.object({ "schema", "id", "at", "by", "awards" }, { awards = Json.listOf(TEST_AWARD) })
+
 -- The longest awards string an export makes: 100,000 characters pasted whole into the game and the Raid Desk (spec section 11).
 Awards.LIMIT = 100000
 
 -- The awards string for `model`: a table with schema, id, at, by and awards (a list of award tables), as in the spec.
--- A field the spec does not have raises an error (a bug in the caller), so nothing is dropped quietly.
-function Awards.encode(model)
-  return Envelope.write("awards", Json.encode(model, Awards.SHAPE))
+-- A field the spec does not have raises an error (a bug in the caller), so nothing is dropped quietly. `test` true: a test session's
+-- string, whose awards all have test = true (in any other string that field raises the same error).
+function Awards.encode(model, test)
+  return Envelope.write("awards", Json.encode(model, test and Awards.TEST_SHAPE or Awards.SHAPE))
 end
 
 -- The content checks ---------------------------------------------------------------------------------------------------
@@ -81,6 +89,8 @@ local function awardProblem(a)
   if a.npcId ~= nil and not isGameId(a.npcId) then return "npcId is not a valid id" end
   if a.zoneId ~= nil and not isGameId(a.zoneId) then return "zoneId is not a valid id" end
   if not isText(a.label, 60, false) then return "label is too long" end
+  if a.master ~= nil and not isText(a.master, 60, true) then return "master is blank or too long" end
+  if not Check.isTrue(a.test) then return "test is not true" end -- (the sync test's mark, draft 10: true or absent)
   if not isText(a.note, 500, false) then return "note is too long" end
   local why = deliveryProblem(a.delivery)
   if why then return why end
@@ -138,7 +148,8 @@ local DEFAULT_DAYS = 14
 --   * `only` set (award id -> true): those awards, whatever else (a night or a raid exported from the loot history).
 -- Returns { awards = {...} in log order, count, new = awards the night does not know, changed = awards the night knows
 -- in an older revision, kinds = "new", "changed" or false for each award, in the same order }. "Changed" is what the window shows
--- as "4 changed since the night was copied".
+-- as "4 changed since the night was copied". An award with `test` (the sync test's, spec draft 10) is never selected, whatever is
+-- asked.
 function Awards.select(log, night, now, all, only)
   local result = { awards = {}, count = 0, new = 0, changed = 0, kinds = {} }
   local known, phase = {}, nil
@@ -149,7 +160,9 @@ function Awards.select(log, night, now, all, only)
   for _, award in ipairs(log) do
     local knownRev = known[award.id]
     local keep
-    if only then
+    if award.test ~= nil then
+      keep = false
+    elseif only then
       keep = only[award.id] == true
     elseif all then
       keep = true
@@ -182,13 +195,13 @@ local HEAD_ROOM = 400 -- the envelope, the top-level fields and the brackets, wi
 -- The first awards of `selection` (what Awards.select gave) whose awards string stays within `limit` characters (Awards.LIMIT by
 -- default), as a selection of the same shape with `left` = how many awards did not fit. The oldest come first, so that after the
 -- Raid Desk imports them and a new night is copied, the next export holds the rest. Each award is written once to measure it,
--- and only until the limit is reached, so a long log costs no more than one string's worth.
-function Awards.fit(selection, limit)
+-- and only until the limit is reached, so a long log costs no more than one string's worth. `test` as in Awards.encode.
+function Awards.fit(selection, limit, test)
   limit = (limit or Awards.LIMIT) - HEAD_ROOM
   local kept = { awards = {}, count = 0, new = 0, changed = 0, kinds = {}, left = 0 }
   local size = 0
   for index, award in ipairs(selection.awards) do
-    size = size + #Json.encode(award, AWARD) + 1
+    size = size + #Json.encode(award, test and TEST_AWARD or AWARD) + 1
     if size > limit and index > 1 then
       kept.left = #selection.awards - index + 1
       break

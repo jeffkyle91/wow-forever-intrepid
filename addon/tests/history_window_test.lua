@@ -1098,3 +1098,185 @@ test("the lists sit in frames like the Loot session's, and the ROLL column shows
   eq(found, "87")
   deep_eq(scene.errors, {})
 end)
+
+-- A receipt: Bram's award his addon passed on (core/Collected's shape, as History.merge marks it).
+local function receipt(n, options)
+  local made = award(n, options)
+  made.id, made.session, made.master, made.collected = "s-tpt9zz-k3p9-" .. n, "s-tpt9zz-k3p9", "Bram Tollet", true
+  return made
+end
+
+test("an officer's receipts: listed as awards are, their loot master in the tooltip, no menu, and Export holds them", function()
+  local scene = setup()
+  local W = scene.ns.UI.HistoryWindow
+  local log = twoRaids()
+  log[#log + 1] = receipt(6, { item = "Ring of Receipts", to = "Tobin Ashvale", received = true })
+  log[#log + 1] = receipt(7, { place = "Hollow Test Keep", at = WED + 3 * DAY, item = "Helm of Receipts" })
+  scene.window.open(vm(scene, log))
+  local lines = awardLines(scene)
+  eq(#lines, 7)
+  is_true(string.find(lines[4], "Ring of Receipts | Tobin Ashvale | Molten Test Core | Given", 1, true) ~= nil)
+  local rows = scene.window.shown()
+  local ring
+  for _, row in ipairs(rows) do
+    if row.item == "Ring of Receipts" then ring = row end
+  end
+  eq(W.menu(ring), nil)
+  local details = W.details(ring)
+  local master
+  for _, pair in ipairs(details) do
+    if pair[1] == "Loot master" then master = pair[2] end
+  end
+  eq(master, "Bram Tollet")
+  -- a night of receipts only: Export is on, and it has no menu (nothing in it is this account's to rename or delete)
+  local history = scene.ns.History.build(log, clock)
+  local keep
+  for _, night in ipairs(history.nights) do
+    if night.raids[1].placeText == "Hollow Test Keep" then keep = night end
+  end
+  is_true(W.hasOwn(history, keep))
+  eq(W.groupMenu({ night = keep }, true), nil)
+  -- a night with both: Delete this session hands over this account's awards, and says how many receipts stay
+  deep_eq(leftLines(scene), { "All raids *", "Wed, Dec 16, 2026", "Sat, Dec 12, 2026", "Wed, Dec 9, 2026" })
+  rightClickLeft(scene, 3)
+  eq(shown(scene, scene.parts.menu), false)
+  rightClickLeft(scene, 4)
+  deep_eq(menuLines(scene), { "Rename", "Delete this session" })
+  press(scene, scene.parts.menuLines[2].frame)
+  local pick = scene.groups[1][2]
+  deep_eq({ pick.count, pick.others, #pick.ids }, { 3, 1, 3 })
+  for _, id in ipairs(pick.ids) do is_true(id ~= "s-tpt9zz-k3p9-6") end
+  deep_eq(scene.errors, {})
+end)
+
+-- The sync test's awards (build 0.0.49), as History.tests builds them.
+local function testAward(n, options)
+  local made = award(n, options)
+  made.id, made.session, made.master, made.test, made.label = "t-tpt9zz-iiii-" .. n, "t-tpt9zz-iiii", "Bram Tollet", true, "TEST"
+  return made
+end
+
+test("test awards show only in their TEST night, after the real ones: never under All raids, in the counts or the dropdowns", function()
+  local scene = setup()
+  local W, History = scene.ns.UI.HistoryWindow, scene.ns.History
+  local tests = {
+    testAward(11, { at = WED + 30 * 60, item = "Test Item 25", to = "Bram Tollet" }),
+    testAward(12, { at = WED + 30 * 60, item = "Test Item 6948", to = "Bram Tollet" }),
+    testAward(13, { at = WED + 30 * 60, item = "Test Item 19019", to = "Bram Tollet" }),
+  }
+  local model = vm(scene, twoRaids())
+  model.history.tests = History.tests(tests, clock)
+  scene.window.open(model)
+  -- All raids: the real awards only, the real count; the TEST night listed after the real nights, its day in orange
+  eq(#awardLines(scene), 5)
+  eq(text(scene, scene.parts.count), "5 awards")
+  eq(text(scene, scene.parts.status), "5 awards since Wed, Dec 9, 2026.")
+  deep_eq(raidLines(scene), { "All raids / 5 awards / ", "Wed, Dec 16, 2026 / Onyx Test Lair, 8:05 PM / 2",
+    "Wed, Dec 9, 2026 / Molten Test Core, 8:06 PM / 3", "Wed, Dec 9, 2026 / TEST, 8:35 PM / 3" })
+  local testLine = scene.parts.raidList.lines[4]
+  local warn = scene.kit.colors.warn
+  deep_eq({ scene.game.state(testLine.day).textColor[1], scene.game.state(testLine.day).textColor[2] }, { warn[1], warn[2] })
+  -- picked: its awards, Test in orange, the count says test awards; Export off; no menu on a row or on the night
+  press(scene, testLine.frame)
+  deep_eq(awardLines(scene), { "Dec 9, 8:35 PM | Test Item 19019 | Bram Tollet | TEST | Test",
+    "Dec 9, 8:35 PM | Test Item 6948 | Bram Tollet | TEST | Test", "Dec 9, 8:35 PM | Test Item 25 | Bram Tollet | TEST | Test" })
+  eq(text(scene, scene.parts.count), "3 test awards")
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  local rows = scene.window.shown()
+  eq(W.menu(rows[1]), nil)
+  deep_eq(W.stateColor(rows[1], scene.kit.colors), scene.kit.colors.warn)
+  rightClick(scene, 1)
+  eq(shown(scene, scene.parts.menu), false)
+  rightClickLeft(scene, 4)
+  eq(shown(scene, scene.parts.menu), false)
+  eq(#scene.edits + #scene.groups + #scene.calls, 0)
+  -- the Raider and Dates dropdowns are the real history's: no test winner counted, and no TEST night while one picks (the one
+  -- picked is let go)
+  press(scene, scene.parts.raiderButton)
+  deep_eq(choiceLines(scene, scene.parts.raiderList), { "All raiders 5 *", "Bram Tollet 1", "Jorren Ashvale 2", "Mirabel Quint 2" })
+  pressChoice(scene, scene.parts.raiderList, "Bram Tollet")
+  deep_eq(raidLines(scene), { "All raids / 1 award / ", "Wed, Dec 16, 2026 / Onyx Test Lair, 8:05 PM / 1" })
+  eq(select(3, scene.window.shown()), nil)
+  eq(text(scene, scene.parts.count), "1 of 5 awards")
+  press(scene, scene.parts.clearButton)
+  -- the search finds them too, in their night
+  typeSearch(scene, "19019")
+  deep_eq(raidLines(scene), { "All raids / 0 awards / ", "Wed, Dec 9, 2026 / TEST, 8:35 PM / 1" })
+  -- a history built again keeps the TEST night picked
+  typeSearch(scene, "")
+  press(scene, scene.parts.raidList.lines[4].frame)
+  scene.window.update(model)
+  eq(text(scene, scene.parts.count), "3 test awards")
+  deep_eq(scene.errors, {})
+end)
+
+test("with only test awards, All raids says there are no awards yet and where the test awards are; the TEST night lists them", function()
+  local scene = setup()
+  local model = vm(scene, {})
+  model.history.tests = scene.ns.History.tests({ testAward(1, { at = WED }) }, clock)
+  scene.window.open(model)
+  eq(text(scene, scene.parts.emptyLine), "No awards yet. Test awards: pick the TEST night.")
+  is_true(scene.parts.emptyLine:GetStringWidth() <= scene.parts.emptyLine:GetWidth()) -- (it fits on its line)
+  eq(text(scene, scene.parts.status), "")
+  -- a search that finds no test award either: no TEST night listed, so the line says only that there are none
+  typeSearch(scene, "nothing like this")
+  eq(text(scene, scene.parts.emptyLine), "No awards yet.")
+  typeSearch(scene, "")
+  press(scene, scene.parts.raidList.lines[2].frame)
+  eq(#awardLines(scene), 1)
+  eq(text(scene, scene.parts.emptyLine), "")
+  deep_eq(scene.errors, {})
+end)
+
+-- A test session's awards (build 0.0.57), as History.trials builds them.
+local function trialAward(n, options)
+  local made = award(n, options)
+  made.id, made.session, made.trial = "s-tpt9aa-zzzz-" .. n, "s-tpt9aa-zzzz", true
+  return made
+end
+
+test("a test session's awards: TEST nights before the sync test's, with a menu, their own Export and Delete; the real history is as before", function()
+  local scene = setup()
+  local W, History = scene.ns.UI.HistoryWindow, scene.ns.History
+  local trials = { trialAward(21, { at = WED + 30 * 60, item = "Trial Sword" }), trialAward(22, { at = WED + 31 * 60, item = "Trial Shield" }),
+    seenAward(23, { at = WED + 26 * 3600, item = "Seen Trial" }) }
+  trials[3].trial = true
+  local log = twoRaids()
+  log[#log + 1] = trials[1] -- (one that strays in a real list is left out of it)
+  local model = vm(scene, History.merge(log, trials, trials))
+  model.history.tests = History.join(History.trials(trials, clock), History.tests({ testAward(1, { at = WED + 30 * 60 }) }, clock))
+  scene.window.open(model)
+  eq(text(scene, scene.parts.count), "5 awards")
+  local left = raidLines(scene)
+  eq(#left, 6)
+  is_true(string.find(left[4], "TEST - Molten Test Core", 1, true) ~= nil)
+  is_true(string.find(left[5], "TEST - Molten Test Core", 1, true) ~= nil)
+  is_true(string.find(left[6], "/ TEST, 8:35 PM / 1", 1, true) ~= nil)
+  -- the loot master's own: Export on, the menus there, Test in the tooltip
+  press(scene, scene.parts.raidList.lines[5].frame)
+  eq(text(scene, scene.parts.count), "2 test awards")
+  eq(scene.game.state(scene.parts.exportButton).enabled, true)
+  press(scene, scene.parts.exportButton)
+  local pick = scene.calls[#scene.calls]
+  deep_eq({ pick.kind, pick.test }, { "night", true })
+  local ids = History.idsOf(model.history.tests, pick.kind, pick.key)
+  deep_eq({ ids[trials[1].id], ids[trials[2].id], ids[trials[3].id] }, { true, true, nil })
+  local rows = scene.window.shown()
+  is_true(string.find(W.stateText(rows[1]), "^Test: ") ~= nil)
+  local words = {}
+  for _, line in ipairs(W.menu(rows[1], 2)) do words[#words + 1] = line.text end
+  deep_eq(words, { "Change winner", "Decided by", "Council", "Roll", "Other", "Take back", "Delete", "Delete this test (2)" })
+  rightClickLeft(scene, 5)
+  deep_eq(menuLines(scene), { "Delete this session" })
+  press(scene, scene.parts.menuLines[1].frame)
+  local action, group = scene.groups[1][1], scene.groups[1][2]
+  deep_eq({ action, group.count, group.test, group.others }, { "deleteGroup", 2, true, 0 })
+  -- one only seen: nothing to export; the sync test's: no menu
+  press(scene, scene.parts.raidList.lines[4].frame)
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  press(scene, scene.parts.raidList.lines[6].frame)
+  eq(scene.game.state(scene.parts.exportButton).enabled, false)
+  rightClickLeft(scene, 6)
+  eq(shown(scene, scene.parts.menu), false)
+  deep_eq(scene.errors, {})
+end)

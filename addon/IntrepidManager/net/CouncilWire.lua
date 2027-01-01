@@ -21,10 +21,22 @@
 --   D~1~sid~n=name:code:roll,...~n=...   the loot master's rolls (since 0.0.38, Decided by Roll): for each item n, every raider who did
 --                                       not pass, their answer's code and roll (1 to 100); as many messages as it takes, an item's list
 --                                       carried on in the next one when it is long (group chat, after the end). Older builds ignore it.
+--   T~1~sid                             the session is a test (since 0.0.57, the box Test session), sent before the offers wherever the
+--                                       council is: its awards go in a TEST night of the loot history. Older builds ignore it.
+--
+--   B~1~sid~how                         how the loot master decides the session (since 0.0.58): c Council, r Roll, o Other. Sent before
+--                                       the offers wherever the council is, unless it is Council (no B says so), and when it is changed
+--                                       while answers are taken: the voting window opens by itself only for Council. Older builds
+--                                       ignore it.
+--
+--   L~1~sid~b=Need,u=Minor upgrade,...  the answers of the session (since 0.0.59), best claim first and without Pass, when they are not
+--                                       the usual four (core/Council, packSet). Sent before the offers wherever the council is. Older
+--                                       builds ignore it: their buttons keep the usual names, and their answers are fitted to the
+--                                       session's (Council.fit); an answer or a roll with a code they do not know they drop.
 --
 --   sid is the session id, quality 0 to 5, item an item string ("item:12345:..."), name the item's name (it is the loot master's
---   link that has it; a raider's game may not know the item yet), class the class token ("WARRIOR", may be left out), code one of
---   Council.RESPONSES.
+--   link that has it; a raider's game may not know the item yet), class the class token ("WARRIOR", may be left out), code the
+--   letter of an answer (Council.RESPONSES, or the session's own: which ones it takes is the session's business, not this file's).
 --
 -- Since build 0.0.31 (a session that survives a /reload, game/CouncilSession.lua) the messages are the same, and only their routing
 -- grows:
@@ -154,6 +166,13 @@ end
 
 function Wire.finish(sid) return join("X", Wire.PROTO, sid) end
 
+-- The session is a test.
+function Wire.test(sid) return join("T", Wire.PROTO, sid) end
+
+-- How the session is decided: "council", "roll" or "other".
+local DECISIONS = { c = "council", r = "roll", o = "other" }
+function Wire.decided(sid, decision) return join("B", Wire.PROTO, sid, string.sub(decision, 1, 1)) end
+
 -- The council of a session as messages: the names (cleaned by Votes.cleanName, the empty ones left out) joined by "," in as many
 -- messages as it takes to keep each one within Wire.MAX. Returns a list of texts (one with no names for an empty council).
 function Wire.council(sid, names)
@@ -199,7 +218,7 @@ function Wire.rolls(sid, groups)
     for _, row in ipairs(group.rolls or {}) do
       local name = string.gsub(ns.Votes.cleanName(row[1]), ":", "")
       local roll = tonumber(row[3])
-      if name ~= "" and ns.Council.response(row[2]) and roll and roll >= 1 and roll <= ns.Council.MAX_ROLL and roll % 1 == 0 then
+      if name ~= "" and ns.Council.isCode(row[2]) and roll and roll >= 1 and roll <= ns.Council.MAX_ROLL and roll % 1 == 0 then
         local entry = name .. ":" .. row[2] .. ":" .. string.format("%.0f", roll)
         local extra = open == group.n and ("," .. entry) or (SEP .. string.format("%.0f", group.n) .. "=" .. entry)
         if #current + #extra > Wire.MAX and current ~= head then
@@ -215,6 +234,9 @@ function Wire.rolls(sid, groups)
   if current ~= head then texts[#texts + 1] = current end
   return texts
 end
+
+-- The answers of the session, a set of core/Council.
+function Wire.answers(sid, set) return join("L", Wire.PROTO, sid, ns.Council.packSet(set)) end
 
 function Wire.hello(sid, version, class)
   local text = join("K", Wire.PROTO, sid, version)
@@ -258,16 +280,25 @@ function Wire.decode(text)
     local sid, n, code, gear1, gear2, note = string.match(text, "^R~%d+~(%w+)~(%d+)~(%a)~([^~]*)~([^~]*)~(.*)$")
     if not sid then return nil, "bad answer" end
     n = tonumber(n)
-    if #sid > 12 or not inRange(n, 1, Council.MAX_ITEMS) or not Council.response(code) then return nil, "bad answer" end
+    if #sid > 12 or not inRange(n, 1, Council.MAX_ITEMS) or not Council.isCode(code) then return nil, "bad answer" end
     if (gear1 ~= "" and not Council.isItem(gear1)) or (gear2 ~= "" and not Council.isItem(gear2)) then return nil, "bad gear" end
     return {
       kind = "R", sid = sid, n = n, code = code, gear1 = gear1 ~= "" and gear1 or nil, gear2 = gear2 ~= "" and gear2 or nil,
       note = Wire.cleanNote(note),
     }
-  elseif kind == "X" then
-    local sid = string.match(text, "^X~%d+~(%w+)$")
-    if not sid or #sid > 12 then return nil, "bad end" end
-    return { kind = "X", sid = sid }
+  elseif kind == "X" or kind == "T" then
+    local sid = string.match(text, "^%a~%d+~(%w+)$")
+    if not sid or #sid > 12 then return nil, kind == "X" and "bad end" or "bad test mark" end
+    return { kind = kind, sid = sid }
+  elseif kind == "B" then
+    local sid, how = string.match(text, "^B~%d+~(%w+)~(%a)$")
+    if not sid or #sid > 12 or not DECISIONS[how] then return nil, "bad decision" end
+    return { kind = "B", sid = sid, decision = DECISIONS[how] }
+  elseif kind == "L" then
+    local sid, rest = string.match(text, "^L~%d+~(%w+)~(.*)$")
+    local set = sid and #sid <= 12 and Council.unpackSet(rest) or nil
+    if not set then return nil, "bad answers" end
+    return { kind = "L", sid = sid, choices = set }
   elseif kind == "C" then
     local sid, list = string.match(text, "^C~%d+~(%w+)~(.*)$")
     if not sid or #sid > 12 then return nil, "bad council" end
@@ -308,7 +339,7 @@ function Wire.decode(text)
         local name, code, roll = string.match(entry, "^([^:]+):(%a):(%d+)$")
         roll = tonumber(roll)
         name = name and ns.Votes.cleanName(name) or ""
-        if name == "" or not Council.response(code) or not inRange(roll, 1, Council.MAX_ROLL) then return nil, "bad rolls" end
+        if name == "" or not Council.isCode(code) or not inRange(roll, 1, Council.MAX_ROLL) then return nil, "bad rolls" end
         rolls[#rolls + 1] = { name, code, roll }
       end
       groups[#groups + 1] = { n = n, rolls = rolls }

@@ -18,6 +18,11 @@ return function(story)
 
   -- extra (optional): audience (what the window is told of the player), raider (the history as a raider's: the same awards, seen in
   -- Bram Tollet's sessions, and no Export).
+  local function answers(Sample)
+    local set = Sample.answers()
+    return { rows = set, custom = true, room = true }
+  end
+
   local function open(options, change, extra)
     extra = extra or {}
     local game = story.reset({})
@@ -48,7 +53,9 @@ return function(story)
       prioritiesModel = Sample.priorities,
       councilModel = function() return Sample.council() end,
       settingsModel = function()
-        return { rank = "Officer Alt", minimapShown = true, version = "0.0.29",
+        return { rank = "Officer Alt", minimapShown = true, version = "0.0.66", answers = not extra.raider and answers(Sample) or nil,
+          ignored = not extra.raider and { { id = 501, name = "Fixture Scarab", quality = 2, icon = 133501 },
+            { id = 502, name = "Old Key of the Placeholder Vault", quality = 1, icon = 133502 } } or nil,
           quick = not extra.raider and { on = true, choice = "date", label = "Alt run" } or nil }
       end,
       answers = function() return "Nothing is on offer right now." end,
@@ -56,7 +63,8 @@ return function(story)
     docked.session = ns.UI.SessionPanel.new(kit, { model = function() return panelModel end, rows = function(n) return panelRows[n] or {} end },
       { dock = main.dock("session") })
     docked.history = ns.UI.HistoryWindow.new(kit, {}, { dock = main.dock("history") })
-    docked.group = ns.UI.VersionWindow.new(kit, { model = Sample.versions }, { dock = main.dock("group") })
+    docked.group = ns.UI.VersionWindow.new(kit, { model = Sample.versions, maySync = function() return not extra.raider end },
+      { dock = main.dock("group") })
     main.ready()
     main.open()
     return main, game, ns, kit
@@ -83,14 +91,15 @@ return function(story)
   main.parts.priorities.mine:SetChecked(false)
   game.fire(main.parts.priorities.mine, "OnClick", "LeftButton")
 
-  game.fire(main.parts.tabs[4].button, "OnClick", "LeftButton")
+  game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
   story.snap("Raid Desk: import a night, export the awards, the drop list")
 
-  game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
-  story.snap("Group: the addon versions in the group, and who is on the council")
-
   game.fire(main.parts.tabs[6].button, "OnClick", "LeftButton")
-  story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version")
+  story.snap("Group: the addon versions in the group, whose settings and priorities are in sync, Sync group, and who is on the council")
+
+  game.fire(main.parts.tabs[7].button, "OnClick", "LeftButton")
+  story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version, the ignored items, and the "
+    .. "loot master's own ANSWERS")
 
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
   game.fire(main.parts.answer, "OnClick", "LeftButton")
@@ -109,7 +118,7 @@ return function(story)
   story.snap("A raider's window: History, Priorities, Group and Settings; the awards they saw, no Export")
   raiderGame.fire(raiderMain.parts.tabs[3].button, "OnClick", "LeftButton")
   story.snap("A raider's Priorities tab: the same lists, read only")
-  raiderGame.fire(raiderMain.parts.tabs[5].button, "OnClick", "LeftButton")
+  raiderGame.fire(raiderMain.parts.tabs[6].button, "OnClick", "LeftButton")
   story.snap("A raider's Group tab")
 
   -- Start with a night copied three days ago: the line under the status says what the awards would be filed under, in orange, and
@@ -158,7 +167,7 @@ return function(story)
 
   -- A raider's Settings: no Quick Session Mode (a loot master's tool), the minimap box at the top
   local raiderSettings, settingsGame = open(nil, nil, { audience = { lootMaster = false }, raider = true })
-  settingsGame.fire(raiderSettings.parts.tabs[5].button, "OnClick", "LeftButton")
+  settingsGame.fire(raiderSettings.parts.tabs[6].button, "OnClick", "LeftButton")
   story.snap("A raider's Settings: no Quick Session Mode")
 
   open({ density = "roomy" })

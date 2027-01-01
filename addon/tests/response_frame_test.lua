@@ -3,6 +3,7 @@
 local UI = dofile("tests/support/strict_ui.lua")
 local StockTemplates = dofile("tests/support/stock_templates.lua")
 local Intact = dofile("tests/support/intact.lua")
+local Layout = dofile("tests/support/layout.lua")
 
 local FILES = { "ui/Kit", "ui/ResponseFrame" }
 
@@ -333,5 +334,51 @@ test("the note box and rows with long notes hold together (compact and roomy)", 
     scene.game.fire(scene.parts.rows[1].noteButton, "OnClick", "LeftButton")
     deep_eq(Intact.problems(scene.game, scene.parts.popup.frame), {})
     scene.frame.hide()
+  end
+end)
+
+---------------------------------------------------------------------------------------------------------------
+-- The loot master's own answers (since 0.0.59)
+---------------------------------------------------------------------------------------------------------------
+
+test("the buttons are the session's answers, however many and however long, and each sends its own letter", function()
+  for _, density in ipairs({ "compact", "roomy" }) do
+    for _, names in ipairs({ { "Greed" }, { "Need", "Minor upgrade", "Greed" },
+      { "WWWWWWWWWWWWWWWW", "Minor upgrade", "Transmog or vend", "Another long one", "A fifth long one", "A sixth longest" } }) do
+      local data = model(3)
+      local scene = setup({ density = density, model = function() return data end })
+      local Council = scene.ns.Council
+      local list = {}
+      for i, name in ipairs(names) do list[i] = { code = string.sub("abcdef", i, i), label = name } end
+      data.choices = Council.newSet(list)
+      scene.frame.show()
+      local buttons, labels = {}, {}
+      for _, button in ipairs(scene.parts.rows[2].buttons) do
+        if scene.game.visible(button) then
+          buttons[#buttons + 1] = button
+          labels[#labels + 1] = text(scene, button)
+        end
+      end
+      names[#names + 1] = "Pass"
+      deep_eq(labels, names)
+      for i, button in ipairs(buttons) do
+        press(scene, button)
+        eq(scene.answers[i][3], i == #buttons and "p" or string.sub("abcdef", i, i))
+      end
+      deep_eq(Intact.problems(scene.game, scene.parts.window.frame), {})
+      -- the next session has the usual four again
+      data.choices = nil
+      scene.frame.update(data)
+      labels = {}
+      for _, button in ipairs(scene.parts.rows[1].buttons) do
+        if scene.game.visible(button) then labels[#labels + 1] = text(scene, button) end
+      end
+      deep_eq(labels, { "BiS", "Upgrade", "Off-spec", "Pass" })
+      local layout = Layout.new(scene.game)
+      local first, second = layout.rect(scene.parts.rows[1].frame), layout.rect(scene.parts.rows[2].frame)
+      eq(second.top, first.bottom) -- (each row starts where the one above ends, in the new height)
+      deep_eq(Intact.problems(scene.game, scene.parts.window.frame), {})
+      deep_eq(scene.errors, {})
+    end
   end
 end)

@@ -4,8 +4,8 @@
 -- them) on the real core/PriorityView; the night is invented (ui/Sample.lua's prioritiesNight), seen by Mirelle Dunmore. The game's
 -- item icons are placeholders here (one color per picture file; the question mark has its own). Invented names only.
 
-local FILES = { "core/Names", "core/Council", "core/History", "core/PriorityView", "ui/Kit", "ui/Sample", "ui/SessionPanel",
-  "ui/HistoryWindow", "ui/VersionWindow", "ui/MainWindow" }
+local FILES = { "core/Names", "core/Council", "core/History", "core/PriorityView", "net/SyncTest", "ui/Kit", "ui/Sample",
+  "ui/SessionPanel", "ui/HistoryWindow", "ui/VersionWindow", "ui/MainWindow" }
 
 return function(story)
   story.describe("Priorities tab",
@@ -15,13 +15,14 @@ return function(story)
     .. "closed); each item with its icon, the player's own in green; hovering an item shows the game's tooltip of it. Right: the "
     .. "item picked, its council note and its lines, each with its tag as the Raid Desk labels it: RECEIVED, DONE, and in gold "
     .. "TOP PICK or NEXT UP. The addon adds the date the copy gives after RECEIVED (the year only when it is not this one); the "
-    .. "Raid Desk's list shows RECEIVED without a date. The zone, the closed headings and both boxes are kept in the saved "
-    .. "variables.")
+    .. "Raid Desk's list shows RECEIVED without a date. Under the lines, as on the Raid Desk, the awards of the item that no line "
+    .. "stands on: \"Also received outside the list: Bram Marrow (Roll, Nov 25)\", the earlier ones the copy left out counted "
+    .. "first. The zone, the closed headings and both boxes are kept in the saved variables.")
 
   local NOW = 1796866200 -- 2026-12-10 01:30 UTC
 
   -- The main window on the Priorities tab. options: density, settings (settings.priorities: the saved choices), night (false: none),
-  -- me (the player; default Mirelle Dunmore).
+  -- me (the player; default Mirelle Dunmore), test (the sync test's test copy shows, made an hour ago: the headline says TEST).
   local function open(options)
     options = options or {}
     local game = story.reset({})
@@ -45,7 +46,14 @@ return function(story)
         end,
         group = function() docked.group.update(Sample.versions()) end,
       },
-      prioritiesModel = function(state) return Sample.priorities(state, { night = options.night, me = options.me }) end,
+      prioritiesModel = function(state)
+        local model = Sample.priorities(state, { night = options.night, me = options.me })
+        if options.test then
+          model.headline = ns.Net.SyncTest.headline({ at = NOW - 3600 }, NOW, model.view.count)
+          model.test = true
+        end
+        return model
+      end,
       deskModel = Sample.desk,
       councilModel = function() return Sample.council() end,
       settingsModel = function() return { minimapShown = true, version = "0.0.44" } end,
@@ -78,11 +86,13 @@ return function(story)
   press(game, row(game, parts, "Blade of the Fixture").frame)
   story.snap("All zones: a heading for each zone and its bosses, with the count of items shown (Glass Spire, which the copy does "
     .. "not name, named by its boss's title, and its boss without the zone again); each item with its icon, the player's own in "
-    .. "green; the Blade picked, its note and its lines on the right: Jorren RECEIVED Nov 28, Mirelle (the player) NEXT UP in gold")
+    .. "green; the Blade picked, its note and its lines on the right: Jorren RECEIVED Nov 28, Mirelle (the player) NEXT UP in gold; "
+    .. "under them, two awards outside the list, one to a player not on the roster")
 
   press(game, row(game, parts, "Shawl of Finished Business").frame)
   story.snap("The Shawl picked: every line received, each RECEIVED with its date, this year's without the year and last year's "
-    .. "with it, beside a long name")
+    .. "with it, beside a long name; under them, five awards outside the list after 3 earlier ones, wrapped: last year's date with "
+    .. "its year, one recorded from a list without a decision")
   press(game, row(game, parts, "Ring of Placeholders").frame)
   story.snap("The Ring picked: its first line, still open, is TOP PICK in gold; the finished note is DONE")
   press(game, row(game, parts, "Girdle of the Other Wing").frame)
@@ -130,7 +140,8 @@ return function(story)
   story.snap("The same tab roomy, the Cloak picked: Garrick Vole RECEIVED without a date (the copy gives his award none), "
     .. "Orrin Vale NEXT UP")
   press(roomyGame, row(roomyGame, roomyParts, "Shawl of Finished Business").frame)
-  story.snap("Roomy, the Shawl picked: RECEIVED Dec 2 and RECEIVED Nov 28, 2025 beside a long name")
+  story.snap("Roomy, the Shawl picked: RECEIVED Dec 2 and RECEIVED Nov 28, 2025 beside a long name, and the awards outside the "
+    .. "list under them")
   pickZone(roomyGame, roomyParts, 4)
   press(roomyGame, row(roomyGame, roomyParts, "MORDREK THE LATE  3").frame)
   story.snap("Roomy, one zone (Sunken Fixture Halls) with Mordrek the Late closed")
@@ -139,6 +150,12 @@ return function(story)
   open({ settings = { priorities = { zone = 992, collapsed = { "b:992|mordrek the late" }, hide = true } } })
   story.snap("After a /reload: the zone (Sunken Fixture Halls), the closed boss (Mordrek the Late) and Hide completed & "
     .. "unassigned as they were left")
+
+  -- the sync test (build 0.0.49): a test copy, with no real copy held
+  local _, testGame, testParts = open({ test = true })
+  press(testGame, row(testGame, testParts, "Blade of the Fixture").frame)
+  story.snap("A TEST copy (/im sync test prio, build 0.0.49) and no real copy held: the sample priorities, under an orange "
+    .. "headline that says TEST and how long it has left (a test copy goes 24 hours after it was made; a real copy replaces it)")
 
   -- nobody's lists: the empty states
   open({ night = false })

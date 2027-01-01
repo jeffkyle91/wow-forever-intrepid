@@ -2,7 +2,7 @@
 -- Invented names only. See AGENTS.md.
 local ns = load_core({}, "Crc32", "Json", "Envelope", "Ids", "Check", "Night", "Awards", "Drops")
 local Envelope, Json, Night, Awards = ns.Envelope, ns.Json, ns.Night, ns.Awards
--- The content checks of each box (step 9).
+-- The content checks of each box (step 9). The cases of the other boxes (invites, attendance) are not run here.
 local CHECKS = { night = Night, awards = Awards, drops = ns.Drops }
 
 local FIXTURES = SPEC .. "fixtures/"

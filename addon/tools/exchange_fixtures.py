@@ -49,7 +49,11 @@ DROP_SEEN = ["itemId", "n", "last", "via", "name", "quality", "boe", "quest"]
 INVITES = ["schema", "id", "at", "by", "lists"]
 INVITE_LIST = ["raid", "team", "players", "bench"]
 INVITEE = ["name", "surname", "class", "role"]
-SCHEMAS = {"night": 1, "awards": 1, "drops": 1, "invites": 1}
+# The attendance string (section 16): who was there for one raid, in the order the addon's roll call writes it. Its raid is the night string's (RAID).
+ATTENDANCE = ["schema", "id", "at", "by", "raid", "team", "start", "how", "last", "blind", "checks", "people"]
+ROLL_CHECK = ["at", "kind", "name", "id"]
+ROLL_PERSON = ["name", "class", "list", "asked", "invited", "first", "last", "there"]
+SCHEMAS = {"night": 1, "awards": 1, "drops": 1, "invites": 1, "attendance": 1}
 
 
 def ordered(obj, fields, where):
@@ -110,6 +114,13 @@ def canonical(kind, model):
                     entry[part] = [ordered(p, INVITEE, f"lists[{i}].{part}[{j}]") for j, p in enumerate(entry[part])]
             lists.append(entry)
         out["lists"] = lists
+        return out
+    if kind == "attendance":
+        out = ordered(model, ATTENDANCE, "attendance")
+        if "raid" in out:
+            out["raid"] = ordered(out["raid"], RAID, "raid")
+        out["checks"] = [ordered(c, ROLL_CHECK, f"checks[{i}]") for i, c in enumerate(out.get("checks", []))]
+        out["people"] = [ordered(p, ROLL_PERSON, f"people[{i}]") for i, p in enumerate(out.get("people", []))]
         return out
     out = ordered(model, AWARDS, "awards")
     out["awards"] = [dict(ordered(a, AWARD, f"awards[{i}]"), **(
@@ -587,6 +598,12 @@ def invitee_ok(p):
             and is_text(p.get("class"), 40, required=False) and is_text(p.get("role"), 40, required=False))
 
 
+def raid_ok(raid):  # the raid of an invites list, and of an attendance string
+    return (isinstance(raid, dict) and is_id(raid.get("id")) and isinstance(raid.get("date"), str)
+            and DATE.fullmatch(raid["date"]) is not None and is_text(raid.get("name"), 120, required=False)
+            and raid.get("size") in (None, 10, 20, 40))
+
+
 def check_invites(m):
     """Section 15.1. A broken entry is the row error list:N/player:M or list:N/bench:M; so is a later entry with the full name of an
     earlier good one in the same list (the team before the bench). Entries without a surname are never the same person."""
@@ -597,9 +614,7 @@ def check_invites(m):
     for number, one in enumerate(lists, 1):
         top_level(isinstance(one, dict), "lists")
         raid = one.get("raid")
-        top_level(isinstance(raid, dict) and is_id(raid.get("id")) and isinstance(raid.get("date"), str)
-                  and DATE.fullmatch(raid["date"]) is not None and is_text(raid.get("name"), 120, required=False)
-                  and raid.get("size") in (None, 10, 20, 40), "raid")
+        top_level(raid_ok(raid), "raid")
         top_level(is_text(one.get("team"), 60), "team")
         players, bench = one.get("players"), one.get("bench", [])
         top_level(isinstance(players, list) and 1 <= len(players) <= MAX_INVITEES, "players")
@@ -619,7 +634,45 @@ def check_invites(m):
     return errors
 
 
-CHECKS = {"night": check_night, "awards": check_awards, "drops": check_drops, "invites": check_invites}
+MAX_ROLL_CHECKS = 60
+MAX_ROLL_PEOPLE = 150
+
+
+def roll_check_ok(check, position):
+    if not (isinstance(check, dict) and is_whole(check.get("at"), 0) and is_text(check.get("name"), 100, required=False)
+            and optional(check.get("id"), lambda v: is_whole(v, 1))):
+        return False
+    return check.get("kind") == "start" if position == 1 else check.get("kind") in ("boss", "look")
+
+
+def roll_person_ok(p, checks):
+    if not (isinstance(p, dict) and is_text(p.get("name"), 160) and is_text(p.get("class"), 40, required=False)
+            and p.get("list") in (None, "team", "bench")
+            and all(optional(p.get(field), lambda v: is_whole(v, 0)) for field in ("asked", "invited", "first", "last"))):
+        return False
+    first, last, there = p.get("first"), p.get("last"), p.get("there")
+    if (first is None) != (last is None) or (first is not None and first > last):
+        return False
+    if not isinstance(there, list) or not all(is_whole(n, 1, checks) for n in there):
+        return False
+    return all(a < b for a, b in zip(there, there[1:])) and (first is not None or not there)
+
+
+def check_attendance(m):
+    """Section 16.1. A broken person is the row error person:N. Everything else stops the string: the people point at the checks."""
+    top_level(is_id(m.get("id")) and is_whole(m.get("at"), 0) and is_text(m.get("by"), 60), "header")
+    top_level(raid_ok(m.get("raid")), "raid")
+    top_level(is_text(m.get("team"), 60), "team")
+    top_level(is_whole(m.get("start"), 0) and m.get("how") in ("fight", "boss", "hand") and is_whole(m.get("last"), 0)
+              and is_true(m.get("blind")), "start")
+    checks, people = m.get("checks"), m.get("people")
+    top_level(isinstance(checks, list) and 1 <= len(checks) <= MAX_ROLL_CHECKS
+              and all(roll_check_ok(check, position) for position, check in enumerate(checks, 1)), "checks")
+    top_level(isinstance(people, list) and 1 <= len(people) <= MAX_ROLL_PEOPLE, "people")
+    return [f"person:{position}" for position, p in enumerate(people, 1) if not roll_person_ok(p, len(checks))]
+
+
+CHECKS = {"night": check_night, "awards": check_awards, "drops": check_drops, "invites": check_invites, "attendance": check_attendance}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1022,6 +1075,42 @@ def cases():
         one["bench"].append({"name": "Orla", "surname": "x" * 61})            # a surname over 60
     case("ok-row-errors", "invites", string_for("invites", mutated("invites-small", broken_invites)), "OK",
          ["list:2/bench:2", "list:2/bench:3", "list:2/player:2", "list:2/player:6"])
+
+    # The attendance string (section 16): the Raid Desk's attendance editor reads every string in the paste, for the 40 and the 20s of a night.
+    roll = load("attendance-small")
+    good_roll = string_for("attendance", roll)
+
+    def bad_roll(name, **change):
+        model = {key: value for key, value in dict(roll, **change).items() if value is not None}
+        case(name, "attendance", string_for("attendance", model), "E_PAYLOAD", layer="content")
+    case("bad-attendance-string", "awards", good_roll, "E_KIND")
+    case("bad-wrong-kind", "attendance", good_invites, "E_KIND")
+    case("bad-altered", "attendance", good_roll.replace("Jorren", "Jorrem", 1), "E_CHECKSUM")
+    case("bad-truncated", "attendance", good_roll[:-100], "E_TRUNCATED")
+    case("bad-newer-schema", "attendance", string_for("attendance", dict(roll, schema=2)), "E_SCHEMA")
+    case("ok-wrapped", "attendance", "\r\n".join(good_roll[i:i + 76] for i in range(0, len(good_roll), 76)), "OK", sameAs="attendance-small")
+    case("ok-two-strings", "attendance", good_roll + "\n" + string_for("attendance", dict(
+        roll, id="r-tqwnjg-2mkd", raid=dict(roll["raid"], name="Hollow Test Barrow", size=40), team="Brown Team")), "OK", envelopes=2)
+    case("ok-blind", "attendance", string_for("attendance", dict(roll, blind=True)), "OK")
+    bad_roll("bad-missing-raid", raid=None)
+    bad_roll("bad-blank-team", team=" ")
+    bad_roll("bad-no-start", start=None)
+    bad_roll("bad-how", how="clock")
+    bad_roll("bad-no-checks", checks=[])
+    bad_roll("bad-first-check", checks=roll["checks"][1:])
+    bad_roll("bad-second-start", checks=roll["checks"] + [roll["checks"][0]])
+    bad_roll("bad-no-people", people=[])
+
+    def broken_roll(m):
+        people = m["people"]
+        people[0]["name"] = " "                       # blank
+        people[1]["there"] = [1, 5]                   # there are four checks
+        people[2]["there"] = [2, 1]                   # not in order
+        people[3]["last"] = people[3]["first"] - 60   # gone before they came
+        people[4]["there"] = [1]                      # there, and never seen
+        people[5]["list"] = "reserve"                 # no such list
+    case("ok-row-errors", "attendance", string_for("attendance", mutated("attendance-small", broken_roll)), "OK",
+         [f"person:{n}" for n in range(1, 7)])
     return out
 
 
@@ -1454,7 +1543,7 @@ def content_answer(entry):
 
 
 GOOD = [("night", "night-small"), ("night", "night-empty"), ("night", "night-scoped"), ("awards", "awards-small"), ("drops", "drops-small"),
-        ("invites", "invites-small")]
+        ("invites", "invites-small"), ("attendance", "attendance-small")]
 
 
 def wanted_files():
@@ -1543,7 +1632,7 @@ def build(write):
 def verify():
     """Every case gives the result cases.json names, good strings read back as their models, and the marks match."""
     problems = []
-    models = {name: canonical(kind_of(name), load(name)) for name in ("night-small", "awards-small", "drops-small", "invites-small")}
+    models = {name: canonical(kind_of(name), load(name)) for name in ("night-small", "awards-small", "drops-small", "invites-small", "attendance-small")}
     for kind, name in GOOD:
         model, row_errors = read(string_for(kind, load(name)), kind)
         if model != canonical(kind, load(name)) or row_errors:

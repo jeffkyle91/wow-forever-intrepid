@@ -19,9 +19,14 @@ import {
   type AttendanceRecord,
 } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
+import { AttendancePasteBox } from './AttendancePasteBox'
+import { fillFromRolls, rollNotes, type RollWords } from './attendanceFill'
 import { editorRowCredit, editorWarnings, groupByRole, rosterChoiceLabel, rosterChoices, rowFromRoster, rowsToPeople, type EditorRow } from './attendanceRows'
+import type { ReadRoll } from './attendanceString'
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+/** A time of the addon's roll, in the viewer's own time as the addon shows it. */
+const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
 function saveErrorMessage(error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
@@ -37,7 +42,7 @@ function saveErrorMessage(error: unknown) {
  * the list. Before saving it says
  * how many bench rows are not ticked (they will count as missed) and it refuses to save while a Late row has no step. Saving writes the record and its
  * history entry in one batch, with the busy, notice and error feedback of Mark complete. `onUnsaved` hears whether the list holds changes a click elsewhere
- * would lose; an untouched prefilled list holds none.
+ * would lose; an untouched prefilled list holds none. The addon's rolls (AttendancePasteBox) fill the same draft, and what they say stands beside each row.
  */
 export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, onSaved, onCancel, onUnsaved }: {
   raid: RaidRecord
@@ -55,6 +60,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   const [opened] = useState(() => JSON.stringify(initialRows))
   const [reason, setReason] = useState('')
   const [addId, setAddId] = useState('')
+  const [rolls, setRolls] = useState<ReadRoll[]>([])
   // The record the save writes shows up in `current` before the save finishes (Firestore shows a write at once): that is this save, not someone else's.
   const [saving, setSaving] = useState(false)
   const roster = ctx.data.roster
@@ -63,6 +69,8 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   const counts = attendanceCounts(rows)
   const warnings = editorWarnings(rows)
   const { people } = rowsToPeople(rows)
+  const sizes = [...new Set(raid.zones?.length ? raid.zones.map((zone) => zone.size) : [raid.size])]
+  const notes = rollNotes(rows, rolls.map(({ roll }) => roll), roster, clock, sizes)
   // Someone else saved since this list was started from what was stored: saving now would write over a record nobody here has seen, so it is refused.
   const stale = !saving && (current?.rev ?? 0) !== (base?.rev ?? 0)
   const changed = attendanceChange(base, { raidDate: raid.date, raidName: raid.name, people }) !== null
@@ -79,12 +87,18 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
 
   const update = (key: string, change: Partial<EditorRow>) => setRows((list) => list.map((row) => row.key === key ? { ...row, ...change } : row))
   const remove = (key: string) => setRows((list) => list.filter((row) => row.key !== key))
+  const displayNames = () => new Map(ctx.data.members.map((member) => [member.id, member.displayName]))
   const add = () => {
     const character = roster.find((entry) => entry.id === addId)
     if (!character) return
-    const displayNames = new Map(ctx.data.members.map((member) => [member.id, member.displayName]))
-    setRows((list) => [...list, rowFromRoster(character, roster, displayNames)])
+    setRows((list) => [...list, rowFromRoster(character, roster, displayNames())])
     setAddId('')
+  }
+  const fill = (next: ReadRoll[]) => {
+    const filled = fillFromRolls(rows, rolls.map(({ roll }) => roll), next.map(({ roll }) => roll), { roster, displayNames: displayNames(), neverLower: base !== null && sizes.length > 1 })
+    setRows(filled.rows)
+    setRolls(next)
+    return filled.changed
   }
 
   async function save() {
@@ -108,6 +122,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
     <h3>{base ? 'Edit attendance' : 'Record attendance'}</h3>
     {note}
     {base && base.unreadable > 0 && <p className="raid-attendance-warning" role="status">{plural(base.unreadable, 'stored row', 'stored rows')} could not be read and will be left out when you save.</p>}
+    <AttendancePasteBox raidId={raid.id} rolls={rolls} notes={notes} clock={clock} disabled={busy} onFill={fill} />
     <ul className="raid-attendance-counts" aria-label="People in each category">
       {ATTENDANCE_CATEGORIES.map((category) => <li key={category} className={`raid-attendance-count raid-attendance-chip-${category}`}>{attendanceCategoryLabel[category]} <strong>{counts[category]}</strong></li>)}
     </ul>
@@ -115,7 +130,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
     {groups.map((group) => <section key={group.label} className="raid-attendance-group" aria-label={`${group.label}, ${group.rows.length}`}>
       <h4>{group.label} <span>({group.rows.length})</span></h4>
       <ul className="raid-attendance-rows">
-        {group.rows.map((row) => <EditorLine key={row.key} row={row} disabled={busy} onChange={(change) => update(row.key, change)} onRemove={() => remove(row.key)} />)}
+        {group.rows.map((row) => <EditorLine key={row.key} row={row} seen={notes.words.get(row.key)} disabled={busy} onChange={(change) => update(row.key, change)} onRemove={() => remove(row.key)} />)}
       </ul>
     </section>)}
     <div className="raid-attendance-add">
@@ -145,12 +160,13 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   </div>
 }
 
-function EditorLine({ row, disabled, onChange, onRemove }: { row: EditorRow; disabled: boolean; onChange: (change: Partial<EditorRow>) => void; onRemove: () => void }) {
+function EditorLine({ row, seen, disabled, onChange, onRemove }: { row: EditorRow; seen?: RollWords; disabled: boolean; onChange: (change: Partial<EditorRow>) => void; onRemove: () => void }) {
   const detail = [row.characterName !== row.name ? row.characterName : '', [row.className, row.specialization].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
   return <li className={`raid-attendance-row raid-attendance-row-${row.category}`}>
     <div className="raid-attendance-who">
       <strong>{row.name}</strong>
       {detail && <small>{detail}</small>}
+      {seen && <small className={`raid-attendance-seen raid-attendance-seen-${seen.tone}`}>{seen.text}</small>}
     </div>
     <div className="raid-attendance-controls">
       <select aria-label={`Attendance of ${row.name}`} value={row.category} disabled={disabled}

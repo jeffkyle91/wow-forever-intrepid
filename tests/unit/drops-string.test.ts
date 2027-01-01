@@ -46,7 +46,7 @@ describe('the shared envelope reader and the spec cases', () => {
   }
 
   it('reads every good fixture to its model', () => {
-    for (const [name, box] of [['drops-small', 'drops'], ['awards-small', 'awards'], ['night-small', 'night'], ['night-empty', 'night'], ['invites-small', 'invites']] as const) {
+    for (const [name, box] of [['drops-small', 'drops'], ['awards-small', 'awards'], ['night-small', 'night'], ['night-empty', 'night'], ['invites-small', 'invites'], ['attendance-small', 'attendance']] as const) {
       const [one] = read(fixture(`${name}.j.txt`), box)
       assert.deepEqual(one?.model, JSON.parse(fixture(`${name}.model.json`)), name)
       assert.deepEqual(one?.rowErrors, [])

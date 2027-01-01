@@ -102,6 +102,17 @@ Raid History has a section of its own, **Attendance**, after All raids and Parti
 - Not recorded yet: **Record attendance**, the editor, prefilled. Each row has one control for its category, a "how late" choice when Late and a "ready" tick on either bench; anyone on the roster who is not listed can be added (as In), and a button takes a row off the list. Before saving it says how many bench rows are not ticked (they will count as missed), and it refuses to save while a Late row has no step, while a character is listed twice, while nothing has changed, or when someone else saved since the list was started.
 - Saving is `saveRaidAttendance` in `src/guildApi.ts`: the record and its entry in one batch, with the busy, notice and error feedback of Mark complete.
 
+## From the addon
+
+The addon's roll call (its Attendance tab, not published yet) makes a string for each raid of the night: who was there at the real start, who came later and when, and who was there after every boss. The format and what each result means are [section 16 of the exchange spec](../spec/exchange-v0.md#16-the-attendance-string-addon-to-app); here is how a leader uses it.
+
+- **Attendance from the addon**, a box in the editor (a first record or a correction), takes one or several strings. **Fill in the list** changes the rows and saves nothing. Each row then says what the addon saw ("24 min late", "left after Shard Lord"), and the leader can still change every row. Leaving early costs nothing by itself: the leader decides.
+- Above the list stand the rolls used and whoever they could not settle: no surname on the roster, not on the roster, two characters with one name, or In or Late here and never seen in the raid (said once there is a roll of each of the night's sizes).
+- The 40 and the 20 of one night are one scheduled raid and so one record: a person has the better of the two results, and the row's words name both. When a saved record of such a night is corrected, a roll only ever improves a row, because the record does not say which of the raids its mark came from.
+- What a leader changed by hand stays when another string is pasted, unless that string changes this person's result.
+- What the addon saw is not saved with the record: its rows have no field for it, and the rules allow no other. Keeping "left early" and a record for each raid of the night needs a change of the data and the rules, agreed with the maintainer first.
+- The words are in `attendanceFill.ts` and the reader in `attendanceString.ts`, both pure and tested.
+
 ## The grid (slice 2)
 
 Attendance has two views, **By raid** (above) and **Grid**. The grid is leadership's sheet: a row per raider, grouped Tanks, Healers, Melee, Ranged by the role of their main; a column per raid; and what each raider was marked. It is built on `feat/attendance-grid`, on top of slice 1, and adds no rules, no index and no server code: it uses the listener slice 1 already has (`subscribeAttendanceSince`), once more, while the section is open. `attendanceGridData.ts` is pure and unit tested; `AttendanceGrid.tsx` only draws it.

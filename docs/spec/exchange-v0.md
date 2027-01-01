@@ -1,16 +1,17 @@
 # Exchange strings, v0 (ADDON-001)
 
-Status: **draft 11, 2026-12-27** (LOOT-016, proposed). Draft 11 lets an export write `test`: a test session (build 0.0.57, the box Test session) is exported from the loot history in a string of its own whose awards all have `test` true, and no other export holds one; what an importer does with it is unchanged (it never saves such an award as an award) until LOOT-016 gives test loot a place of its own ([section 6.1](#61-content), [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Nothing in the format changes, so the awards schema stays 1. Draft 10 (2026-12-03, ADDON-004) adds an award's optional `test`, always `true`, which marks an award the addon's sync test made (`/im sync test`, build 0.0.49) so the officers can try the receipts sync before any real raid data exists: an importer never saves such an award, and no export wrote one before draft 11; a `test` of any other value is a row error, and `false` is no `test` ([section 6.1](#61-content), [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Test awards and the sync test's test copy of the priorities travel only between addons, with prefixes of their own that no build before 0.0.49 has registered ([section 5.3](#53-what-the-addon-does-with-it), [section 6.4](#64-between-addons-the-receipts-sync)); it is a new optional field, so the awards schema stays 1 ([section 9](#9-versioning)). Draft 9 (2026-12-01) adds an award's optional `master`, the full name of the loot master who made it, so an award that reaches the loot owner through other addons (the receipts sync, [section 6.4](#64-between-addons-the-receipts-sync)) says who recorded it ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read a string with it exactly as one without it ([section 9](#9-versioning)). Draft 9 also adds a priority's optional `outside` and `outsideMore`, the awards of its item that no line stands on, so the addon's Priorities tab shows "Also received outside the list" under the list as the Raid Desk does (the loot owner's decision 4a, [section 5.1](#51-content)); they are new optional fields, so the night schema stays 1, and the same six builds read a night string with them exactly as one without them. Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
+Status: **draft 12, 2026-12-30** (ADDON-008, proposed). Draft 12 adds the invites string ([section 15](#15-the-invites-string-app-to-addon)), a new kind: no other string changes, and an addon or a page from before it answers E_KIND. Draft 11 (2026-12-27, LOOT-016) lets an export write `test`: a test session (build 0.0.57, the box Test session) is exported from the loot history in a string of its own whose awards all have `test` true, and no other export holds one; an importer never saves such an award as an award, and the Raid Desk's Import awards keeps them apart, as test loot (LOOT-016, #260) ([section 6.1](#61-content), [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Nothing in the format changes, so the awards schema stays 1. Draft 10 (2026-12-03, ADDON-004) adds an award's optional `test`, always `true`, which marks an award the addon's sync test made (`/im sync test`, build 0.0.49) so the officers can try the receipts sync before any real raid data exists: an importer never saves such an award, and no export wrote one before draft 11; a `test` of any other value is a row error, and `false` is no `test` ([section 6.1](#61-content), [section 6.3](#63-what-the-apps-importer-does-with-it-loot-005)). Test awards and the sync test's test copy of the priorities travel only between addons, with prefixes of their own that no build before 0.0.49 has registered ([section 5.3](#53-what-the-addon-does-with-it), [section 6.4](#64-between-addons-the-receipts-sync)); it is a new optional field, so the awards schema stays 1 ([section 9](#9-versioning)). Draft 9 (2026-12-01) adds an award's optional `master`, the full name of the loot master who made it, so an award that reaches the loot owner through other addons (the receipts sync, [section 6.4](#64-between-addons-the-receipts-sync)) says who recorded it ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44, 0.0.45 and 0.0.46 read a string with it exactly as one without it ([section 9](#9-versioning)). Draft 9 also adds a priority's optional `outside` and `outsideMore`, the awards of its item that no line stands on, so the addon's Priorities tab shows "Also received outside the list" under the list as the Raid Desk does (the loot owner's decision 4a, [section 5.1](#51-content)); they are new optional fields, so the night schema stays 1, and the same six builds read a night string with them exactly as one without them. Draft 8 (2026-11-30) adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
 Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side is built too: "Copy for addon" (#207) and the importer (#238, LOOT-005).
 
-This spec covers the two strings that stage v0 needs, and the drops string of LOOT-008 ([section 14](#14-the-drops-string-addon-to-app)):
+This spec covers the two strings that stage v0 needs, the drops string of LOOT-008 ([section 14](#14-the-drops-string-addon-to-app)) and the invites string of ADDON-008 ([section 15](#15-the-invites-string-app-to-addon)):
 
 | String | Direction | Made by | Pasted into |
 | --- | --- | --- | --- |
 | **night** | app to addon, before the raid | the Raid Desk's "Copy for addon" button | the addon's import box (loot master) |
 | **awards** | addon to app, after the raid or after a boss | the addon's export window | the Raid Desk's importer (LOOT-005) |
 | **drops** | addon to app, after a raid night or a dungeon run | the addon's drops window (`/im drops`) | the Raid Desk's drop list import (LOOT-008) |
+| **invites** | app to addon, before the raid | the Raid Desk's "Copy invite list" button on a scheduled raid | the addon's Invites tab (`/im invites`) |
 
 Council messages, response buttons, timers, assignments, strategies and the list of items still owed from earlier nights get their own specs later. Readers ignore unknown fields ([section 9](#9-versioning)), so new fields never break an older reader.
 
@@ -29,7 +30,7 @@ IM1:<kind>:<encoding>:<length>:<payload>:<crc>
 | Part | Value |
 | --- | --- |
 | `IM1` | Fixed. "Intrepid Manager, envelope version 1." Changes only if the envelope itself changes. |
-| `kind` | `night`, `awards` or `drops` ([section 14](#14-the-drops-string-addon-to-app)). |
+| `kind` | `night`, `awards`, `drops` ([section 14](#14-the-drops-string-addon-to-app)) or `invites` ([section 15](#15-the-invites-string-app-to-addon)). |
 | `encoding` | `j`: the payload is JSON ([section 3](#3-the-payload-json)). `jz` is reserved for a compressed form and is not defined. |
 | `length` | The number of characters in the payload, in decimal, without leading zeros. An empty payload has length `0`. |
 | `payload` | Exactly `length` characters. It may contain `:`. |
@@ -60,11 +61,11 @@ A reader (the addon's import box, the app's importer) runs these steps in order 
 6. Compute the CRC. A different value → **E_CHECKSUM**.
 7. Decode the payload ([section 3](#3-the-payload-json)). Anything that is not a JSON object, or that breaks the rules of section 3 → **E_PAYLOAD**.
 8. A `schema` the reader does not know → **E_SCHEMA**. A missing `schema` is E_PAYLOAD.
-9. Check the content ([section 5](#5-the-night-string-app-to-addon), [6](#6-the-awards-string-addon-to-app) or [14](#14-the-drops-string-addon-to-app)).
+9. Check the content ([section 5](#5-the-night-string-app-to-addon), [6](#6-the-awards-string-addon-to-app), [14](#14-the-drops-string-addon-to-app) or [15](#15-the-invites-string-app-to-addon)).
    - A broken top level → **E_PAYLOAD**.
    - A broken row → a row error: the reader rejects that row and keeps the rest.
 10. Look for another `IM1:` after the end of this envelope.
-    - The addon's import box takes exactly one night → **E_MULTIPLE**, without reading the second string. A broken second string is E_MULTIPLE too.
+    - The addon's boxes take exactly one string (a night, or an invite list) → **E_MULTIPLE**, without reading the second string. A broken second string is E_MULTIPLE too.
     - The app's importer reads every envelope it finds and previews them together, so two loot masters' strings pasted at once both import. It applies steps 3 to 9 to each.
 
 Step 4 runs before the length is trusted, for a reason. Lua counts bytes and JavaScript counts UTF-16 units, so a pasted "smart" quote would shift the payload differently in each. Everything before the first disallowed character is ASCII, so both sides find that character at the same position and give the same answer. The reference reader works on bytes, as Lua does.
@@ -75,7 +76,7 @@ The same codes and messages are used on both sides:
 | --- | --- |
 | E_NOT_IM | This is not an Intrepid Manager string. |
 | E_VERSION | This string was made by a newer version. Update the addon (or reload the Raid Desk) and try again. |
-| E_KIND | This is a (or an, before a vowel) *kind* string; this box takes *expected* strings. Then, for the kind that was found: night → "Paste night strings into the addon."; awards → "Paste awards strings into the Raid Desk importer."; drops → "Paste drops strings into the Raid Desk's drop list import." |
+| E_KIND | This is a (or an, before a vowel) *kind* string; this box takes *expected* strings. Then, for the kind that was found: night → "Paste night strings into the addon."; awards → "Paste awards strings into the Raid Desk importer."; drops → "Paste drops strings into the Raid Desk's drop list import."; invites → "Paste invites strings into the addon's Invites tab." |
 | E_ENCODING | This string uses a format this version cannot read. Update the addon (or reload the Raid Desk). |
 | E_MALFORMED | This string is damaged. Copy it again from the source. |
 | E_TRUNCATED | Only part of the string arrived (*got* of *expected* characters). Copy it again, all of it. |
@@ -83,7 +84,7 @@ The same codes and messages are used on both sides:
 | E_CHECKSUM | The string was changed after it was copied. Copy it again from the source. |
 | E_PAYLOAD | The string is complete but its contents cannot be read (*detail*). Tell the addon maintainers. |
 | E_SCHEMA | This string uses schema *n*; this version reads up to *m*. Update the addon (or reload the Raid Desk). |
-| E_MULTIPLE | More than one string was pasted. Paste one night string. |
+| E_MULTIPLE | More than one string was pasted. Paste one *expected* string. |
 
 ## 2. Shared rules
 
@@ -400,7 +401,7 @@ The importer is designed in [`docs/design/award-import.md`](../design/award-impo
 
 `master` (draft 9) is shown in the preview as Recorded by.
 
-**A test award is never saved** (draft 10): an award with `test` true is skipped whatever else it holds, before any other category, and nothing of it is written. A `test` of any other value is a row error (Error), and `"test":false` is a real award, read as one without `test` (section 3). The sync test's travel only between addons ([section 6.4](#64-between-addons-the-receipts-sync)); a test session's come in a string of their own (draft 11), never mixed with real awards, so a string that mixes them was made by hand. The importer may count them apart. The app's importer gets this rule from a change of its own.
+**A test award is never saved** (draft 10): an award with `test` true is skipped whatever else it holds, before any other category, and nothing of it is written. A `test` of any other value is a row error (Error), and `"test":false` is a real award, read as one without `test` (section 3). The sync test's travel only between addons ([section 6.4](#64-between-addons-the-receipts-sync)); a test session's come in a string of their own (draft 11), never mixed with real awards, so a string that mixes them was made by hand. The Raid Desk's Import awards follows this: a string of test awards is saved only as test loot, in a collection of its own that leaders can delete, and one that mixes test and real awards is refused (LOOT-016, #260; [the design](../design/award-import.md), section 12).
 
 A changed `delivery` is never a conflict yet: the app doesn't store delivery (section 8). Nor is a changed `label`: the importer names the place once, when it creates the award, so a rename in the addon after an import doesn't reach that award (award-import, Open questions).
 
@@ -520,9 +521,9 @@ Measured with `python3 addon/tools/exchange_fixtures.py measure` on synthetic da
 ## 12. Tests both sides run
 
 - **Readers:**
-  - every file in [fixtures/cases/](fixtures/cases/) gives the result [fixtures/cases/cases.json](fixtures/cases/cases.json) names: an E_ code, or OK with the listed row errors. Where a case gives `sameAs`, it must also decode to that model; where it gives `envelopes`, the importer must find that many strings; where it gives `layer: content`, the error comes from the content checks of step 9 (section 5, 6 or 14), so code that has only the envelope steps (1 to 8) accepts the string;
+  - every file in [fixtures/cases/](fixtures/cases/) gives the result [fixtures/cases/cases.json](fixtures/cases/cases.json) names: an E_ code, or OK with the listed row errors. Where a case gives `sameAs`, it must also decode to that model; where it gives `envelopes`, the importer must find that many strings; where it gives `layer: content`, the error comes from the content checks of step 9 (section 5, 6, 14 or 15), so code that has only the envelope steps (1 to 8) accepts the string;
   - the good fixtures decode to their `.model.json`.
-- **Producers:** encoding a `.model.json` gives the fixture string byte for byte (the app for the night string, the addon for the awards and drops strings).
+- **Producers:** encoding a `.model.json` gives the fixture string byte for byte (the app for the night and invites strings, the addon for the awards and drops strings).
 - **Content checks:** every case in [fixtures/content-cases.json](fixtures/content-cases.json) names a good model (`night-small` or `awards-small`, from its `.model.json`), a list of edits and the answer. Apply the edits, then run the content checks of step 9: the answer is `E_PAYLOAD` (a top-level field is wrong) or `OK` with the sorted `rowErrors` (none when the key is missing). An edit is `["set", path, value]`, `["delete", path]` or `["append", path, value]`; a path is a list of keys and 1-based list positions, so `["roster", 3, "name"]` is the name of the third roster entry, the one the row error `roster:3` names. The cases are built from data in the tool, so a TypeScript importer reads the same file.
 - **Marks:** every case in [fixtures/marks-cases.json](fixtures/marks-cases.json) gives its expected marks and warnings.
 - **CRC-32:** [fixtures/crc32-vectors.json](fixtures/crc32-vectors.json).
@@ -649,3 +650,45 @@ The import is designed in [`docs/design/drop-list-import.md`](../design/drop-lis
 
 - **Fixtures.** [fixtures/drops-small](fixtures/drops-small.model.json) is an invented raid zone over two nights and a dungeon run with DungeonJournal's lists. The addon builds it from a drop log and writes it byte for byte (`addon/tests/drops_test.lua`). The `drops-` cases in [fixtures/cases/](fixtures/cases/) run in the drops box, as section 12 says, and `awards-bad-drops-string` in the awards box.
 - **Size.** The fixture is 2,636 characters. A raid zone after a night with 8 bosses and 30 trash creatures stays under 12,000 (`drops_test.lua`). Copying a long string out of the game hasn't been measured.
+
+## 15. The invites string (app to addon)
+
+One team of a scheduled raid's lineup, for the addon's Invites tab (ADDON-008): the addon invites the players on it, lets one of them back in when they whisper "inv", and shows who is still missing. The Raid Desk makes it from the lineup saved with the raid; [`inviteString.ts`](../../src/features/scheduled-raids/inviteString.ts) builds it. It is a copy: when the lineup changes, the leader copies it again.
+
+It holds character names, classes and roles only. No account, roster id, note or answer (Accept, Late and so on) is in it.
+
+### 15.1 Content
+
+Top level, in canonical order:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `schema` | integer | yes | `1` |
+| `id` | id | yes | `i-` and twelve random letters and digits. New for each copy. |
+| `at` | time | yes | When it was made. 0 or more. |
+| `by` | text | yes | `RaidDesk/web`. |
+| `raid` | object | yes | The raid, as in [section 5.1](#51-content): `id`, `date`, `name` (120, optional), `size` (10, 20 or 40, optional). `size` is the lineup's, which a raid with several zones can have more than one of. |
+| `team` | text, 60 | yes | The team's name in the lineup ("Green Team"). |
+| `players` | list | yes | 1 to 100 players: the characters in the team's lineup. A member still waiting for a lineup decision is not in it. |
+| `bench` | list | no | 0 to 100 players: the assigned bench of that raid size, for all its teams. Absent when there is none. |
+
+A **player**, on the team or on the bench:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `name` | text, 60 | yes | The first name. |
+| `surname` | text, 60 | no | Absent when the roster has none: the game invites by full name, so the addon shows this player and cannot invite them. |
+| `class`, `role` | text, 40 | no | The role the player signed up with for this raid, or their main spec's when they have not answered. Shown, never checked against a list. |
+
+**Content checks** (step 9 of section 1.1):
+- **The whole string is E_PAYLOAD** when `id`, `at`, `by`, `raid` or `team` breaks its rule, `players` is not a list of 1 to 100, or `bench` is present and not a list of at most 100.
+- **A player** that breaks a rule of its table is the row error `player:N` or `bench:N`, by position from 1.
+- **Duplicates.** Players are compared by full name ([section 2](#2-shared-rules)), the team before the bench. A later one with the full name of an earlier good one is a row error too. Two players without a surname are never the same.
+
+### 15.2 What the addon does with it
+
+The addon keeps one list, the last one pasted, and matches it with the group, and with whispers, on the full name only (section 2). It never invites anyone because of the string alone: the leader presses the button or turns the whisper answer on. The bench is listed apart and invited one by one.
+
+### 15.3 Tests
+
+[fixtures/invites-small](fixtures/invites-small.model.json) is an invented team of five with one on the bench; the app writes it byte for byte (`tests/unit/invite-string.test.ts`). The `invites-` cases in [fixtures/cases/](fixtures/cases/) run in the addon's invites box. The fixture is 628 characters; a full team of 40 with 10 on the bench stays under 5,000.

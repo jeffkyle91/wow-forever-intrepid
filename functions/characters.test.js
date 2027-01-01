@@ -168,6 +168,33 @@ describe('character request authorization and validation', () => {
     await rejected(submit({ kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Arms' } }), 'failed-precondition')
     assert.equal((await stored('roster/main')).role, 'Tank')
   })
+  test('class changes are refused in member requests, including previously submitted requests', async () => {
+    await rejected(submit({ kind: 'change-spec', proposed: { className: 'Mage', specialization: 'Frost' } }), 'failed-precondition')
+    await submit({ kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Fury' } })
+    await record('characterRequests/change').update({ proposed: { className: 'Mage', specialization: 'Frost', role: 'Ranged' } })
+    await rejected(resolve(), 'failed-precondition')
+    assert.equal((await stored('roster/main')).className, 'Warrior')
+  })
+  test('owned characters request, change and remove an off-spec through leader approval', async () => {
+    for (const [requestId, offSpecialization] of [['one', 'Protection'], ['two', 'Fury'], ['three', '']]) {
+      await submit({ requestId, kind: 'change-off-spec', characterId: 'alt', proposed: { offSpecialization } })
+      assert.notEqual((await stored('roster/alt')).offSpecialization, offSpecialization)
+      await rejected(resolve('approve', { requestId }, 'member'), 'permission-denied')
+      await resolve('approve', { requestId })
+      assert.equal((await stored('roster/alt')).offSpecialization, offSpecialization || undefined)
+    }
+    await rejected(submit({ requestId: 'invalid', kind: 'change-off-spec', proposed: { offSpecialization: 'Holy' } }), 'invalid-argument')
+    await rejected(submit({ requestId: 'same', kind: 'change-off-spec', proposed: { offSpecialization: 'Arms' } }), 'invalid-argument')
+    await rejected(submit({ requestId: 'other', kind: 'change-off-spec', characterId: 'other-main', proposed: { offSpecialization: 'Fury' } }), 'permission-denied')
+  })
+  test('off-spec approval rechecks relevant changes and main spec approval clears a conflict', async () => {
+    await submit({ requestId: 'off', kind: 'change-off-spec', proposed: { offSpecialization: 'Protection' } })
+    await record('roster/main').update({ offSpecialization: 'Fury' })
+    await rejected(resolve('approve', { requestId: 'off' }), 'failed-precondition')
+    await submit({ requestId: 'main-spec', kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Fury' } })
+    await resolve('approve', { requestId: 'main-spec' })
+    assert.equal((await stored('roster/main')).offSpecialization, undefined)
+  })
   test('unchanged names and promotion of the current main are refused', async () => {
     await rejected(submit({ proposed: { name: 'Invented main', surname: '' } }), 'failed-precondition')
     await rejected(submit({ kind: 'promote-main', proposed: {} }), 'failed-precondition')
@@ -297,9 +324,7 @@ describe('applying approved character changes', () => {
   for (const [className, specs] of Object.entries(classes)) {
     for (const spec of specs) {
       test(`approval derives ${className} / ${spec.name} role ${spec.role} from shared game data`, async () => {
-        if (className === 'Warrior' && spec.name === 'Arms') {
-          await record('roster/main').update({ specialization: 'Fury' })
-        }
+        await record('roster/main').update({ className, specialization: specs.find((entry) => entry.name !== spec.name).name })
         await submit({ kind: 'change-spec', proposed: { className, specialization: spec.name } })
         await resolve()
         const character = await stored('roster/main')
@@ -397,7 +422,7 @@ describe('request lifecycle, stale approvals and concurrent decisions', () => {
   }
   for (const [key, value] of [['className', 'Druid'], ['specialization', 'Fury'], ['role', 'Ranged']]) {
     test(`a spec request cannot overwrite a changed ${key}`, async () => {
-      await submit({ kind: 'change-spec', proposed: { className: 'Mage', specialization: 'Frost' } })
+      await submit({ kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Fury' } })
       await record('roster/main').update({ [key]: value })
       await rejected(resolve(), 'failed-precondition')
       assert.equal((await stored('roster/main'))[key], value)
@@ -408,7 +433,7 @@ describe('request lifecycle, stale approvals and concurrent decisions', () => {
     for (const first of ['rename', 'spec']) {
       test(`independent pending changes to ${characterId} can be approved ${first} first`, async () => {
         await submit({ requestId: 'rename', characterId })
-        await submit({ requestId: 'spec', kind: 'change-spec', characterId, proposed: { className: 'Mage', specialization: 'Frost' } })
+        await submit({ requestId: 'spec', kind: 'change-spec', characterId, proposed: { className: 'Warrior', specialization: 'Fury' } })
         const beforeRename = await stored('characterRequests/rename')
         const beforeSpec = await stored('characterRequests/spec')
         await resolve('approve', { requestId: first })
@@ -416,9 +441,9 @@ describe('request lifecycle, stale approvals and concurrent decisions', () => {
         const character = await stored(`roster/${characterId}`)
         assert.equal(character.name, 'Starweaver')
         assert.equal(character.surname, 'Brightwater')
-        assert.equal(character.className, 'Mage')
-        assert.equal(character.specialization, 'Frost')
-        assert.equal(character.role, classes.Mage.find((entry) => entry.name === 'Frost').role)
+        assert.equal(character.className, 'Warrior')
+        assert.equal(character.specialization, 'Fury')
+        assert.equal(character.role, classes.Warrior.find((entry) => entry.name === 'Fury').role)
         assert.deepEqual((await stored('characterRequests/rename')).before, beforeRename.before)
         assert.deepEqual((await stored('characterRequests/spec')).before, beforeSpec.before)
       })
@@ -426,25 +451,25 @@ describe('request lifecycle, stale approvals and concurrent decisions', () => {
   }
   test('concurrent independent approvals preserve both changes', async () => {
     await submit({ requestId: 'rename' })
-    await submit({ requestId: 'spec', kind: 'change-spec', proposed: { className: 'Mage', specialization: 'Frost' } })
+    await submit({ requestId: 'spec', kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Fury' } })
     await Promise.all([resolve('approve', { requestId: 'rename' }), resolve('approve', { requestId: 'spec' })])
     const character = await stored('roster/main')
     assert.equal(character.name, 'Starweaver')
-    assert.equal(character.className, 'Mage')
-    assert.equal(character.specialization, 'Frost')
+    assert.equal(character.className, 'Warrior')
+    assert.equal(character.specialization, 'Fury')
     assert.equal((await stored('characterRequests/rename')).status, 'approved')
     assert.equal((await stored('characterRequests/spec')).status, 'approved')
   })
   test('competing spec requests cannot overwrite a newer approved spec', async () => {
-    await submit({ requestId: 'first', kind: 'change-spec', proposed: { className: 'Mage', specialization: 'Frost' } })
-    await submit({ requestId: 'second', kind: 'change-spec', proposed: { className: 'Druid', specialization: 'Guardian' } })
+    await submit({ requestId: 'first', kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Fury' } })
+    await submit({ requestId: 'second', kind: 'change-spec', proposed: { className: 'Warrior', specialization: 'Protection' } })
     await resolve('approve', { requestId: 'first' })
     await rejected(resolve('approve', { requestId: 'second' }), 'failed-precondition')
-    assert.equal((await stored('roster/main')).className, 'Mage')
+    assert.equal((await stored('roster/main')).specialization, 'Fury')
     assert.equal((await stored('characterRequests/second')).status, 'pending')
   })
   test('main promotion makes an earlier spec request stale without changing the new main', async () => {
-    await submit({ requestId: 'spec', kind: 'change-spec', characterId: 'alt', proposed: { className: 'Mage', specialization: 'Frost' } })
+    await submit({ requestId: 'spec', kind: 'change-spec', characterId: 'alt', proposed: { className: 'Warrior', specialization: 'Fury' } })
     await submit({ requestId: 'promotion', kind: 'promote-main', characterId: 'alt', proposed: {} })
     await resolve('approve', { requestId: 'promotion' })
     await rejected(resolve('approve', { requestId: 'spec' }), 'failed-precondition')

@@ -7,7 +7,7 @@ import { Modal } from '../../shared/ui/Modal'
 import { copyForAddon, newNightId } from './copyForAddon'
 import { NIGHT_BY, nightCounts, nightRaidChoices, pickedRaid } from './nightChoices'
 import { useDropTables } from './useDropTables'
-import './CopyForAddon.css'
+import '../../shared/ui/AddonCopy.css'
 
 // A raid in the picker: "Sat, Nov 14 · 9:00 PM ET · Test Night (20)". The date is a plain day, so it is read at noon and never shifts with time zones.
 function raidLabel(raid: RaidRecord, today: string) {

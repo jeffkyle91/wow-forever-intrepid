@@ -3,6 +3,8 @@ import { HttpsError } from 'firebase-functions/v2/https'
 import { id, input, membership } from './access.js'
 import { clearedPlanning, writeClearedPlanning } from './raidPlanning.js'
 import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
+import classes from './characterClasses.json' with { type: 'json' }
+import { validSignupSpec } from './signupSpec.js'
 
 const statuses = ['accept', 'tentative', 'absent', 'late', 'bench']
 const todayEastern = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -24,14 +26,16 @@ async function ownedCharacter(tx, guild, member, uid, characterId) {
     || (characterId !== member.playerId && (character.mainId !== member.playerId || (character.linkedUid && character.linkedUid !== uid)))) {
     throw new HttpsError('permission-denied', 'Choose one of your currently linked characters.')
   }
+  return character
 }
 
 export async function saveResponse(db, request) {
-  const data = input(request, ['guildId', 'raidId', 'characterId', 'status'])
+  const data = input(request, ['guildId', 'raidId', 'characterId', 'status', 'specChoice'])
   id(data.raidId)
   id(data.characterId)
   if (data.characterId.length > 100) throw new HttpsError('invalid-argument', 'The character id is too long.')
   if (!statuses.includes(data.status)) throw new HttpsError('invalid-argument', 'Choose a valid raid response.')
+  if (data.specChoice !== undefined && !['main', 'off', 'saved'].includes(data.specChoice)) throw new HttpsError('invalid-argument', 'Choose a valid specialization.')
   const guild = db.collection('guilds').doc(data.guildId)
   await db.runTransaction(async (tx) => {
     const member = await membership(tx, guild, data.uid)
@@ -42,15 +46,34 @@ export async function saveResponse(db, request) {
     if (!raid || (raid.status && raid.status !== 'scheduled') || !(raid.startsAt instanceof Timestamp) || raid.startsAt.toMillis() <= Date.now()) {
       throw new HttpsError('failed-precondition', 'This raid is cancelled, has started, or does not have sign-ups enabled.')
     }
-    await ownedCharacter(tx, guild, member, data.uid, data.characterId)
+    const character = await ownedCharacter(tx, guild, member, data.uid, data.characterId)
+    const signupRef = raidDoc.ref.collection('signups').doc(data.uid)
+    const existing = (await tx.get(signupRef)).data()
+    let spec
+    if ((data.specChoice === 'saved' || data.specChoice === undefined) && existing?.characterId === data.characterId && existing.spec !== undefined) {
+      if (!validSignupSpec(existing.spec)) throw new HttpsError('failed-precondition', 'Your saved specialization could not be read. Ask a Guild Leader to check the signup.')
+      spec = existing.spec
+    } else if (data.specChoice === 'saved') {
+      throw new HttpsError('failed-precondition', 'Your saved specialization changed. Choose a specialization again.')
+    } else {
+      const kind = data.specChoice === 'off' ? 'off' : 'main'
+      const specialization = kind === 'off' ? character.offSpecialization : character.specialization
+      const option = typeof character.className === 'string' && Object.hasOwn(classes, character.className)
+        ? classes[character.className].find((entry) => entry.name === specialization) : undefined
+      const role = kind === 'off' ? option?.role : character.role
+      const choice = { kind, className: character.className, specialization, role }
+      if (option && validSignupSpec(choice) && (kind !== 'off' || specialization !== character.specialization)) spec = choice
+      else if (data.specChoice !== undefined) throw new HttpsError('failed-precondition', 'This specialization is no longer available. Review your character and try again.')
+    }
     const entries = await tx.get(guild.collection('afkEntries').where('userId', '==', data.uid))
     if (entries.docs.some((entry) => overlaps(entry.data(), raid.date))) {
       throw new HttpsError('failed-precondition', 'You are marked unavailable. Edit or remove all overlapping unavailable events before changing your response.')
     }
     const cleared = data.status === 'absent' ? await clearedPlanning(tx, guild, data.uid, [raidDoc]) : []
     writeClearedPlanning(tx, cleared)
-    tx.set(guild.collection('raids').doc(data.raidId).collection('signups').doc(data.uid), {
+    tx.set(signupRef, {
       characterId: data.characterId, status: data.status, updatedAt: FieldValue.serverTimestamp(),
+      ...(spec ? { spec } : {}),
       ...(data.status === 'bench' ? { benchKind: 'self' } : {}),
     })
     tx.set(lock, { updatedAt: FieldValue.serverTimestamp() })
@@ -69,13 +92,14 @@ async function absenceWrites(tx, guild, uid, member, raids) {
       const main = (await tx.get(guild.collection('roster').doc(member.playerId))).data()
       if (main?.linkedUid === uid && !main.mainId) characterId = member.playerId
     }
-    if (characterId && existing?.status !== 'absent') writes.push({ ref, characterId, raid })
+    if (existing?.spec !== undefined && !validSignupSpec(existing.spec)) throw new HttpsError('failed-precondition', 'A saved signup specialization could not be read.')
+    if (characterId && existing?.status !== 'absent') writes.push({ ref, characterId, raid, spec: existing?.spec })
   }
   return writes
 }
 
 function setAbsent(tx, writes) {
-  for (const { ref, characterId } of writes) tx.set(ref, { characterId, status: 'absent', updatedAt: FieldValue.serverTimestamp() })
+  for (const { ref, characterId, spec } of writes) tx.set(ref, { characterId, status: 'absent', updatedAt: FieldValue.serverTimestamp(), ...(spec ? { spec } : {}) })
 }
 
 async function guardAbsenceWrites(tx, guild, writes) {

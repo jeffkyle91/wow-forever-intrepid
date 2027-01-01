@@ -1,5 +1,6 @@
 import type { Timestamp } from 'firebase/firestore'
 import { isTeamKey } from '../../shared/game/extraTeams.ts'
+import { readSignupSpec, type SignupSpec } from '../../shared/raids/signupSpec.ts'
 
 const lineupKeys = {
   10: ['blue', 'yellow', 'red', 'white'],
@@ -108,7 +109,7 @@ export type SnapshotAccount = {
   invited: boolean
   invitationOrder: number | null
   invitationMainId: string | null
-  signup: { characterId: string; status: typeof signupStatuses[number]; benchKind?: 'self' } | null
+  signup: { characterId: string; status: typeof signupStatuses[number]; benchKind?: 'self'; spec?: SignupSpec } | null
 }
 
 /** `notWritten` counts the team and bench characters a started or failed capture had not written; a complete snapshot has none. */
@@ -388,10 +389,13 @@ export function readSnapshotAccount(uid: string, value: unknown): SnapshotAccoun
     if (!isRecord(value.signup) || !signupStatuses.includes(value.signup.status as typeof signupStatuses[number])) {
       throw new SnapshotDataError(`Snapshot signup for ${uid} is missing or invalid.`)
     }
+    const spec = value.signup.spec === undefined ? undefined : readSignupSpec(value.signup.spec)
+    if (spec === null) throw new SnapshotDataError(`Snapshot signup specialization for ${uid} is invalid.`)
     signup = {
       characterId: requiredString(value.signup.characterId, `${uid} signup character`),
       status: value.signup.status as typeof signupStatuses[number],
       ...(value.signup.benchKind === 'self' ? { benchKind: 'self' as const } : {}),
+      ...(spec ? { spec } : {}),
     }
     if (value.signup.benchKind !== undefined && value.signup.benchKind !== 'self') {
       throw new SnapshotDataError(`Snapshot signup for ${uid} has an invalid bench type.`)

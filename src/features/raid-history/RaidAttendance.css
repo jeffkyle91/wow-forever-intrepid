@@ -1,0 +1,143 @@
+/* RAID-005: Raid History's Attendance section (leaders only). Every class starts with raid-attendance-. A category's color always comes with its words
+   (the select, the chip or the count says it), and each pair of text and background is readable in both themes. */
+.raid-attendance, .raid-attendance-view { display: grid; gap: 12px; min-width: 0; }
+.raid-attendance-view[hidden] { display: none; }
+.raid-attendance-views { justify-self: start; }
+.raid-attendance-intro { margin: 0; color: #647268; font-size: 11px; line-height: 1.5; }
+.raid-attendance-browser { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.raid-attendance-list, .raid-attendance-detail { display: grid; gap: 10px; min-width: 0; }
+.raid-attendance-raids { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.raid-attendance-raid { display: grid; gap: 4px; width: 100%; min-height: 44px; padding: 10px var(--inner-pad-x); text-align: left; color: #425148; border: 1px solid #e3e8e0; border-radius: var(--card-radius); background: #fff; font: inherit; cursor: pointer; }
+.raid-attendance-raid.selected { border-color: #91a991; background: #f4f8f2; box-shadow: inset 3px 0 #648b68; }
+.raid-attendance-raid strong { font-size: 12px; overflow-wrap: anywhere; }
+.raid-attendance-raid small { color: #6b786f; font-size: 11px; overflow-wrap: anywhere; }
+.raid-attendance-mark { justify-self: start; padding: 2px 8px; border-radius: 99px; font-size: 10px; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.raid-attendance-mark-recorded { color: #22603a; background: #e4f3e8; }
+.raid-attendance-mark-open { color: #6e4500; background: #fdf0d5; }
+.raid-attendance-pick { margin: 0; padding: 18px var(--inner-pad-x); color: #647268; border: 1px dashed #d3dbd0; border-radius: var(--card-radius); font-size: 11px; }
+.raid-attendance-panel { display: grid; gap: 12px; min-width: 0; padding: var(--card-pad-y) var(--card-pad-x); color: #425148; border: 1px solid #e3e8e0; border-radius: var(--card-radius); background: #fff; }
+.raid-attendance-heading h2 { margin: 0; color: #334b3d; font-size: 14px; overflow-wrap: anywhere; }
+.raid-attendance-heading p { margin: 4px 0 0; color: #7b887f; font-size: 11px; }
+.raid-attendance-editor, .raid-attendance-record { display: grid; gap: 12px; min-width: 0; }
+.raid-attendance-editor h3, .raid-attendance-history h3 { margin: 0; color: #334b3d; font-size: 13px; }
+.raid-attendance-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.raid-attendance-record-heading p { flex: 1 1 200px; margin: 0; color: #647268; font-size: 11px; line-height: 1.5; }
+.raid-attendance-note, .raid-attendance-caution, .raid-attendance-warning { margin: 0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.raid-attendance-note { color: #647268; }
+.raid-attendance-note .button { margin-left: 6px; margin-top: 4px; }
+.raid-attendance-caution { padding: 8px 10px; color: #573800; border-left: 4px solid #b7791f; border-radius: 4px; background: #fdf3dc; }
+.raid-attendance-unsaved { display: grid; gap: 4px; }
+.raid-attendance-unsaved .button { scroll-margin-top: 72px; }
+.raid-attendance-warning { padding: 8px 10px; color: #85231b; border-left: 4px solid #c4473b; border-radius: 4px; background: #fff0ee; }
+.raid-attendance-checks { display: grid; gap: 6px; }
+.raid-attendance-checks:empty { display: none; }
+.raid-attendance-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.raid-attendance-count { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; font-size: 11px; line-height: 1.4; }
+.raid-attendance-count strong { font-variant-numeric: tabular-nums; }
+.raid-attendance-group { display: grid; gap: 6px; min-width: 0; }
+.raid-attendance-group h4 { margin: 0; color: #334b3d; font-size: 12px; }
+.raid-attendance-group h4 span { color: #7b887f; font-weight: 400; }
+.raid-attendance-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.raid-attendance-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; padding: 8px 10px; border: 1px solid #e3e8e0; border-left-width: 4px; border-radius: var(--card-radius); background: #fff; }
+.raid-attendance-who { display: grid; gap: 2px; flex: 1 1 150px; min-width: 0; }
+.raid-attendance-who strong { font-size: 12px; overflow-wrap: anywhere; }
+.raid-attendance-who small { color: #6b786f; font-size: 11px; overflow-wrap: anywhere; }
+.raid-attendance-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.raid-attendance-controls select, .raid-attendance-add select { min-width: 0; max-width: 100%; min-height: 36px; padding: 0 8px; color: #425148; border: 1px solid #d3dbd0; border-radius: 4px; background: #fff; font: inherit; font-size: 11px; }
+.raid-attendance-controls select.raid-attendance-missing { border-color: #c4473b; box-shadow: inset 0 0 0 1px #c4473b; }
+.raid-attendance-ready { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: #425148; font-size: 11px; cursor: pointer; }
+.raid-attendance-ready input { width: 18px; height: 18px; margin: 0; }
+.raid-attendance-remove { display: inline-grid; place-items: center; width: 36px; height: 36px; margin-left: auto; padding: 0; color: #6b786f; border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
+.raid-attendance-remove:hover, .raid-attendance-remove:focus-visible { color: #a1281f; border-color: #d3dbd0; }
+.raid-attendance-remove:disabled { opacity: .5; cursor: default; }
+.raid-attendance-add { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.raid-attendance-add label, .raid-attendance-reason { display: grid; gap: 5px; flex: 1 1 220px; min-width: 0; color: #647268; font-size: 11px; font-weight: 700; }
+.raid-attendance-reason input { min-height: 36px; padding: 0 8px; color: #425148; border: 1px solid #d3dbd0; border-radius: 4px; background: #fff; font: inherit; font-size: 11px; font-weight: 400; }
+.raid-attendance-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.raid-attendance-chip { flex: 0 1 auto; max-width: 100%; padding: 3px 9px; border: 1px solid transparent; border-radius: 99px; font-size: 11px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.raid-attendance-chip-unconfirmed { border-style: dashed; border-color: currentColor; }
+.raid-attendance-history { display: grid; gap: 8px; padding-top: 6px; border-top: 1px solid #e3e8e0; }
+.raid-attendance-entries { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.raid-attendance-entry { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid #e3e8e0; border-radius: var(--card-radius); font-size: 11px; line-height: 1.5; }
+.raid-attendance-entry p { margin: 0; overflow-wrap: anywhere; }
+.raid-attendance-entry p span { color: #7b887f; }
+.raid-attendance-entry ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+.raid-attendance-entry-reason { color: #425148; font-style: italic; }
+
+/* The category colors: a row's left edge, its chip and its count. */
+.raid-attendance-row-in { border-left-color: #3f8a55; }
+.raid-attendance-row-late { border-left-color: #b7791f; }
+.raid-attendance-row-bench-guild { border-left-color: #4b78a8; }
+.raid-attendance-row-bench-self { border-left-color: #7a62b8; }
+.raid-attendance-row-absent-scheduled { border-left-color: #c26a5a; }
+.raid-attendance-row-absent-last-minute { border-left-color: #c4473b; }
+.raid-attendance-row-not-counted { border-left-color: #9aa3ab; }
+.raid-attendance-chip-in { color: #22603a; background: #e4f3e8; }
+.raid-attendance-chip-late { color: #6e4500; background: #fdf0d5; }
+.raid-attendance-chip-bench-guild { color: #2a4a68; background: #e8eef5; }
+.raid-attendance-chip-bench-self { color: #4b3a78; background: #efeafb; }
+.raid-attendance-chip-absent-scheduled { color: #7f3428; background: #fbece8; }
+.raid-attendance-chip-absent-last-minute { color: #a1281f; background: #ffe1dd; }
+.raid-attendance-chip-not-counted { color: #4e5963; background: #eef0f2; }
+
+:root[data-theme='dark'] .raid-attendance-intro,
+:root[data-theme='dark'] .raid-attendance-note,
+:root[data-theme='dark'] .raid-attendance-record-heading p,
+:root[data-theme='dark'] .raid-attendance-pick { color: #aab8c8; }
+:root[data-theme='dark'] .raid-attendance-pick { border-color: #3a4b61; }
+:root[data-theme='dark'] .raid-attendance-raid,
+:root[data-theme='dark'] .raid-attendance-panel,
+:root[data-theme='dark'] .raid-attendance-row { color: #bfccd9; border-color: #314157; background: #182536; }
+:root[data-theme='dark'] .raid-attendance-raid.selected { border-color: #66826e; background: #203329; }
+:root[data-theme='dark'] .raid-attendance-raid small,
+:root[data-theme='dark'] .raid-attendance-who small,
+:root[data-theme='dark'] .raid-attendance-heading p,
+:root[data-theme='dark'] .raid-attendance-group h4 span,
+:root[data-theme='dark'] .raid-attendance-entry p span { color: #9cabbc; }
+:root[data-theme='dark'] .raid-attendance-heading h2,
+:root[data-theme='dark'] .raid-attendance-editor h3,
+:root[data-theme='dark'] .raid-attendance-history h3,
+:root[data-theme='dark'] .raid-attendance-group h4 { color: #d1dce8; }
+:root[data-theme='dark'] .raid-attendance-mark-recorded { color: #b6e6c4; background: #1f4030; }
+:root[data-theme='dark'] .raid-attendance-mark-open { color: #ffd69a; background: #46361a; }
+:root[data-theme='dark'] .raid-attendance-caution { color: #ffe2b0; border-left-color: #d9a441; background: #3a2e15; }
+:root[data-theme='dark'] .raid-attendance-warning { color: #ffd0c9; border-left-color: #e0675c; background: #3d2020; }
+:root[data-theme='dark'] .raid-attendance-controls select,
+:root[data-theme='dark'] .raid-attendance-add select,
+:root[data-theme='dark'] .raid-attendance-reason input { color: #d3deea; border-color: #3a4b61; background: #1d2b3d; }
+:root[data-theme='dark'] .raid-attendance-controls select.raid-attendance-missing { border-color: #e0675c; box-shadow: inset 0 0 0 1px #e0675c; }
+:root[data-theme='dark'] .raid-attendance-remove { color: #9cabbc; }
+:root[data-theme='dark'] .raid-attendance-remove:hover, :root[data-theme='dark'] .raid-attendance-remove:focus-visible { color: #ffb4ab; border-color: #3a4b61; }
+:root[data-theme='dark'] .raid-attendance-ready,
+:root[data-theme='dark'] .raid-attendance-entry-reason { color: #bfccd9; }
+:root[data-theme='dark'] .raid-attendance-add label,
+:root[data-theme='dark'] .raid-attendance-reason { color: #aab8c8; }
+:root[data-theme='dark'] .raid-attendance-history,
+:root[data-theme='dark'] .raid-attendance-entry { border-color: #314157; }
+:root[data-theme='dark'] .raid-attendance-row-in { border-left-color: #5fae76; }
+:root[data-theme='dark'] .raid-attendance-row-late { border-left-color: #d9a441; }
+:root[data-theme='dark'] .raid-attendance-row-bench-guild { border-left-color: #6f9bcc; }
+:root[data-theme='dark'] .raid-attendance-row-bench-self { border-left-color: #9d86dc; }
+:root[data-theme='dark'] .raid-attendance-row-absent-scheduled { border-left-color: #d98a7b; }
+:root[data-theme='dark'] .raid-attendance-row-absent-last-minute { border-left-color: #e0675c; }
+:root[data-theme='dark'] .raid-attendance-row-not-counted { border-left-color: #7d8894; }
+:root[data-theme='dark'] .raid-attendance-chip-in { color: #b6e6c4; background: #1f4030; }
+:root[data-theme='dark'] .raid-attendance-chip-late { color: #ffd69a; background: #46361a; }
+:root[data-theme='dark'] .raid-attendance-chip-bench-guild { color: #c7dcf0; background: #243a52; }
+:root[data-theme='dark'] .raid-attendance-chip-bench-self { color: #dccfff; background: #352a55; }
+:root[data-theme='dark'] .raid-attendance-chip-absent-scheduled { color: #ffc7bb; background: #4a2a24; }
+:root[data-theme='dark'] .raid-attendance-chip-absent-last-minute { color: #ffb4ab; background: #542222; }
+:root[data-theme='dark'] .raid-attendance-chip-not-counted { color: #c8d1da; background: #2a3442; }
+
+@media (max-width: 760px) {
+  .raid-attendance-browser { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
+@media (max-width: 480px) {
+  .raid-attendance-panel { padding: 10px; }
+  .raid-attendance-row { position: relative; padding: 8px; }
+  .raid-attendance-remove { position: absolute; top: 4px; right: 4px; }
+  .raid-attendance-row:has(.raid-attendance-remove) .raid-attendance-who { padding-right: 36px; }
+  .raid-attendance-controls { width: 100%; }
+  .raid-attendance-controls select { flex: 1 1 140px; }
+  .raid-attendance-actions .button { flex: 1 1 auto; }
+}

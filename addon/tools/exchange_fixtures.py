@@ -45,7 +45,10 @@ DROPS = ["schema", "id", "at", "by", "journal", "zones"]
 DROP_ZONE = ["zoneId", "name", "kind", "players", "instanceId", "difficultyId", "journalPartial", "journalSkipped", "sources"]
 DROP_SOURCE = ["npcId", "encounterId", "name", "kind", "guessed", "kills", "first", "last", "itemIds", "seen", "journal", "ej"]
 DROP_SEEN = ["itemId", "n", "last", "via", "name", "quality", "boe", "quest"]
-SCHEMAS = {"night": 1, "awards": 1, "drops": 1}
+# The invites string (section 15): one team of a scheduled raid, for the addon's Invites tab. Its raid is the night string's (RAID).
+INVITES = ["schema", "id", "at", "by", "raid", "team", "players", "bench"]
+INVITEE = ["name", "surname", "class", "role"]
+SCHEMAS = {"night": 1, "awards": 1, "drops": 1, "invites": 1}
 
 
 def ordered(obj, fields, where):
@@ -93,6 +96,14 @@ def canonical(kind, model):
             zone["sources"] = sources
             zones.append(zone)
         out["zones"] = zones
+        return out
+    if kind == "invites":
+        out = ordered(model, INVITES, "invites")
+        if "raid" in out:
+            out["raid"] = ordered(out["raid"], RAID, "raid")
+        for part in ("players", "bench"):
+            if part in out:
+                out[part] = [ordered(p, INVITEE, f"{part}[{i}]") for i, p in enumerate(out[part])]
         return out
     out = ordered(model, AWARDS, "awards")
     out["awards"] = [dict(ordered(a, AWARD, f"awards[{i}]"), **(
@@ -561,7 +572,42 @@ def check_drops(m):
     return errors
 
 
-CHECKS = {"night": check_night, "awards": check_awards, "drops": check_drops}
+MAX_INVITEES = 100  # on the team, and again on the bench
+
+
+def invitee_ok(p):
+    return (isinstance(p, dict) and is_text(p.get("name"), 60) and is_text(p.get("surname"), 60, required=False)
+            and is_text(p.get("class"), 40, required=False) and is_text(p.get("role"), 40, required=False))
+
+
+def check_invites(m):
+    """Section 15.1. A broken entry is the row error player:N or bench:N; so is a later entry with the full name of an earlier
+    good one (the team before the bench). Entries without a surname are never the same person."""
+    top_level(is_id(m.get("id")) and is_whole(m.get("at"), 0) and is_text(m.get("by"), 60), "header")
+    raid = m.get("raid")
+    top_level(isinstance(raid, dict) and is_id(raid.get("id")) and isinstance(raid.get("date"), str)
+              and DATE.fullmatch(raid["date"]) is not None and is_text(raid.get("name"), 120, required=False)
+              and raid.get("size") in (None, 10, 20, 40), "raid")
+    top_level(is_text(m.get("team"), 60), "team")
+    players, bench = m.get("players"), m.get("bench", [])
+    top_level(isinstance(players, list) and 1 <= len(players) <= MAX_INVITEES, "players")
+    top_level(isinstance(bench, list) and len(bench) <= MAX_INVITEES, "bench")
+    errors, seen = [], set()
+    for word, entries in (("player", players), ("bench", bench)):
+        for position, entry in enumerate(entries, 1):
+            if not invitee_ok(entry):
+                errors.append(f"{word}:{position}")
+                continue
+            if (entry.get("surname") or "").strip(" ") == "":
+                continue
+            key = name_key(entry["name"] + " " + entry["surname"])
+            if key in seen:
+                errors.append(f"{word}:{position}")
+            seen.add(key)
+    return errors
+
+
+CHECKS = {"night": check_night, "awards": check_awards, "drops": check_drops, "invites": check_invites}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -928,6 +974,36 @@ def cases():
          layer="content")
     case("bad-long-by", "drops", string_for("drops", dict(drops, by="IntrepidManager/" + "9" * 45)), "E_PAYLOAD",
          layer="content")
+
+    # The invites string (section 15): the addon's Invites tab takes exactly one, as its night box does.
+    invites = load("invites-small")
+    good_invites = string_for("invites", invites)
+
+    def bad_invites(name, **change):
+        model = {key: value for key, value in dict(invites, **change).items() if value is not None}
+        case(name, "invites", string_for("invites", model), "E_PAYLOAD", layer="content")
+    case("bad-invites-string", "night", good_invites, "E_KIND")
+    case("bad-wrong-kind", "invites", good_night, "E_KIND")
+    case("bad-altered", "invites", good_invites.replace("Jorren", "Jorrem", 1), "E_CHECKSUM")
+    case("bad-truncated", "invites", good_invites[:-100], "E_TRUNCATED")
+    case("bad-newer-schema", "invites", string_for("invites", dict(invites, schema=2)), "E_SCHEMA")
+    case("bad-two-strings", "invites", good_invites + "\n" + good_invites, "E_MULTIPLE")
+    case("ok-wrapped", "invites", "\r\n".join(good_invites[i:i + 76] for i in range(0, len(good_invites), 76)), "OK", sameAs="invites-small")
+    bad_invites("bad-no-players", players=[])
+    bad_invites("bad-missing-raid", raid=None)
+    bad_invites("bad-raid-size", raid=dict(invites["raid"], size=25))
+    bad_invites("bad-blank-team", team="  ")
+    bad_invites("bad-nul-in-by", by="Raid\u0000Desk/1")
+    case("ok-no-bench", "invites", string_for("invites", {k: v for k, v in invites.items() if k != "bench"}), "OK")
+
+    def broken_invites(m):
+        m["players"][1]["name"] = " "                                       # blank
+        m["players"].append({"name": "jorren", "surname": " ASHVALE"})      # the full name of player 1 again
+        m["players"].append({"name": "Pell"})                               # no surname: never the same as another Pell
+        m["bench"].append({"name": "Tobin", "surname": "Ashvale"})          # on the team already
+        m["bench"].append({"name": "Orla", "surname": "x" * 61})            # a surname over 60
+    case("ok-row-errors", "invites", string_for("invites", mutated("invites-small", broken_invites)), "OK",
+         ["player:2", "player:6", "bench:2", "bench:3"])
     return out
 
 
@@ -1359,7 +1435,8 @@ def content_answer(entry):
     return "OK", sorted(errors)
 
 
-GOOD = [("night", "night-small"), ("night", "night-empty"), ("night", "night-scoped"), ("awards", "awards-small"), ("drops", "drops-small")]
+GOOD = [("night", "night-small"), ("night", "night-empty"), ("night", "night-scoped"), ("awards", "awards-small"), ("drops", "drops-small"),
+        ("invites", "invites-small")]
 
 
 def wanted_files():
@@ -1448,15 +1525,15 @@ def build(write):
 def verify():
     """Every case gives the result cases.json names, good strings read back as their models, and the marks match."""
     problems = []
-    models = {name: canonical(kind_of(name), load(name)) for name in ("night-small", "awards-small", "drops-small")}
+    models = {name: canonical(kind_of(name), load(name)) for name in ("night-small", "awards-small", "drops-small", "invites-small")}
     for kind, name in GOOD:
         model, row_errors = read(string_for(kind, load(name)), kind)
         if model != canonical(kind, load(name)) or row_errors:
             problems.append(f"{name}: reads back differently ({row_errors or 'model differs'})")
     for entry, text in cases():
         try:
-            results = read(text, "night") if entry["box"] == "night" else read_all(text, entry["box"])
-            results = [results] if entry["box"] == "night" else results
+            one = entry["box"] in ("night", "invites")  # the addon's boxes take exactly one string
+            results = [read(text, entry["box"])] if one else read_all(text, entry["box"])
             got, row_errors = "OK", sorted(e for _, errors in results for e in errors)
         except ReadError as error:
             got, row_errors, results = error.code, [], []

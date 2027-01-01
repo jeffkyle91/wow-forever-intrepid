@@ -8,7 +8,7 @@ import { classAccent } from '../game/classes'
 import { ClassAvatar } from '../ui/ClassAvatar'
 import { RolePill } from '../ui/RolePill'
 
-export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dropActive, onDragStart, onDragOver, onDrop, title = 'Available roster', description, hint, memberNote, memberStatus, dragHint }: {
+export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dropActive, onDragStart, onDragOver, onDrop, title = 'Available roster', description, hint, memberNote, memberStatus, dragHint, offSpecIds }: {
   players: Player[]
   hiddenAlts: number
   totalPlayers: number
@@ -19,6 +19,7 @@ export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dr
   memberNote?: (player: Player) => ReactNode
   memberStatus?: (player: Player) => ReactNode
   dragHint?: string
+  offSpecIds?: ReadonlySet<string>
   dropActive: boolean
   onDragStart: (event: ReactDragEvent<HTMLDivElement>, playerId: string) => void
   onDragOver: (event: ReactDragEvent<HTMLElement>) => void
@@ -39,7 +40,7 @@ export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dr
         <summary><RolePill role={role} /><span className="roster-role-count">{group.length}</span><ChevronDown size={14} /></summary>
         <div className="roster-role-members">{group.map((player) => {
           return <div className={`roster-pool-member ${classAccent(player.className)}`} key={player.id} draggable={canEdit} onDragStart={(event) => onDragStart(event, player.id)} title={canEdit ? `Drag ${player.name} ${dragHint ?? 'to a standing team'}` : player.name}>
-            <ClassAvatar player={player} /><span className="roster-pool-member-info"><strong>{player.name}</strong><small>{player.specialization || player.className}</small>{memberNote?.(player)}</span><span className="pool-unassigned">{memberStatus ? memberStatus(player) : 'Available'}</span>
+            <ClassAvatar player={player} /><span className="roster-pool-member-info"><strong>{player.name}</strong><small>{player.specialization || player.className}{offSpecIds?.has(player.id) ? ' (OS)' : ''}</small>{memberNote?.(player)}</span><span className="pool-unassigned">{memberStatus ? memberStatus(player) : 'Available'}</span>
           </div>
         })}{!group.length && <p className="roster-role-empty">No {role.toLowerCase()} characters</p>}</div>
       </details>

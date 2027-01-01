@@ -10,7 +10,7 @@ import './SignupBoard.css'
 function Entry({ entry }: { entry: BoardEntry }) {
   return <li className={`signup-board-entry ${classAccent(entry.character.className)}`}>
     <ClassAvatar player={entry.character} />
-    <span className="signup-board-name"><strong>{entry.character.name}</strong>{entry.mainName && <small>alt of {entry.mainName}</small>}</span>
+    <span className="signup-board-name"><strong>{entry.character.name}</strong><small>{entry.character.specialization}{entry.specKind === 'off' ? ' (off-spec)' : ''}{entry.mainName ? ` · alt of ${entry.mainName}` : ''}</small></span>
   </li>
 }
 

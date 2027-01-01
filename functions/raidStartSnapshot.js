@@ -4,6 +4,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { logger } from 'firebase-functions'
 import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 import { MAX_TEAMS_PER_SIZE, validTeamKey } from './teamDefinitions.js'
+import { validSignupSpec } from './signupSpec.js'
 
 const captureStatuses = ['accept', 'tentative', 'absent', 'late', 'bench']
 const groupsBySize = { 10: ['blue', 'yellow', 'red', 'white'], 20: ['green', 'pink'], 40: ['brown'] }
@@ -288,7 +289,8 @@ function buildSnapshotSource({ raidId, raidVersion, scheduledStartAt, savedBy, p
     const response = entry.data()
     if (!entry.id || entry.id.includes('/') || entry.id.length > 1500 || typeof response.characterId !== 'string' || !response.characterId || response.characterId.includes('/') || response.characterId.length > 1500
       || !captureStatuses.includes(response.status)
-      || (response.benchKind !== undefined && response.benchKind !== 'self')) {
+      || (response.benchKind !== undefined && response.benchKind !== 'self')
+      || (response.spec !== undefined && !validSignupSpec(response.spec))) {
       throw new PermanentCaptureError('invalid-signup-data', `Signup data for ${entry.id || '(unknown account)'} is invalid.`, scheduledStartAt)
     }
     if (response.updatedAt instanceof Timestamp && response.updatedAt.toMillis() > savedBy.toMillis()) {
@@ -298,6 +300,7 @@ function buildSnapshotSource({ raidId, raidVersion, scheduledStartAt, savedBy, p
       characterId: response.characterId,
       status: response.status,
       ...(response.benchKind === 'self' ? { benchKind: 'self' } : {}),
+      ...(response.spec ? { spec: response.spec } : {}),
     })
   }
 

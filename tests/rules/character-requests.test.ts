@@ -1,5 +1,5 @@
 import { beforeEach, describe, test } from 'node:test'
-import { deleteDoc, getDocFromServer, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore'
+import { deleteDoc, deleteField, getDocFromServer, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore'
 import { PERSONAS, UID } from './support/fixtures.ts'
 import { asAdmin, dbFor, expectAllowed, expectDenied, guildCollection, guildDoc, setUpGuildEmulator } from './support/harness.ts'
 
@@ -10,6 +10,17 @@ beforeEach(() => asAdmin(async (db) => {
 }))
 
 describe('private, server-written character requests', () => {
+  test('only the server can set an off-spec; leaders may retain or clear it during a correction', async () => {
+    const leader = guildDoc(dbFor('guildLeader'), 'roster/player-1')
+    const member = guildDoc(dbFor('member'), 'roster/player-1')
+    await expectDenied(updateDoc(member, { offSpecialization: 'Protection' }))
+    await expectDenied(updateDoc(leader, { offSpecialization: 'Protection' }))
+    await asAdmin((db) => updateDoc(guildDoc(db, 'roster/player-1'), { offSpecialization: 'Protection' }))
+    await expectAllowed(updateDoc(leader, { specialization: 'Fury' }))
+    await expectDenied(updateDoc(leader, { specialization: 'Protection' }))
+    await expectDenied(updateDoc(leader, { className: 'Druid' }))
+    await expectAllowed(updateDoc(leader, { className: 'Druid', specialization: 'Feral', offSpecialization: deleteField() }))
+  })
   for (const who of PERSONAS) {
     test(`${who} reads only their own requests unless Guild Leader`, async () => {
       const db = dbFor(who)

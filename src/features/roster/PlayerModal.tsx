@@ -22,6 +22,9 @@ export function PlayerModal({ existing, close, live }: { existing?: Player; clos
       role: String(data.get('role')) as Role,
       mainId: String(data.get('mainId') ?? '') || undefined,
     }
+    if (existing?.offSpecialization && (existing.className !== player.className || existing.offSpecialization === player.specialization)) {
+      player.offSpecialization = undefined
+    }
     setBusy(true)
     try {
       const { id, ...record } = player

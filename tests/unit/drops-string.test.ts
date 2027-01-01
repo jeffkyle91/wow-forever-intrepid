@@ -10,10 +10,10 @@ const fixture = (name: string) => readFileSync(new URL(`../../docs/spec/fixtures
 type Case = { file: string; box: ExchangeKind; expect: string; layer?: 'content'; rowErrors?: string[]; sameAs?: string; envelopes?: number }
 const cases = JSON.parse(fixture('cases/cases.json')) as Case[]
 
-// The app's importers read every envelope; the addon's night box takes exactly one (section 1.1, step 10).
+// The app's importers read every envelope; the addon's boxes, night and invites, take exactly one (section 1.1, step 10).
 function read(text: string, box: ExchangeKind) {
   const check = box === 'drops' ? checkDrops : undefined
-  return box === 'night' ? [readSingleEnvelope(text, box, check)] : readEnvelopes(text, box, check)
+  return box === 'night' || box === 'invites' ? [readSingleEnvelope(text, box, check)] : readEnvelopes(text, box, check)
 }
 const codeOf = (run: () => unknown) => {
   try { run() } catch (error) { if (error instanceof ExchangeReadError) return error.code; throw error }
@@ -46,7 +46,7 @@ describe('the shared envelope reader and the spec cases', () => {
   }
 
   it('reads every good fixture to its model', () => {
-    for (const [name, box] of [['drops-small', 'drops'], ['awards-small', 'awards'], ['night-small', 'night'], ['night-empty', 'night']] as const) {
+    for (const [name, box] of [['drops-small', 'drops'], ['awards-small', 'awards'], ['night-small', 'night'], ['night-empty', 'night'], ['invites-small', 'invites']] as const) {
       const [one] = read(fixture(`${name}.j.txt`), box)
       assert.deepEqual(one?.model, JSON.parse(fixture(`${name}.model.json`)), name)
       assert.deepEqual(one?.rowErrors, [])
@@ -57,6 +57,8 @@ describe('the shared envelope reader and the spec cases', () => {
     const kind = new ExchangeReadError('E_KIND', 'awards', 'awards')
     assert.equal(exchangeMessage(kind, 'drops'), 'This is an awards string; this box takes drops strings. Paste awards strings into the Raid Desk importer.')
     assert.equal(exchangeMessage(new ExchangeReadError('E_KIND', 'night', 'night'), 'drops'), 'This is a night string; this box takes drops strings. Paste night strings into the addon.')
+    assert.equal(exchangeMessage(new ExchangeReadError('E_KIND', 'invites', 'invites'), 'drops'), "This is an invites string; this box takes drops strings. Paste invites strings into the addon's Invites tab.")
+    assert.equal(exchangeMessage(new ExchangeReadError('E_MULTIPLE'), 'invites'), 'More than one string was pasted. Paste one invites string.')
     assert.equal(exchangeMessage(new ExchangeReadError('E_TRUNCATED', '120 of 2636'), 'drops'), 'Only part of the string arrived (120 of 2636 characters). Copy it again, all of it.')
     assert.equal(exchangeMessage(new ExchangeReadError('E_SCHEMA', '2'), 'drops'), 'This string uses schema 2; this version reads up to 1. Update the addon (or reload the Raid Desk).')
     assert.equal(codeOf(() => readEnvelopes('Here it is: IM2:drops:j:2:{}:00000000', 'drops')), 'E_VERSION')

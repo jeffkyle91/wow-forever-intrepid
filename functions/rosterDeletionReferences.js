@@ -29,6 +29,16 @@ export function awardDeletionBlock(award, characterId) {
   return candidateReferences(award.prioritySnapshot, award.prioritySnapshotIds, characterId)
 }
 
+// A recorded raid's attendance (RAID-005): a row names the character played, and an unlinked person's key is their main.
+export function attendanceDeletionBlock(record, characterId) {
+  if (!object(record) || !object(record.people) || !validId(characterId)) return 'unreadable'
+  for (const [key, row] of Object.entries(record.people)) {
+    if (!object(row) || !validId(row.characterId)) return 'unreadable'
+    if (row.characterId === characterId || key === `char:${characterId}`) return 'referenced'
+  }
+  return null
+}
+
 // Historical records remain immutable. A malformed record is not proof that it is unrelated.
 export function raidDeletionBlock(raid) {
   const fields = ['date', 'name', 'size', 'createdBy', 'createdAt', 'rev', 'updatedBy', 'updatedAt', 'status', 'cancelReason', 'description', 'time', 'zones', 'startsAt']
@@ -58,7 +68,7 @@ export function signupDeletionBlock(signup, characterId) {
 export function requestDeletionBlock(request, characterId) {
   if (!object(request) || !validId(characterId) || !['pending', 'approved', 'rejected', 'withdrawn'].includes(request.status)) return 'unreadable'
   if (request.status !== 'pending') return null
-  if (!['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'promote-main'].includes(request.kind)
+  if (!['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'change-off-spec', 'promote-main'].includes(request.kind)
     || !validId(request.characterId) || !validId(request.mainId)) return 'unreadable'
   return request.characterId === characterId || request.mainId === characterId ? 'referenced' : null
 }

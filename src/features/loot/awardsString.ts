@@ -43,7 +43,7 @@ export type AddonAward = {
   label?: string
   /** The full name of the loot master who made the award, as the game showed it (draft 9, ADDON-004): the app's Recorded by. */
   master?: string
-  /** Made by the addon's sync test (draft 10, `/im sync test`), never in a raid: the importer never saves it. */
+  /** Test loot, never a raid's: made in one of the addon's test sessions (draft 11) or by its sync test (draft 10). Never saved as an award (LOOT-016). */
   test?: true
   note?: string
   /** `status: removed`: the loot master removed it in the game. */
@@ -162,6 +162,16 @@ function awardOf(entry: Loose): AddonAward {
 
 /** The words an Error row shows for an award the content check rejected. */
 export const unreadableText = (problem: string) => `This award can't be read (${problem}). Tell the addon maintainers.`
+
+/**
+ * Whether a paste is real loot or test loot (LOOT-016). The addon exports a test session in a string of its own, so both in one paste means two strings
+ * pasted together: 'mixed', which the dialog refuses. An award the content check rejected says nothing; it is an Error row either way.
+ */
+export function lootKind(awards: readonly Pick<AddonRead, 'award'>[]): 'real' | 'test' | 'mixed' {
+  const kinds = new Set(awards.flatMap((read) => (read.award ? [read.award.test === true] : [])))
+  if (kinds.size === 2) return 'mixed'
+  return kinds.has(true) ? 'test' : 'real'
+}
 
 export type AwardsPaste = { ok: true; strings: number; awards: AddonRead[] } | { ok: false; code: ExchangeReadError['code']; message: string }
 

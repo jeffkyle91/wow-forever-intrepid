@@ -29,6 +29,7 @@ export function RosterTab({ ctx }: { ctx: TabContext }) {
     if (key === 'name') return player.name
     if (key === 'class') return player.className
     if (key === 'specialization') return player.specialization || undefined
+    if (key === 'offSpecialization') return player.offSpecialization || undefined
     if (key === 'role') return player.role
     if (key === 'team') return teams.find((team) => team.key === assignments[player.id])?.name
     if (key === 'raiderType') {

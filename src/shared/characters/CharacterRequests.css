@@ -30,6 +30,8 @@
 .character-request-character .class-avatar { flex: 0 0 36px; width: 36px; height: 36px; }
 .character-request-character strong { font: 600 15px/1.3 var(--display); }
 .character-request-character small { font: 400 11px/1.4 var(--sans); }
+.character-request-character .character-request-off-spec-change { margin-top: 4px; color: #365777; font-size: 12px; }
+.character-request-off-spec-change strong { display: inline-block; padding: 2px 6px; border: 1px solid #8aafd0; border-radius: 4px; background: #e2f0fc; color: #174b77; font: 700 12px/1.4 var(--sans); }
 .character-request-kicker { color: #5b6f82; font: 600 9px/1.4 var(--sans); letter-spacing: 0.1em; text-transform: uppercase; }
 .character-request-role { border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; background: rgba(255, 255, 255, .75); color: #36516a; font: 600 10px/1.4 var(--sans); }
 .character-request-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
@@ -70,6 +72,8 @@
 :root[data-theme='dark'] .character-request-summary h3 { color: #d9e7f4; }
 :root[data-theme='dark'] .character-request-kicker, :root[data-theme='dark'] .character-request-summary p, :root[data-theme='dark'] .character-request-section .character-request-caption, :root[data-theme='dark'] .character-request-safety, :root[data-theme='dark'] .character-request-changes dt, :root[data-theme='dark'] .character-request-old { color: #a4b4c5; }
 :root[data-theme='dark'] .character-request-role { color: #d9e7f4; background: rgba(9, 18, 31, .65); }
+:root[data-theme='dark'] .character-request-character .character-request-off-spec-change { color: #c6d9eb; }
+:root[data-theme='dark'] .character-request-off-spec-change strong { border-color: #7098bd; background: #25496a; color: #e4f2ff; }
 :root[data-theme='dark'] .character-request-changes dd > span:last-child { color: #c6e1f7; }
 :root[data-theme='dark'] .character-request-status { border-color: #715b37; background: #3c3020; color: #edce95; }
 :root[data-theme='dark'] .character-request-status-approved { border-color: #3f6e54; background: #203d2e; color: #a7dfbc; }

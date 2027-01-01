@@ -10,8 +10,9 @@ export function effectiveRaidSignups(signups: RaidSignup[], entries: AfkEntryRec
   const responses = new Map(signups.map((signup) => [signup.id, signup]))
   for (const entry of entries) {
     if (entry.startDate > date || date > entry.endDate) continue
-    const characterId = responses.get(entry.userId)?.characterId ?? roster.find((player) => player.linkedUid === entry.userId && !player.mainId)?.id
-    if (characterId) responses.set(entry.userId, { id: entry.userId, characterId, status: 'absent' })
+    const saved = responses.get(entry.userId)
+    const characterId = saved?.characterId ?? roster.find((player) => player.linkedUid === entry.userId && !player.mainId)?.id
+    if (characterId) responses.set(entry.userId, { id: entry.userId, characterId, status: 'absent', ...(saved?.spec ? { spec: saved.spec } : {}) })
   }
   return [...responses.values()]
 }

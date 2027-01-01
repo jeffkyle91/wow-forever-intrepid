@@ -28,9 +28,10 @@ import type { TableWrite } from './shared/game/guildTables'
 import { isHexColor, isZoneKey } from './shared/game/zoneColors'
 import { EMPTY_ZONE_ART, ZONE_IMAGE_LIMIT, fullPath, isImageName, newImageId, readZoneArt, thumbPath, zonesUsing, type ZoneArt, type ZoneImage } from './shared/game/zoneArt'
 import { auditReason, awardCreateFields, awardEditFields, importedAwardCreateFields, manualAwardCreateFields, describeCreate, describeDelete, describeEdit, phaseAuditFields, priorityAuditFields, readAuditEntry, tableAuditFields, type AuditEntry } from './shared/game/lootAudit'
-import { normalizeDocs, type Normalizer } from './shared/lib/normalize'
+import { normalizeAward, normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
 import { isMarkedComplete, raidStartEdit, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
+import { ATTENDANCE_REASON_MAX, attendanceChange, attendancePeopleProblems, readAttendanceEntry, readAttendanceRecord, type AttendanceLogEntry, type AttendancePeople, type AttendanceRecord } from './shared/raids/attendance'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
 import { isReadinessChecklist, normalizeReadiness, readinessProgress, type ReadinessChecklist } from './shared/members/readiness'
@@ -649,7 +650,8 @@ export type NewManualAward = { item: string; encounter: string; recipient: strin
 // An imported award (LOOT-005): a manual award that says where it came from. `sourceId` is the row's source id ('sheet-…' or 'addon-…', award-import.md
 // section 6) and becomes the award's id. `sourceRev` (required) and `sourcePriority` go with an addon row, and the rules refuse them on a spreadsheet
 // row. `recordedBy` (the sheet's Recorded by column, or the addon award's `master`) and `itemId` go with either. A field left undefined is not written.
-export type NewImportedAward = NewManualAward & { sourceKind: AwardSourceKind; sourceId: string; sourceRev?: number; sourcePriority?: string; recordedBy?: string; itemId?: number }
+// `test` marks test loot (LOOT-016): such an award is saved by importTestAward, never by importAward, and the rules of `awards` refuse the field.
+export type NewImportedAward = NewManualAward & { sourceKind: AwardSourceKind; sourceId: string; sourceRev?: number; sourcePriority?: string; recordedBy?: string; itemId?: number; test?: true }
 export type NewAward = { priorityId: string; item: string; encounter: string; recipient: string; recipientId?: string; awardedAt: string; prioritySnapshot: string[]; prioritySnapshotIds?: string[]; councilNoteSnapshot: string; awardNote: string; phaseNo: number }
 
 // A fresh id for every new priority: an entry id (`priority_{id}_{rev}`) can be used only once, so the id of a deleted priority cannot be created again.
@@ -810,6 +812,7 @@ const IMPORT_SOURCE_ID = /^(sheet|addon)-[A-Za-z0-9_-]{1,94}$/
  */
 export async function importAward(award: NewImportedAward, who: AuditWho): Promise<void> {
   if (!IMPORT_SOURCE_ID.test(award.sourceId) || !award.sourceId.startsWith(`${award.sourceKind}-`)) throw new Error('This row has no valid source id.')
+  if (award.test) throw new Error('Test loot is never saved as an award.')
   const database = requireDb()
   const fields = withoutUndefined(award)
   const ref = doc(database, 'guilds', guildId, 'awards', award.sourceId)
@@ -884,11 +887,127 @@ export async function removeAward(award: AwardRecord, reason: string, who: Audit
   await writeAwardChange(award, { ...also, status: 'removed', removedReason: why }, 'remove', who, why)
 }
 
+// ---- Test loot (LOOT-016, docs/design/award-import.md section 12): the awards of the addon's test sessions, saved by Import awards in a collection of
+// their own (`testAwards`) so they can be deleted again. They are never awards: nothing but Import awards reads them, and they have no Log entry. Guild
+// and Raid Leaders only; the rules refuse everyone else.
+
+/** `changeReason` is the reason of the import that last changed it (a real award has it in its Log entry), `updatedAt` when. */
+export type TestAwardRecord = AwardRecord & { test: true; changeReason?: string; updatedAt?: unknown }
+
+/** Every test award, live. */
+export function subscribeTestAwards(onData: (awards: TestAwardRecord[]) => void, onError: (error: Error) => void) {
+  return subscribeGuildCollection<TestAwardRecord>('testAwards', onData, onError, normalizeAward as Normalizer<TestAwardRecord>)
+}
+
+/** Saves one test award at its source id. Like importAward, it throws AwardAlreadyImportedError when that id is taken, and never writes over it. */
+export async function importTestAward(award: NewImportedAward, who: AuditWho): Promise<void> {
+  if (award.test !== true || award.sourceKind !== 'addon' || !IMPORT_SOURCE_ID.test(award.sourceId)) throw new Error('This is not a test award of the addon.')
+  const database = requireDb()
+  const ref = doc(database, 'guilds', guildId, 'testAwards', award.sourceId)
+  await runTransaction(database, async (transaction) => {
+    const stored = await transaction.get(ref)
+    if (stored.exists()) {
+      const rev: unknown = stored.data().sourceRev
+      throw new AwardAlreadyImportedError(award.sourceId, typeof rev === 'number' ? rev : undefined)
+    }
+    transaction.set(ref, { ...withoutUndefined(award), rev: 1, createdBy: who.uid, createdAt: serverTimestamp() })
+  })
+}
+
+/** Changes a test award from a later copy, as correctAward and removeAward change a real one, with the import's reason on the award itself. */
+export async function changeTestAward(award: AwardRecord, changes: AwardChanges, reason: string, who: AuditWho): Promise<void> {
+  const update = Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, value === undefined ? deleteField() : value]))
+  await updateDoc(doc(requireDb(), 'guilds', guildId, 'testAwards', award.id), { ...update, changeReason: reason, rev: (award.rev ?? 0) + 1, updatedBy: who.uid, updatedAt: serverTimestamp() })
+}
+
+/** Deletes these test awards for good. Nothing else is touched: a real award can't be deleted. */
+export async function deleteTestAwards(ids: readonly string[]): Promise<void> {
+  const database = requireDb()
+  for (const group of inBatches([...ids])) {
+    const batch = writeBatch(database)
+    for (const id of group) batch.delete(doc(database, 'guilds', guildId, 'testAwards', id))
+    await batch.commit()
+  }
+}
+
 /** The newest `max` entries of the audit log, live. Every guild member can read it; nobody can change or delete an entry. */
 export function subscribeAuditLog(max: number, onData: (entries: AuditEntry[]) => void, onError: (error: Error) => void) {
   return onSnapshot(
     query(guildCollection('auditLog'), orderBy('at', 'desc'), limit(max)),
     (snapshot) => onData(snapshot.docs.flatMap((entry) => { const read = readAuditEntry(entry.id, entry.data({ serverTimestamps: 'estimate' })); return read ? [read] : [] })),
+    (error) => onError(error),
+  )
+}
+
+// ---- Attendance (RAID-005): one record per raid (`attendance/{raidId}`) and its history (`attendanceLog/attendance_{raidId}_{rev}`), for Guild and Raid
+// Leaders only. A save is one batch of the record and its entry; the rules accept neither without the other and check that the entry tells the truth,
+// but they cannot look inside `people`, so every row is checked here first. Only Raid History's Attendance view calls these, and it is mounted only for
+// a Guild or Raid Leader (never in a VIEW AS Member preview); the rules refuse everyone else.
+
+/**
+ * Saves a raid's attendance with its history entry, in one batch: the first record (`stored` null) or a correction of `stored`, the record as the editor
+ * started from it (the rules refuse the save if someone else saved since). The record carries the raid's date and name as they are now. A Late row a
+ * correction leaves at the step it was saved with may keep the credit it was saved with. Returns the revision written.
+ */
+export async function saveRaidAttendance(raid: RaidRecord, stored: AttendanceRecord | null, people: AttendancePeople, who: AuditWho, reason?: string) {
+  const problems = attendancePeopleProblems(people, stored?.people)
+  if (problems.length) throw new Error(problems[0])
+  const why = reason?.trim() ?? ''
+  if (why.length > ATTENDANCE_REASON_MAX) throw new Error(`Keep the reason to ${ATTENDANCE_REASON_MAX} characters.`)
+  const next = { raidDate: raid.date, raidName: raid.name, people }
+  const change = attendanceChange(stored, next)
+  if (!change) throw new Error('Nothing was changed.')
+  const database = requireDb()
+  const record = doc(database, 'guilds', guildId, 'attendance', raid.id)
+  const batch = writeBatch(database)
+  if (stored) batch.update(record, { ...next, rev: change.rev, updatedBy: who.uid, updatedAt: serverTimestamp() })
+  else batch.set(record, { ...next, rev: 1, createdBy: who.uid, createdAt: serverTimestamp(), updatedBy: who.uid, updatedAt: serverTimestamp() })
+  batch.set(doc(database, 'guilds', guildId, 'attendanceLog', `attendance_${raid.id}_${change.rev}`), {
+    at: serverTimestamp(), by: who.uid, byName: who.displayName, raidId: raid.id, ...change, ...(why ? { reason: why } : {}),
+  })
+  await batch.commit()
+  return change.rev
+}
+
+/** The attendance records of raids dated `date` or later, live, by raid id (one listener for Raid History's list of raids). */
+export function subscribeAttendanceSince(date: string, onData: (records: Map<string, AttendanceRecord>, unreadable: number) => void, onError: (error: Error) => void) {
+  return onSnapshot(
+    query(guildCollection('attendance'), where('raidDate', '>=', date)),
+    (snapshot) => {
+      const records = new Map<string, AttendanceRecord>()
+      let unreadable = 0
+      for (const entry of snapshot.docs) {
+        const record = readAttendanceRecord(entry.id, entry.data({ serverTimestamps: 'estimate' }))
+        if (record) records.set(entry.id, record)
+        else unreadable += 1
+      }
+      onData(records, unreadable)
+    },
+    (error) => onError(error),
+  )
+}
+
+/** One raid's attendance record, live: null until it is recorded. A stored record the app cannot read is an error, never "not recorded". */
+export function subscribeRaidAttendance(raidId: string, onData: (record: AttendanceRecord | null) => void, onError: (error: Error) => void) {
+  return onSnapshot(
+    doc(requireDb(), 'guilds', guildId, 'attendance', raidId),
+    (snapshot) => {
+      if (!snapshot.exists()) { onData(null); return }
+      const record = readAttendanceRecord(raidId, snapshot.data({ serverTimestamps: 'estimate' }))
+      if (record) onData(record)
+      else onError(new Error("This raid's attendance record could not be read."))
+    },
+    (error) => onError(error),
+  )
+}
+
+/** One raid's attendance history, live, newest first. */
+export function subscribeAttendanceLog(raidId: string, onData: (entries: AttendanceLogEntry[]) => void, onError: (error: Error) => void) {
+  return onSnapshot(
+    query(guildCollection('attendanceLog'), where('raidId', '==', raidId)),
+    (snapshot) => onData(snapshot.docs
+      .flatMap((entry) => { const read = readAttendanceEntry(entry.id, entry.data({ serverTimestamps: 'estimate' })); return read ? [read] : [] })
+      .sort((left, right) => right.rev - left.rev)),
     (error) => onError(error),
   )
 }

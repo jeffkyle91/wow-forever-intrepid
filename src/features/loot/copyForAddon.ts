@@ -37,6 +37,7 @@
 //     copy's roster has the character, the decision when the award has one the spec knows, and the date when it is a day on the calendar. At most
 //     OUTSIDE_MAX of them, the newest: `outsideMore` counts the earlier ones left out. Both are left out when there are none.
 
+import { newExchangeId } from '../../shared/lib/exchangeString.ts'
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
 import { isCalendarDate, phaseNoOf } from '../../shared/game/phases.ts'
@@ -107,10 +108,7 @@ const receivedOn = (award: Award | undefined): { awardedAt?: string } => {
 const decisionOf = (decision: unknown): NightOutside['decision'] => (decision === 'council' || decision === 'roll' || decision === 'other' ? decision : undefined)
 
 /** A new id for a night string: `n-` and twelve random letters and digits. */
-export function newNightId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-  return 'n-' + [...random(new Uint8Array(12))].map((byte) => alphabet[byte % alphabet.length]).join('')
-}
+export const newNightId = (random?: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array): string => newExchangeId('n', random)
 
 export function buildNight(input: NightInput): NightResult {
   const warnings: string[] = []

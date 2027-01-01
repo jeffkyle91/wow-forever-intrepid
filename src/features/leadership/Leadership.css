@@ -29,6 +29,13 @@
 .leadership-size-selector .segment:disabled { opacity: 0.4; cursor: not-allowed; }
 .leadership-coverage > section + section { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
 .leadership-grid > .character-requests-panel h3 small { font: 400 11px var(--sans); }
+.readiness-review-list { list-style: none; margin: 0; padding: 0; }
+.readiness-review-list > li { padding: 9px 0; border-top: 1px solid var(--line); }
+.readiness-review-list summary { grid-template-columns: 28px minmax(0, 1fr) 16px; min-height: 46px; padding-block: 6px; padding-right: 8px; cursor: pointer; }
+.readiness-review-list summary::-webkit-details-marker { display: none; }
+.readiness-review-list summary > svg { flex-shrink: 0; }
+.readiness-review-list details[open] > summary > svg { transform: rotate(90deg); }
+.readiness-review-list summary:focus-visible { outline: 2px solid #8eb7d7; outline-offset: 2px; }
 
 :root[data-theme='dark'] .leadership-grid { color: #b5c6d6; }
 :root[data-theme='dark'] .leadership-card, :root[data-theme='dark'] .leadership-summary > span { background: rgba(30, 44, 62, 0.55); }

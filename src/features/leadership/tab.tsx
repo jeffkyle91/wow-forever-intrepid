@@ -7,10 +7,10 @@ export const leadershipTab = {
   label: 'Leadership Overview',
   art: guildArt,
   guildLeaderOnly: true,
-  hint: 'Raid responses, character requests and live team coverage.',
+  hint: 'Raid responses, character requests, readiness reviews and live team coverage.',
   panelTitle: 'Leadership Overview',
-  navCount: (ctx) => ctx.data.characterRequests.filter((request) => request.status === 'pending').length,
-  recordCount: () => 'Guild Leader management',
+  navCount: (ctx) => ctx.data.characterRequests.filter((request) => request.status === 'pending').length + ctx.data.readiness.filter((record) => record.reviewStatus === 'pending').length,
+  recordCount: () => 'Guild Leader Management',
   footer: () => <>Readiness and sign-ups are planning tools, not confirmed attendance.</>,
   Content: LeadershipTab,
 } as const satisfies TabDefinition

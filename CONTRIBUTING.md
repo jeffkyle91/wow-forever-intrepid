@@ -19,6 +19,14 @@ Awards and raids cannot be deleted from the app (unavailable dates can only be r
 
 ## Before you open a pull request
 
+### Readiness completion review (MEMBER-016)
+
+Use the local emulators with invented accounts. A member completing all nine checks must see **Pending Leader Review**, not Raid Ready. Leadership Overview > **Readiness Reviews** lists pending characters alongside **Character Requests**. Guild Leaders expand a character inline to inspect the submitted checklist, approve it, or request changes with a reason; no popup is used. Check rejection/resubmission, partial saves, unchecking an approved step, main/alt independence and stale concurrent edits/reviews. Collapse and reopen a changed review to inspect the latest submission. Verify an expanded inline review does not lock page scrolling. Existing version-1 ready characters stay ready until progress changes; do not migrate them or rewrite historical snapshots. Level-60 characters remain team-eligible while pending, with an unready warning. Members and Raid Leaders cannot approve or reject readiness, Raid Leaders cannot edit someone else's checklist, and VIEW AS cannot submit or review. Readiness, Character Requests and Leadership Overview buttons and headings use Title Case.
+
+Guild Roster's standard view keeps readiness status and progress visible for all guild roles. Members, Raid Leaders and VIEW AS see read-only status; Guild Leaders retain checklist editing. On narrower screens, scroll the roster table horizontally to reach Raid Readiness. Approval and rejection stay in Leadership Overview.
+
+Run `npm run build`, `npm run lint`, `npm run test:unit` and `npm run test:rules`. Before a PR or deployment the maintainer tests locally. On a separately approved deployment, deploy Functions, then Firestore rules, then Hosting; refresh open clients. No new indexes or data migration are required.
+
 ### First-raid rehearsal (OPS-002)
 
 Preparation is not a completed rehearsal. Record the date, tested commit, environment, role, results and any failure or follow-up without real character names or credentials in the public repository. The maintainer prefers to defer the remaining Firebase checks and observe actual production use rather than set up a separate test project. This accepts the risk that deployed scheduler delivery and a populated capture remain unverified until observed; it does not mark them passed. Do not seed, create test raids, submit responses, record loot or induce failures in the production guild for testing. Any active production rehearsal needs a separately agreed safe plan.

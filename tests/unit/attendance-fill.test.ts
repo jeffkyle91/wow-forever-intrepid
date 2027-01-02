@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, test } from 'node:test'
-import { addRolls, fillFromRolls, rollLine, rollNotes, rollsOfRaid, someNames, type FillOptions } from '../../src/features/raid-history/attendanceFill.ts'
+import { addRolls, fillFromRolls, rollLine, rollNotes, rollsOfRun, rowsWithSeen, someNames, type FillOptions } from '../../src/features/raid-history/attendanceFill.ts'
 import { rowFromRoster, rowsToPeople, type EditorRow } from '../../src/features/raid-history/attendanceRows.ts'
 import type { AttendanceRoll, RollPerson } from '../../src/features/raid-history/attendanceString.ts'
+import { ATTENDANCE_SEEN_MAX, attendancePeopleProblems, type AttendanceRun } from '../../src/shared/raids/attendance.ts'
 import type { Role } from '../../src/shared/game/classes.ts'
 
 const T = 1_798_679_220
@@ -199,7 +200,10 @@ describe('the 40 and the 20 of one night', () => {
     assert.deepEqual(addRolls([late], [other, early]).map((one) => one.roll.id), ['r-late', 'r-20'])
     assert.deepEqual(addRolls([early, other], [late]).map((one) => one.roll.id), ['r-late', 'r-20'])
     const elsewhere = of(roll([], { raid: { id: 'raid-2', date: '2026-12-29' } }))
-    assert.deepEqual(rollsOfRaid('raid-1', [late, elsewhere]), { mine: [late], others: [elsewhere] })
+    const runs: AttendanceRun[] = [{ size: 40, teamKey: 'brown', teamName: 'Brown Team' }, { size: 20, teamKey: 'green', teamName: 'Green Team' }]
+    assert.deepEqual(rollsOfRun('raid-1', runs[0], runs, [late, other, elsewhere]), { mine: [late], others: [other, elsewhere] })
+    assert.deepEqual(rollsOfRun('raid-1', runs[1], runs, [late, other, elsewhere]), { mine: [other], others: [late, elsewhere] })
+    assert.deepEqual(rollsOfRun('raid-1', null, [null], [late, other, elsewhere]), { mine: [late, other], others: [elsewhere] }, "a whole night's record takes them all")
   })
 })
 
@@ -210,6 +214,21 @@ describe('what is left for the leader', () => {
     assert.deepEqual(notes.neverSeen, ['Jorren the Test', 'Mirelle Dunmore'])
     assert.deepEqual(notes.notInRolls, ['Tobin Ashvale'])
     assert.deepEqual(rollNotes(rows, [], roster, say, [20]), { words: new Map(), unplaced: { noSurname: [], notOnRoster: [], twoOfThem: [] }, neverSeen: [], notInRolls: [] })
+  })
+
+  test('a save keeps what the roll saw when the mark alone does not say it', () => {
+    const rows = [row('jorren'), row('mirelle', { seen: 'left after Test Warden' }), row('tobin', { seen: 'an older note' }), row('bram')]
+    const rolls = [roll([seen('Jorren Ashvale', [1, 2], { last: T + 30 * MIN }), seen('Mirelle Dunmore', [1, 2, 3]), seen('Bram Tollet', [2, 3], { first: T + 24 * MIN })])]
+    const notes = rollNotes(rows, rolls, roster, say, [20]).words
+    const kept = rowsWithSeen(rows, notes)
+    assert.deepEqual(kept.map((one) => one.seen), [notes.get('uid:u-jorren')!.text, null, 'an older note', notes.get('uid:u-bram')!.text])
+    assert.match(kept[0].seen!, /left/)
+    const { people } = rowsToPeople(kept)
+    assert.deepEqual(attendancePeopleProblems(people), [])
+    assert.deepEqual(['uid:u-jorren', 'uid:u-mirelle'].map((key) => 'seen' in people[key]), [true, false])
+    assert.deepEqual(rowsWithSeen(rows, new Map()), rows, 'with no roll nothing changes')
+    const [long] = rowsWithSeen([row('jorren')], new Map([['uid:u-jorren', { text: 'left after '.repeat(40), tone: 'warn' }]]))
+    assert.ok(long.seen!.length <= ATTENDANCE_SEEN_MAX)
   })
 
   test('long lists of names are cut', () => {

@@ -17,16 +17,18 @@ import {
   lateStepLabel,
   MAX_ATTENDANCE_PEOPLE,
   type AttendanceRecord,
+  type AttendanceRun,
 } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
 import { AttendancePasteBox } from './AttendancePasteBox'
-import { fillFromRolls, rollNotes, type RollWords } from './attendanceFill'
+import { fillFromRolls, rollNotes, rowsWithSeen, type RollWords } from './attendanceFill'
 import { editorRowCredit, editorWarnings, groupByRole, rosterChoiceLabel, rosterChoices, rowFromRoster, rowsToPeople, type EditorRow } from './attendanceRows'
+import { raidSizes } from './attendanceRuns'
 import type { ReadRoll } from './attendanceString'
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
-/** A time of the addon's roll, in the viewer's own time as the addon shows it. */
-const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+/** A time of the addon's roll, in Eastern time like the raid's own: it is saved with the row, so it has to read the same for everybody. */
+const clock = (seconds: number) => `${new Date(seconds * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET`
 
 function saveErrorMessage(error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
@@ -37,15 +39,18 @@ function saveErrorMessage(error: unknown) {
 }
 
 /**
- * Records a raid's attendance, or corrects it (`base` is the record the correction starts from; `current` is the record as it stands now, live). Rows
+ * Records a raid's attendance, or corrects it (`run` is which of the night's `runs` it is, null for a whole night's record; `base` is the record the correction starts from; `current` is the record as it stands now, live). Rows
  * are grouped by role, each with one control for its category, a "how late" choice when Late, a "ready" tick on either bench and a button that takes it off
  * the list. Before saving it says
  * how many bench rows are not ticked (they will count as missed) and it refuses to save while a Late row has no step. Saving writes the record and its
  * history entry in one batch, with the busy, notice and error feedback of Mark complete. `onUnsaved` hears whether the list holds changes a click elsewhere
- * would lose; an untouched prefilled list holds none. The addon's rolls (AttendancePasteBox) fill the same draft, and what they say stands beside each row.
+ * would lose; an untouched prefilled list holds none. The addon's rolls (AttendancePasteBox) fill the same draft, and what they say stands beside each row
+ * and is saved with it.
  */
-export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, onSaved, onCancel, onUnsaved }: {
+export function AttendanceEditor({ raid, run, runs, ctx, base, current, initialRows, note, onSaved, onCancel, onUnsaved }: {
   raid: RaidRecord
+  run: AttendanceRun | null
+  runs: readonly (AttendanceRun | null)[]
   ctx: TabContext
   base: AttendanceRecord | null
   current: AttendanceRecord | null
@@ -68,9 +73,11 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   const groups = groupByRole(rows)
   const counts = attendanceCounts(rows)
   const warnings = editorWarnings(rows)
-  const { people } = rowsToPeople(rows)
-  const sizes = [...new Set(raid.zones?.length ? raid.zones.map((zone) => zone.size) : [raid.size])]
+  // (a whole night's record covers every size, so a roll of one of them cannot say who is missing)
+  const sizes = run ? [run.size] : raidSizes(raid)
   const notes = rollNotes(rows, rolls.map(({ roll }) => roll), roster, clock, sizes)
+  const saved = rowsWithSeen(rows, notes.words)
+  const { people } = rowsToPeople(saved)
   // Someone else saved since this list was started from what was stored: saving now would write over a record nobody here has seen, so it is refused.
   const stale = !saving && (current?.rev ?? 0) !== (base?.rev ?? 0)
   const changed = attendanceChange(base, { raidDate: raid.date, raidName: raid.name, people }) !== null
@@ -79,7 +86,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
   const problems = tooMany ? [] : attendancePeopleProblems(people, base?.people)
   const ready = !busy && ctx.identity.canEditRaidData && !stale && rows.length > 0 && !tooMany && !problems.length && warnings.missingStep === 0 && changed && reason.length <= ATTENDANCE_REASON_MAX
 
-  const unsaved = JSON.stringify(rows) !== opened || reason.trim() !== ''
+  const unsaved = JSON.stringify(saved) !== opened || reason.trim() !== ''
   useEffect(() => {
     onUnsaved(unsaved)
     return () => onUnsaved(false)
@@ -106,7 +113,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
     setBusy(true)
     setSaving(true)
     try {
-      await saveRaidAttendance(raid, base, people, { uid: ctx.identity.uid, displayName: ctx.identity.displayName }, base ? reason : undefined)
+      await saveRaidAttendance(raid, run, base, people, { uid: ctx.identity.uid, displayName: ctx.identity.displayName }, base ? reason : undefined)
       setMutationError('')
       setNotice(base ? `The attendance of ${raid.name} is corrected; its history shows what changed.` : `The attendance of ${raid.name} is recorded.`)
       onSaved()
@@ -122,7 +129,7 @@ export function AttendanceEditor({ raid, ctx, base, current, initialRows, note, 
     <h3>{base ? 'Edit attendance' : 'Record attendance'}</h3>
     {note}
     {base && base.unreadable > 0 && <p className="raid-attendance-warning" role="status">{plural(base.unreadable, 'stored row', 'stored rows')} could not be read and will be left out when you save.</p>}
-    <AttendancePasteBox raidId={raid.id} rolls={rolls} notes={notes} clock={clock} disabled={busy} onFill={fill} />
+    <AttendancePasteBox raidId={raid.id} run={run} runs={runs} rolls={rolls} notes={notes} clock={clock} disabled={busy} onFill={fill} />
     <ul className="raid-attendance-counts" aria-label="People in each category">
       {ATTENDANCE_CATEGORIES.map((category) => <li key={category} className={`raid-attendance-count raid-attendance-chip-${category}`}>{attendanceCategoryLabel[category]} <strong>{counts[category]}</strong></li>)}
     </ul>
@@ -166,7 +173,7 @@ function EditorLine({ row, seen, disabled, onChange, onRemove }: { row: EditorRo
     <div className="raid-attendance-who">
       <strong>{row.name}</strong>
       {detail && <small>{detail}</small>}
-      {seen && <small className={`raid-attendance-seen raid-attendance-seen-${seen.tone}`}>{seen.text}</small>}
+      {seen ? <small className={`raid-attendance-seen raid-attendance-seen-${seen.tone}`}>{seen.text}</small> : row.seen && <small className="raid-attendance-seen">{row.seen}</small>}
     </div>
     <div className="raid-attendance-controls">
       <select aria-label={`Attendance of ${row.name}`} value={row.category} disabled={disabled}

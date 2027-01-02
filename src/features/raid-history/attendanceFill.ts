@@ -1,10 +1,11 @@
 // What the addon's rolls (attendanceString.ts) mean for a raid's attendance list (RAID-005; docs/spec/exchange-v0.md section 16.2): who came from the
 // start, late or never, the change to each row, and the words beside it. Pure, so Node tests it. It only changes the editor's draft: a leader sees every
-// row, can change any of them, and saves. What a roll knows and a row cannot hold (who left early, which boss was missed) is shown and not saved.
+// row, can change any of them, and saves. Who left early or missed a boss stands beside the row and is saved with it as a note: it changes no mark.
 import type { PlayerRecord } from '../../shared/game/players.ts'
 import { dropsNameKey as nameKey } from '../../shared/game/dropsString.ts'
-import { ATTENDANCE_CATEGORIES, attendanceCredit, type LateStep } from '../../shared/raids/attendance.ts'
+import { ATTENDANCE_CATEGORIES, ATTENDANCE_SEEN_MAX, attendanceCredit, attendanceRecordId, type AttendanceRun, type LateStep } from '../../shared/raids/attendance.ts'
 import { editorRowCredit, rosterPersonKey, rowFromRoster, type EditorRow } from './attendanceRows.ts'
+import { runOfRoll } from './attendanceRuns.ts'
 import type { AttendanceRoll, RollPerson } from './attendanceString.ts'
 
 type RosterCharacter = Pick<PlayerRecord, 'id' | 'name' | 'surname' | 'className' | 'specialization' | 'role' | 'linkedUid' | 'mainId'>
@@ -15,9 +16,13 @@ export type RollWords = { text: string; tone: RollTone }
 type Mark = 'in' | 'late' | 'bench' | 'absent'
 type Standing = { character: RosterCharacter; mark: Mark; lateStep: LateStep | null; words: RollWords }
 
-/** The rolls of the open raid among those pasted, and the others. */
-export function rollsOfRaid<T extends { roll: AttendanceRoll }>(raidId: string, pasted: readonly T[]): { mine: T[]; others: T[] } {
-  return { mine: pasted.filter(({ roll }) => roll.raid.id === raidId), others: pasted.filter(({ roll }) => roll.raid.id !== raidId) }
+/** The rolls of the open raid (`run`, one of the night's `runs`) among those pasted, and the others: another team's or size's, or another night's. */
+export function rollsOfRun<T extends { roll: AttendanceRoll }>(raidId: string, run: AttendanceRun | null, runs: readonly (AttendanceRun | null)[], pasted: readonly T[]): { mine: T[]; others: T[] } {
+  const isMine = ({ roll }: T) => {
+    const found = roll.raid.id === raidId ? runOfRoll(roll, runs) : undefined
+    return found !== undefined && attendanceRecordId(raidId, found) === attendanceRecordId(raidId, run)
+  }
+  return { mine: pasted.filter(isMine), others: pasted.filter((one) => !isMine(one)) }
 }
 
 const rollKey = (roll: AttendanceRoll) => `${roll.raid.size ?? ''}|${nameKey(roll.team)}`
@@ -227,6 +232,18 @@ export function rollNotes(rows: readonly EditorRow[], rolls: readonly Attendance
     else if (!character || nameKey(character.surname ?? '')) notInRolls.push(row.name)
   }
   return { words, unplaced, neverSeen, notInRolls }
+}
+
+const NOTHING_TO_TELL = new Set(['from the start', 'not here', 'bench'])
+
+/** The rows with what the rolls saw, for the save: only what a mark alone does not say. A row the rolls say nothing about keeps what was saved with it. */
+export function rowsWithSeen(rows: readonly EditorRow[], words: ReadonlyMap<string, RollWords>): EditorRow[] {
+  return rows.map((row) => {
+    const text = words.get(row.key)?.text
+    if (text === undefined) return row
+    const short = text.length > ATTENDANCE_SEEN_MAX ? `${[...text].slice(0, ATTENDANCE_SEEN_MAX / 2).join('')}...` : text
+    return { ...row, seen: NOTHING_TO_TELL.has(text) ? null : short }
+  })
 }
 
 /** Names in a sentence: "Jorren Ashvale, Ness Coyle and 3 more". */

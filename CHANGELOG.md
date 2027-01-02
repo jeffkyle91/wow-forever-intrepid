@@ -6,8 +6,6 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
-- **Raid readiness:** completed checklists now need Guild Leader approval from inline reviews in Leadership Overview. Already-ready characters keep their status, and everyone can see readiness and progress on Guild Roster.
-- **Character requests:** request and readiness review lists use the same class-colored character cards as Guild Teams.
 - **Characters and raids:** request an off-spec for each character, see it on Guild Roster, and choose a main spec or off-spec when signing up for a raid.
 - **Loot priorities:** Guild and Raid Leaders can import a Test session from the addon as test loot. It counts nowhere, and **Delete all test loot** in Import awards removes it.
 - **Loot priorities:** when an item goes to someone who is not on its list, or a second copy goes to someone listed once, the list now says so underneath, for example *Also received outside the list: Jorren Ashvale (Roll, Nov 28)*.
@@ -16,6 +14,14 @@ These entries reconcile changes present in verified production releases. They do
 - **Scheduled Raids:** Guild and Raid Leaders can press **Copy invite list** on a raid's Groups tab to copy every team and bench of that night's raids for the addon: one copy for the 40 and the 20s. The addon that reads it is not out yet. (ADDON-008)
 - **Raid History:** Under **Attendance**, **Grid** shows Guild and Raid Leaders every raider's attendance by loot phase or for the last three months, one column per raid, with each raider's percentage and the raids behind it. (RAID-005)
 
+
+## 2027-01-01 - d68523e
+
+Refresh open tabs to load the update.
+
+- **Raid readiness:** completed checklists now need Guild Leader approval from inline reviews in Leadership Overview. Already-ready characters keep their status, and everyone can see readiness and progress on Guild Roster.
+- **Character requests:** request and readiness review lists use the same class-colored character cards as Guild Teams.
+- **Raid History:** Guild and Raid Leaders can paste an addon roll call into a raid's Attendance editor, review the matches and save with attendance history. The addon's roll-call export is not out yet.
 
 ## 2026-12-22 - 83215e3
 

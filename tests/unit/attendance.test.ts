@@ -312,6 +312,16 @@ describe('the record of one raid of a night', () => {
     assert.deepEqual(counted([20, person('in')], [20, person('in')]), ['in', 'in'], 'a main in one 20 and an alt in the other raided twice')
     assert.deepEqual(counted([20, person('bench-guild', true)], [20, person('not-counted')]), ['bench-guild', 'not-counted'])
   })
+
+  test('somebody moved to the other team of a size is not missed from their own, and somebody who came to neither or only to the 40 is', () => {
+    const person = (category: AttendanceRow['category'], lateStep?: AttendanceRow['lateStep']) => row({ category, ...(lateStep ? { lateStep } : {}), credit: attendanceCredit(category, lateStep) ?? 0 })
+    const counted = (...records: [number | null, AttendanceRow][]) => countedPeople(records.map(([size, one]) => ({ size, people: { 'uid:a': one } }))).map((people) => people['uid:a']?.category ?? null)
+    assert.deepEqual(counted([20, person('absent-last-minute')], [20, person('in')]), [null, 'in'])
+    assert.deepEqual(counted([20, person('late', 'over-60')], [20, person('absent-scheduled')]), ['late', null])
+    assert.deepEqual(counted([20, person('absent-last-minute')], [20, person('absent-scheduled')]), ['absent-last-minute', 'absent-scheduled'])
+    assert.deepEqual(counted([40, person('in')], [20, person('absent-last-minute')]), ['in', 'absent-last-minute'])
+    assert.deepEqual(counted([20, person('absent-last-minute')], [20, person('not-counted')]), ['absent-last-minute', 'not-counted'])
+  })
 })
 
 describe('what the addon saw', () => {

@@ -210,8 +210,9 @@ export function betterRow<T extends Pick<AttendanceRow, 'category' | 'credit'>>(
 
 /**
  * The records of one scheduled raid as they count, in the order given. Every team's raid counts for its own people, so the 40 and a 20 are two raids for
- * somebody on both. The bench is the one thing teams share: a size has one bench, listed in the record of each of its teams. So a bench row is left out for
- * somebody another team of that size has in any other way (they were called in), and a bench listed for several teams counts once, by the better row.
+ * somebody on both. Teams of one size share two things. A size has one bench, listed in the record of each of its teams: a bench row is left out for
+ * somebody another team of that size has in any other way (they were called in), and a bench listed for several teams counts once, by the better row. And
+ * somebody moved to the other team is missing from their own: an absence is left out for somebody who raided with another team of that size.
  */
 export function countedPeople<T extends Pick<AttendanceRow, 'category' | 'credit'>>(records: readonly { size: number | null; people: Readonly<Record<string, T>> }[]): Record<string, T>[] {
   const counted = records.map(({ people }) => ({ ...people }))
@@ -222,8 +223,13 @@ export function countedPeople<T extends Pick<AttendanceRow, 'category' | 'credit
       const rows = same.flatMap((people) => Object.hasOwn(people, key) ? [people[key]] : [])
       const benched = rows.filter((row) => isBenchCategory(row.category))
       const elsewhere = rows.some((row) => !isBenchCategory(row.category) && row.category !== 'not-counted')
+      const raided = rows.some((row) => row.category === 'in' || row.category === 'late')
       const kept = elsewhere || !benched.length ? null : benched.reduce((best, row) => betterRow(best, row))
-      for (const people of same) if (Object.hasOwn(people, key) && isBenchCategory(people[key].category) && people[key] !== kept) delete people[key]
+      for (const people of same) {
+        if (!Object.hasOwn(people, key)) continue
+        const { category } = people[key]
+        if (isBenchCategory(category) ? people[key] !== kept : raided && (category === 'absent-scheduled' || category === 'absent-last-minute')) delete people[key]
+      }
     }
   }
   return counted

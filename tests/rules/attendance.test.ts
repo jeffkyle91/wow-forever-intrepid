@@ -405,6 +405,15 @@ describe("each raid of a night", () => {
     assert.equal((await getDocs(query(guildCollection(db, 'attendanceLog'), where('raidId', '==', STARTED)))).size, 5)
   })
 
+  test('a size recorded as one raid takes no team of that size, and every other size still', async () => {
+    const whole: AttendanceRun = { size: 20, teamKey: null, teamName: null }
+    await expectAllowed(save({ run: whole }))
+    await expectDenied(save({ run: GREEN }), 'a team of the same size')
+    assert.equal(await stored(`attendance/${attendanceRecordId(STARTED, GREEN)}`), undefined)
+    await expectAllowed(save({ run: RUN }), 'the 40')
+    await expectAllowed(save({ run: whole, people: corrected() }), 'a correction of it')
+  })
+
   const refused: [string, SaveOptions][] = [
     ['a size the game does not have', { run: { ...GREEN, size: 25 as 20 } }],
     ['a size that is text', { record: { size: '40' } }],

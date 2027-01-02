@@ -1061,8 +1061,9 @@ service cloud.firestore {
     // RAID-005: attendance. One record for each raid of a scheduled raid (attendance/{recordId}) and its history (attendanceLog/{entryId}). A scheduled raid
     // can be several raids, the 40 and then a 20 for each of two teams, so a record's id is {raidId}.{size}.{teamKey}, or {raidId}.{size} for a raid with no
     // team, and it holds those fields (attendanceRunOk; no raid id or team key has a dot). A record from before that covers the whole night: its id is the
-    // raid's and it has none of them. It can still be corrected, but no new one is taken, and a raid that has one takes no others, so a night is never
-    // counted twice.
+    // raid's and it has none of them. It can still be corrected, but no new one is taken, and a night that has one takes no others, so nobody is
+    // counted twice. In the same way a size recorded with no team takes no team's record after it. (The other way around, a size with no team after one
+    // of its teams, only the app refuses: the rules cannot look for a team they do not know.)
     //
     // Both are read and written by Guild and Raid Leaders only: a record holds everyone's attendance, so Members and outsiders can read neither. The
     // history is a collection of its own, not auditLog, because every role lists auditLog with an unfiltered query (the Log), so an entry there would show
@@ -1079,7 +1080,7 @@ service cloud.firestore {
     // or char:{main or character}, and its category, credit, late step, ready tick and character played) is checked by the app before it writes
     // (attendancePeopleProblems in src/shared/raids/attendance.ts, with unit tests) and read back tolerantly. Lookups for one save, a record and its
     // entry: the member document (twice: exists and get), the raid, the entry after the batch, the record before and after it, and for a first record
-    // whether the night has one record of its own.
+    // whether the night, or its size, is recorded as one raid.
     function attendancePath(guildId, recordId) {
       return /databases/$(database)/documents/guilds/$(guildId)/attendance/$(recordId);
     }
@@ -1126,6 +1127,7 @@ service cloud.firestore {
       return data.keys().hasOnly(fields) && data.keys().hasAll(fields)
         && attendanceRunOk(recordId, data)
         && !exists(attendancePath(guildId, data.raidId))
+        && !exists(attendancePath(guildId, data.raidId + '.' + string(data.size)))
         && attendanceFieldsOk(data)
         && data.rev == 1
         && data.createdBy == request.auth.uid

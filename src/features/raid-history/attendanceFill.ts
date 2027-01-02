@@ -3,7 +3,7 @@
 // row, can change any of them, and saves. Who left early or missed a boss stands beside the row and is saved with it as a note: it changes no mark.
 import type { PlayerRecord } from '../../shared/game/players.ts'
 import { dropsNameKey as nameKey } from '../../shared/game/dropsString.ts'
-import { ATTENDANCE_CATEGORIES, ATTENDANCE_SEEN_MAX, attendanceCredit, attendanceRecordId, type AttendanceRun, type LateStep } from '../../shared/raids/attendance.ts'
+import { ATTENDANCE_CATEGORIES, ATTENDANCE_SEEN_MAX, attendanceCredit, attendanceRecordId, isBenchCategory, type AttendanceRun, type LateStep } from '../../shared/raids/attendance.ts'
 import { editorRowCredit, rosterPersonKey, rowFromRoster, type EditorRow } from './attendanceRows.ts'
 import { runOfRoll } from './attendanceRuns.ts'
 import type { AttendanceRoll, RollPerson } from './attendanceString.ts'
@@ -12,8 +12,9 @@ type RosterCharacter = Pick<PlayerRecord, 'id' | 'name' | 'surname' | 'className
 /** A time of a roll (seconds) as a leader reads it: "8:07 PM". */
 type Say = (seconds: number) => string
 export type RollTone = 'good' | 'warn' | 'bad' | 'muted'
-export type RollWords = { text: string; tone: RollTone }
 type Mark = 'in' | 'late' | 'bench' | 'absent'
+/** `plain`: the words say no more than this mark does. */
+export type RollWords = { text: string; tone: RollTone; plain?: Mark }
 type Standing = { character: RosterCharacter; mark: Mark; lateStep: LateStep | null; words: RollWords }
 
 /** The rolls of the open raid (`run`, one of the night's `runs`) among those pasted, and the others: another team's or size's, or another night's. */
@@ -55,8 +56,8 @@ const lateStepOf = (minutes: number): LateStep => minutes < 15 ? 'under-15' : mi
 function standingOf(roll: AttendanceRoll, person: RollPerson, say: Say): Omit<Standing, 'character'> {
   const { first, there, list } = person
   if (first === undefined) {
-    if (list === 'team') return { mark: 'absent', lateStep: null, words: { text: 'not here', tone: 'bad' } }
-    return { mark: 'bench', lateStep: null, words: { text: person.asked === undefined ? 'bench' : `bench, asked ${say(person.asked)}`, tone: 'muted' } }
+    if (list === 'team') return { mark: 'absent', lateStep: null, words: { text: 'not here', tone: 'bad', plain: 'absent' } }
+    return { mark: 'bench', lateStep: null, words: person.asked === undefined ? { text: 'bench', tone: 'muted', plain: 'bench' } : { text: `bench, asked ${say(person.asked)}`, tone: 'muted' } }
   }
   const nameOf = (n: number) => { const check = roll.checks[n - 1]; return check.kind === 'start' ? 'the start' : check.kind === 'look' ? 'a check' : check.name?.trim() || 'a boss' }
   const parts: string[] = []
@@ -71,7 +72,7 @@ function standingOf(roll: AttendanceRoll, person: RollPerson, say: Say): Omit<St
   return {
     mark: late === null ? 'in' : 'late',
     lateStep: late === null ? null : lateStepOf(late),
-    words: { text: parts.join(', ') || 'from the start', tone: late !== null || missed.length || left ? 'warn' : 'good' },
+    words: parts.length ? { text: parts.join(', '), tone: late !== null || missed.length || left ? 'warn' : 'good' } : { text: 'from the start', tone: 'good', plain: 'in' },
   }
 }
 
@@ -122,18 +123,19 @@ function better(left: Standing, right: Standing): Standing {
   return difference > 0 ? right : left
 }
 
-/** Every person of the rolls and how they stand in all of them together. `sized`: the words say which raid (the 40 or a 20) they are about. */
+/** Every person of the rolls and how they stand in all of them together. `sized`: the words say which raid (the 40 or a 20, or the team when two have one size) they are about. */
 function readRolls(rolls: readonly AttendanceRoll[], roster: readonly RosterCharacter[], say: Say, sized: boolean): Reading {
   const standings = new Map<string, Standing>()
   const unplaced: Unplaced = { noSurname: [], notOnRoster: [], twoOfThem: [] }
   for (const roll of rolls) {
     const one = readRoll(roll, roster, say)
+    const which = roll.raid.size !== undefined && rolls.every((other) => other === roll || other.raid.size !== roll.raid.size) ? roll.raid.size : roll.team
     for (const name of ['noSurname', 'notOnRoster', 'twoOfThem'] as const) unplaced[name] = [...new Set([...unplaced[name], ...one.unplaced[name]])]
     for (const [key, standing] of one.standings) {
-      const words = sized || rolls.length > 1 ? { ...standing.words, text: `${roll.raid.size ?? roll.team}: ${standing.words.text}` } : standing.words
+      const words = sized || rolls.length > 1 ? { ...standing.words, text: `${which}: ${standing.words.text}` } : standing.words
       const before = standings.get(key)
       standings.set(key, before
-        ? { ...better(before, standing), words: { text: `${before.words.text} · ${words.text}`, tone: before.words.tone === words.tone ? words.tone : 'warn' } }
+        ? { ...better(before, standing), words: { text: `${before.words.text} · ${words.text}`, tone: before.words.tone === words.tone ? words.tone : 'warn', ...(before.words.plain && before.words.plain === words.plain ? { plain: words.plain } : {}) } }
         : { ...standing, words })
     }
   }
@@ -234,15 +236,20 @@ export function rollNotes(rows: readonly EditorRow[], rolls: readonly Attendance
   return { words, unplaced, neverSeen, notInRolls }
 }
 
-const NOTHING_TO_TELL = new Set(['from the start', 'not here', 'bench'])
+/** Whether the row's mark says all that the words do. Where a leader decided otherwise than the roll (In, and it never saw them), it does not. */
+function saidByMark({ category }: Pick<EditorRow, 'category'>, { plain }: RollWords): boolean {
+  if (plain === 'absent') return category === 'absent-scheduled' || category === 'absent-last-minute' || category === 'not-counted'
+  return plain === 'bench' ? isBenchCategory(category) : plain === 'in' && category === 'in'
+}
 
-/** The rows with what the rolls saw, for the save: only what a mark alone does not say. A row the rolls say nothing about keeps what was saved with it. */
+/** The rows with what the rolls saw, for the save: only what the mark alone does not say. A row the rolls say nothing about keeps what was saved with it. */
 export function rowsWithSeen(rows: readonly EditorRow[], words: ReadonlyMap<string, RollWords>): EditorRow[] {
   return rows.map((row) => {
-    const text = words.get(row.key)?.text
-    if (text === undefined) return row
+    const seen = words.get(row.key)
+    if (!seen) return row
+    const { text } = seen
     const short = text.length > ATTENDANCE_SEEN_MAX ? `${[...text].slice(0, ATTENDANCE_SEEN_MAX / 2).join('')}...` : text
-    return { ...row, seen: NOTHING_TO_TELL.has(text) ? null : short }
+    return { ...row, seen: saidByMark(row, seen) ? null : short }
   })
 }
 

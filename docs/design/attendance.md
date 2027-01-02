@@ -49,7 +49,7 @@ Guild and Raid Leaders record who came to each raid after it starts, prefilled f
 
 **The percentage** is `attendancePercent` in the same module, the one calculation the grid and the dashboard will use: the credits of a person's rows divided by the raids that count for them, leaving out records that do not list them, Not counted rows and raids cancelled after they were recorded (the caller says which, from the raid). With nothing counted it is null, shown as "no raids yet", never 0%. The grid shows it.
 
-**What counts when a night has several records** (`countedPeople`): each record counts for its own people, so the 40 and a 20 are two raids for somebody on both, and so are two 20s for somebody with a main in one and an alt in the other. The bench is the one thing teams share. A size has one bench, and it is listed in the record of every team of that size, so a bench row is left out for somebody another team of that size has in any other way (they were called in), and a bench listed for several teams counts once, by the better row.
+**What counts when a night has several records** (`countedPeople`): each record counts for its own people, so the 40 and a 20 are two raids for somebody on both, and so are two 20s for somebody with a main in one and an alt in the other. The bench is the one thing teams share. A size has one bench, and it is listed in the record of every team of that size, so a bench row is left out for somebody another team of that size has in any other way (they were called in), and a bench listed for several teams counts once, by the better row. And somebody moved to the other team is missing from their own list: an absence is left out for somebody who was In or Late with another team of that size. (Proposed; the loot owner and the maintainer have not confirmed it yet.) The records keep every row as it was saved.
 
 ## The history: a collection of its own
 
@@ -74,12 +74,12 @@ Guild and Raid Leaders record who came to each raid after it starts, prefilled f
 - Both collections are read and written by Guild and Raid Leaders only (`canManageRaid`). Members, strangers, other guilds and signed-out visitors read and write neither.
 - A record's create or update is accepted only with its entry written in the same request (`writtenNow`), and the entry only with its record written in the same batch (`getAfter`), so each needs the other.
 - `rev` is 1 on create and one more on every edit; `createdBy` and `createdAt` never change; `updatedBy` is the writer and `updatedAt` the request time. No other field is allowed.
-- A new record names its scheduled raid, a size the game has, and a team's key and name together or neither; its id must be made of them (`attendanceRunOk`), and no edit changes them. It is refused when the night has a whole night's record. Whether the team is one of that night's lineup is not checked: a lineup can change after the raid.
+- A new record names its scheduled raid, a size the game has, and a team's key and name together or neither; its id must be made of them (`attendanceRunOk`), and no edit changes them. It is refused when the night has a whole night's record, and a team's when its size is recorded with no team. The other way around only the app refuses (the editor says which record to correct), because the rules cannot look for a team they do not know. Whether the team is one of that night's lineup is not checked: a lineup can change after the raid.
 - `raidDate` and `raidName` equal the raid document's date and name at the write. The raid must exist, have a saved start that has passed (`startsAt <= request.time`) and not be cancelled. A raid marked complete can be recorded.
 - `people` is a map of at most 150 entries. **The rules cannot loop over a map's values**, so they cannot check a row: each row is checked by the app before it writes (`attendancePeopleProblems`, with unit tests: the key, the category, the credit for that category and step or tick, a step only on a Late row, a tick only on a bench row, and the character; a Late row a correction leaves at its saved step may keep its saved credit), and the app reads stored rows tolerantly (`readAttendanceRow`, which accepts a Late row's saved credit even when the steps have changed since). A leader with a modified browser could store a row the app would not write; the history keeps it, and the app leaves it out and says so.
 - The entry must list exactly the changed fields, with old and new values equal to what the record had and has, and `item` must be the raid's name before the change. A save that changes nothing is refused.
 - A record is never deleted, and an entry is never changed or deleted.
-- Lookups for one save (a record and its entry): the member document (exists and get), the raid, the entry after the batch, the record before and after it, and for a first record whether the night has a whole night's record, well inside the 20 a batch may make. A 40-person and a 150-person record each save in one batch (`tests/rules/attendance.test.ts`).
+- Lookups for one save (a record and its entry): the member document (exists and get), the raid, the entry after the batch, the record before and after it, and for a first record whether the night or its size is recorded as one, well inside the 20 a batch may make. A 40-person and a 150-person record each save in one batch (`tests/rules/attendance.test.ts`).
 
 No index is needed: the list asks for records by `raidDate >=`, an opened night for its records by `raidId ==` (and by id for a whole night's), and the history by `raidId ==`, all single-field. Deploy the rules before the hosting build. Between the two, and in a tab opened before them, the older app's first save of a night is refused, because it would make a whole night's record; corrections still work. So deploy outside raid time. The Functions need no change: the roster deletion scan reads the people of every attendance record.
 
@@ -91,7 +91,7 @@ No index is needed: the list asks for records by `raidDate >=`, an opened night 
 - a recorded raid stays when its team is empty now or the raid no longer has that size; a size recorded with no team stays one raid;
 - a whole night's record is all there is.
 
-When the lineups cannot be read, the page says so and offers **Record without teams**, one raid per size, so a leader is never stuck.
+When the lineups cannot be read, the page says so and offers **Record without teams**, one raid per size, so a leader is never stuck. A lineup that only looks missing because the browser is offline does not count as read (`subscribeScheduledRoster`), and a list somebody is working on stays when the lineups arrive or another leader saves.
 
 ## The prefill
 
@@ -132,7 +132,7 @@ The addon's roll call (its Attendance tab) makes a string for each raid of the n
 - A roll belongs to the raid with its size, and its team's name when that size has several (`runOfRoll`). The strings of a whole night can be pasted together: the other raids' are left out and named, and each is used when its own raid is open.
 - In a whole night's record the rolls of every size meet: a person has the better of the results, and the row's words name both. When a saved record of such a night is corrected, a roll only ever improves a row, because the record does not say which of the raids its mark came from.
 - What a leader changed by hand stays when another string is pasted, unless that string changes this person's result.
-- What the addon saw is saved with the row (`seen`) when it says more than the mark: later, left after which boss, missed which. "From the start", "bench" and "not here" are not saved. The record, the grid's list of raids and the history show it. A later paste replaces it, and a correction without one keeps it.
+- What the addon saw is saved with the row (`seen`) when it says more than the mark: later, left after which boss, missed which. "From the start", "bench" and "not here" are saved only when the leader's mark says otherwise, so that the difference stays visible. The record, the grid's list of raids and the history show it. A later paste replaces it, and a correction without one keeps it.
 - The words are in `attendanceFill.ts` and the reader in `attendanceString.ts`, both pure and tested.
 
 ## The grid (slice 2)

@@ -1,7 +1,7 @@
 // Which raids one scheduled raid has (features/raid-history/attendanceRuns.ts, RAID-005): the 40 and each team's 20 or 10. Every name and id is invented.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { raidRuns, raidSizes, recordedMark, recordsByRaid, runOfRoll } from '../../src/features/raid-history/attendanceRuns.ts'
+import { clashingRun, raidRuns, raidSizes, recordedMark, recordsByRaid, runOfRoll } from '../../src/features/raid-history/attendanceRuns.ts'
 import type { AttendanceRoll } from '../../src/features/raid-history/attendanceString.ts'
 import { runLabel, type AttendanceRecord, type AttendanceRun } from '../../src/shared/raids/attendance.ts'
 
@@ -49,6 +49,18 @@ describe('the raids of a night', () => {
 
   test("a whole night's record is all there is", () => {
     assert.deepEqual(raidRuns(raid(20, 40), [lineup(20, team('green'))], [{ run: null }]), [null])
+  })
+})
+
+describe('a size recorded both as one raid and by team', () => {
+  test('clashes either way around, and with nothing else', () => {
+    const of = (one: AttendanceRun | null, ...recorded: (AttendanceRun | null)[]) => clashingRun(one, recorded.map((other) => ({ run: other })))
+    assert.deepEqual(of(run(20, 'green'), run(40, 'brown'), run(20)), run(20))
+    assert.deepEqual(of(run(20), run(20, 'pink')), run(20, 'pink'))
+    assert.equal(of(run(20, 'green'), run(20, 'green'), run(20, 'pink'), run(40)), null)
+    assert.equal(of(run(20), run(20), run(40, 'brown')), null)
+    assert.equal(of(null, run(20)), null)
+    assert.equal(of(run(20), null), null)
   })
 })
 

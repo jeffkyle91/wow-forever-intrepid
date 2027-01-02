@@ -15,6 +15,7 @@ import {
   LATE_CREDIT,
   LATE_STEPS,
   lateStepLabel,
+  runLabel,
   MAX_ATTENDANCE_PEOPLE,
   type AttendanceRecord,
   type AttendanceRun,
@@ -47,10 +48,12 @@ function saveErrorMessage(error: unknown) {
  * would lose; an untouched prefilled list holds none. The addon's rolls (AttendancePasteBox) fill the same draft, and what they say stands beside each row
  * and is saved with it.
  */
-export function AttendanceEditor({ raid, run, runs, ctx, base, current, initialRows, note, onSaved, onCancel, onUnsaved }: {
+export function AttendanceEditor({ raid, run, runs, clash = null, ctx, base, current, initialRows, note, onSaved, onCancel, onUnsaved }: {
   raid: RaidRecord
   run: AttendanceRun | null
   runs: readonly (AttendanceRun | null)[]
+  /** A recorded raid that this list would count a second time: it cannot be saved beside it. */
+  clash?: AttendanceRun | null
   ctx: TabContext
   base: AttendanceRecord | null
   current: AttendanceRecord | null
@@ -84,7 +87,7 @@ export function AttendanceEditor({ raid, run, runs, ctx, base, current, initialR
   const tooMany = rows.length > MAX_ATTENDANCE_PEOPLE
   // (a Late row with no step is not in `people`, and the size has its own line)
   const problems = tooMany ? [] : attendancePeopleProblems(people, base?.people)
-  const ready = !busy && ctx.identity.canEditRaidData && !stale && rows.length > 0 && !tooMany && !problems.length && warnings.missingStep === 0 && changed && reason.length <= ATTENDANCE_REASON_MAX
+  const ready = !busy && ctx.identity.canEditRaidData && !stale && !clash && rows.length > 0 && !tooMany && !problems.length && warnings.missingStep === 0 && changed && reason.length <= ATTENDANCE_REASON_MAX
 
   const unsaved = JSON.stringify(saved) !== opened || reason.trim() !== ''
   useEffect(() => {
@@ -154,6 +157,7 @@ export function AttendanceEditor({ raid, run, runs, ctx, base, current, initialR
     </label>}
     <div className="raid-attendance-checks" role="status">
       {stale && <p className="raid-attendance-warning">Someone else saved this raid's attendance while you were working on this list, so it is out of date and cannot be saved. {base ? 'Cancel to see their record, then edit it.' : 'Show their record, then edit it.'}</p>}
+      {clash && <p className="raid-attendance-warning">This raid is already recorded as {runLabel(clash)}. Saving this list too would count everyone twice, so correct that record instead.</p>}
       {warnings.missingStep > 0 && <p className="raid-attendance-warning">{plural(warnings.missingStep, 'Late row has', 'Late rows have')} no step yet: pick how late before saving.</p>}
       {warnings.unconfirmedBench > 0 && <p className="raid-attendance-caution">{plural(warnings.unconfirmedBench, 'bench row is', 'bench rows are')} not ticked ready: {warnings.unconfirmedBench === 1 ? 'it' : 'they'} will count as a missed raid.</p>}
       {tooMany && <p className="raid-attendance-warning">A raid can list at most {MAX_ATTENDANCE_PEOPLE} people.</p>}

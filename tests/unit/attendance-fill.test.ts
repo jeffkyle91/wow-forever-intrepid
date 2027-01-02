@@ -129,7 +129,7 @@ describe('who a name is', () => {
     assert.deepEqual([filled.rows[0].key, filled.rows[0].category, filled.rows[0].characterName, filled.rows[0].className, filled.rows[0].role], ['uid:u-ness', 'in', 'Orla Coyle', 'Mage', 'Ranged'])
     // a main who changes to the alt halfway was there for all of it
     const both = [roll([seen('Ness Coyle', [1, 2], { last: T + 31 * MIN }), seen('Orla Coyle', [3], { list: undefined, first: T + 40 * MIN })])]
-    assert.deepEqual(words([row('ness')], both, 'ness'), { text: 'from the start', tone: 'good' })
+    assert.deepEqual(words([row('ness')], both, 'ness'), { text: 'from the start', tone: 'good', plain: 'in' })
     assert.equal(fill([row('ness')], both).changed, 0)
   })
 
@@ -229,6 +229,21 @@ describe('what is left for the leader', () => {
     assert.deepEqual(rowsWithSeen(rows, new Map()), rows, 'with no roll nothing changes')
     const [long] = rowsWithSeen([row('jorren')], new Map([['uid:u-jorren', { text: 'left after '.repeat(40), tone: 'warn' }]]))
     assert.ok(long.seen!.length <= ATTENDANCE_SEEN_MAX)
+  })
+
+  test('a mark that says it all keeps no note, and a leader who decided otherwise than the roll leaves one', () => {
+    const people = [seen('Jorren Ashvale', [1, 2, 3]), missing('Mirelle Dunmore'), missing('Bram Tollet', { list: 'bench' }), missing('Ness Coyle', { list: 'bench', asked: T - 600 })]
+    const notesOf = (rows: EditorRow[], rolls: AttendanceRoll[], sizes = [20]) => rowsWithSeen(rows, rollNotes(rows, rolls, roster, say, sizes).words).map((one) => one.seen)
+    const marked = (...marks: EditorRow['category'][]) => [row('jorren', { category: marks[0] }), row('mirelle', { category: marks[1] }), row('bram', { category: marks[2] }), row('ness', { category: marks[3] })]
+    const agreed = marked('in', 'absent-last-minute', 'bench-guild', 'bench-guild')
+    assert.deepEqual(notesOf(agreed, [roll(people)]), [null, null, null, 'bench, asked +-10'])
+    assert.deepEqual(notesOf(marked('late', 'in', 'in', 'in'), [roll(people)]), ['from the start', 'not here', 'bench', 'bench, asked +-10'])
+    // The words name the raid when there is more than one, and say no more for it.
+    assert.deepEqual(notesOf(agreed, [roll(people)], [40, 20]), [null, null, null, '20: bench, asked +-10'])
+    const pink = roll([missing('Bram Tollet', { list: 'bench' }), seen('Mirelle Dunmore', [1, 2, 3], { list: undefined })], { id: 'r-2', team: 'Pink Team' })
+    const both = rollNotes(agreed, [roll(people), pink], roster, say, [20]).words
+    assert.equal(both.get('uid:u-bram')!.text, 'Green Team: bench · Pink Team: bench')
+    assert.deepEqual(notesOf(marked('in', 'in', 'bench-guild', 'bench-guild'), [roll(people), pink]), [null, 'Green Team: not here · Pink Team: from the start', null, 'Green Team: bench, asked +-10'])
   })
 
   test('long lists of names are cut', () => {

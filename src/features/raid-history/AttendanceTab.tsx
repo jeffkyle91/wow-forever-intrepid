@@ -8,7 +8,7 @@ import { AttendanceGrid } from './AttendanceGrid'
 import { AttendanceRecordView } from './AttendanceRecordView'
 import { prefillAttendance, unplacedCount } from './attendancePrefill'
 import { ATTENDANCE_PAGE_SIZE, earliestDate, raidDateLabel, recordableRaids, rowsFromRecord } from './attendanceRows'
-import { raidRuns, recordedMark, recordsByRaid } from './attendanceRuns'
+import { clashingRun, raidRuns, recordedMark, recordsByRaid } from './attendanceRuns'
 import { snapshotFailureMessage } from './history'
 import { useAttendanceIndex, usePrefillSnapshot, useRaidAttendance } from './useAttendance'
 import './RaidAttendance.css'
@@ -65,9 +65,9 @@ export function AttendanceTab({ ctx }: { ctx: TabContext }) {
     window.setTimeout(() => detail.current?.querySelector('h2')?.focus(), 0)
   }
 
-  // True when it opened. Picking what is open already keeps it, and changes nothing else.
-  const open = (target: Target) => {
-    const same = target.raid.id === opened?.raid.id && (!target.id || answers(opened.id, target.id))
+  // True when it opened. Picking what is open already keeps it, and changes nothing else. `anyTeam`: the target is a size, and any team of it will do.
+  const open = (target: Target, anyTeam = false) => {
+    const same = target.raid.id === opened?.raid.id && (!target.id || target.id === opened.id || (anyTeam && answers(opened.id, target.id)))
     if (unsaved && !same) {
       setAsking(target)
       return false
@@ -86,7 +86,8 @@ export function AttendanceTab({ ctx }: { ctx: TabContext }) {
     setShown((current) => Math.max(current, raids.findIndex((entry) => entry.id === raid.id) + 1))
     setView('raid')
     // The click came from a page of its own, so the record comes to the top with the keyboard's place on it. (The question about unsaved changes takes both itself.)
-    if (open({ raid, id: attendanceRecordId(raid.id, run), label: run ? runLabel(run) : '' })) window.setTimeout(() => {
+    const id = attendanceRecordId(raid.id, run)
+    if (open({ raid, id, label: run ? runLabel(run) : '' }, !index.records.some((record) => record.id === id))) window.setTimeout(() => {
       detail.current?.scrollIntoView({ block: 'start' })
       detail.current?.querySelector('h2')?.focus({ preventScroll: true })
     }, 0)
@@ -162,7 +163,9 @@ function RaidAttendance({ raid, ctx, pickedId, onPick, onShown, onUnsaved }: {
   const noTeams = !settled && lineups.error
   const ready = loaded && !error && settled
   const planned = raidRuns(raid, lineups.roster?.lineups ?? [], records).map((run): NightRun => ({ id: attendanceRecordId(raid.id, run), run, label: run ? runLabel(run) : '' }))
-  const picked = pickedId ? planned.find(({ id }) => id === pickedId) ?? planned.find(({ id }) => answers(id, pickedId)) : undefined
+  // (a size is asked for only from the grid: when the id asked for is that of the raid that is open, a team of its size is another raid)
+  const ofSize = pickedId && held?.id !== pickedId ? planned.find(({ id }) => answers(id, pickedId)) : undefined
+  const picked = planned.find(({ id }) => id === pickedId) ?? ofSize
   const open = picked ?? planned.find(({ id }) => id === held?.id) ?? held ?? planned[0]
   if (ready && held?.id !== open.id) setHeld(open)
   const runs = planned.some(({ id }) => id === open.id) ? planned : [...planned, open]
@@ -188,19 +191,27 @@ function RaidAttendance({ raid, ctx, pickedId, onPick, onShown, onUnsaved }: {
               <span>{records.some((record) => record.id === id) ? 'Recorded' : 'Not recorded'}</span>
             </button>)}
           </div>}
-          <RunAttendance key={open.id} raid={raid} run={open.run} runs={runs.map(({ run }) => run)} record={records.find((record) => record.id === open.id) ?? null} ctx={ctx} onUnsaved={onUnsaved} />
+          <RunAttendance key={open.id} raid={raid} run={open.run} runs={runs.map(({ run }) => run)} record={records.find((record) => record.id === open.id) ?? null} clash={clashingRun(open.run, records)} ctx={ctx} onUnsaved={onUnsaved} />
         </>}
   </section>
 }
 
 type View = { kind: 'record' } | { kind: 'first' } | { kind: 'edit'; base: AttendanceRecord; session: number }
-type RunProps = { raid: RaidRecord; run: AttendanceRun | null; runs: readonly (AttendanceRun | null)[]; ctx: TabContext; onUnsaved: (unsaved: boolean) => void }
+type RunProps = {
+  raid: RaidRecord
+  run: AttendanceRun | null
+  runs: readonly (AttendanceRun | null)[]
+  /** A recorded raid that this one would count again (clashingRun). */
+  clash: AttendanceRun | null
+  ctx: TabContext
+  onUnsaved: (unsaved: boolean) => void
+}
 
 /**
  * One raid of the night. What is shown follows the record until the leader acts and then stays where they put it, so a save by someone else never takes an
  * editor away from under them: the editor sees the newer record and refuses to save over it.
  */
-function RunAttendance({ raid, run, runs, record, ctx, onUnsaved }: RunProps & { record: AttendanceRecord | null }) {
+function RunAttendance({ raid, run, runs, record, clash, ctx, onUnsaved }: RunProps & { record: AttendanceRecord | null }) {
   const [view, setView] = useState<View>(() => record ? { kind: 'record' } : { kind: 'first' })
   const [sessions, setSessions] = useState(0)
   const showRecord = () => setView({ kind: 'record' })
@@ -212,11 +223,11 @@ function RunAttendance({ raid, run, runs, record, ctx, onUnsaved }: RunProps & {
   if (view.kind === 'edit') {
     return <AttendanceEditor key={`edit-${view.session}`} raid={raid} run={run} runs={runs} ctx={ctx} base={view.base} current={record} initialRows={rowsFromRecord(view.base)} onSaved={showRecord} onCancel={showRecord} onUnsaved={onUnsaved} />
   }
-  return run && <FirstRecord raid={raid} run={run} runs={runs} ctx={ctx} current={record} onSaved={showRecord} onUnsaved={onUnsaved} />
+  return run && <FirstRecord raid={raid} run={run} runs={runs} clash={clash} ctx={ctx} current={record} onSaved={showRecord} onUnsaved={onUnsaved} />
 }
 
 /** The first record of a raid: the editor, prefilled from the starting snapshot when it is complete, else empty and saying why. */
-function FirstRecord({ raid, run, runs, ctx, current, onSaved, onUnsaved }: RunProps & { run: AttendanceRun; current: AttendanceRecord | null; onSaved: () => void }) {
+function FirstRecord({ raid, run, runs, clash, ctx, current, onSaved, onUnsaved }: RunProps & { run: AttendanceRun; current: AttendanceRecord | null; onSaved: () => void }) {
   const { prefill, version, reload } = usePrefillSnapshot(raid.id)
   if (prefill.status === 'loading') return <p role="status">Reading the starting snapshot...</p>
   const displayNames = new Map(ctx.data.members.map((member) => [member.id, member.displayName]))
@@ -243,5 +254,5 @@ function FirstRecord({ raid, run, runs, ctx, current, onSaved, onUnsaved }: RunP
           ? <p className="raid-attendance-note">This raid has no starting snapshot yet, so the list starts empty. A raid's snapshot is usually taken a few minutes after it starts, and a failed try is retried later. Read it again in a few minutes, or add people from the roster. {again}</p>
           : <p className="raid-history-inline-error" role="alert">{prefill.message} {again}</p>
   // A new read starts the list over, so the editor is made again for each one.
-  return <AttendanceEditor key={`first-${version}`} raid={raid} run={run} runs={runs} ctx={ctx} base={null} current={current} initialRows={rows} note={note} onSaved={onSaved} onCancel={current ? onSaved : undefined} onUnsaved={onUnsaved} />
+  return <AttendanceEditor key={`first-${version}`} raid={raid} run={run} runs={runs} clash={clash} ctx={ctx} base={null} current={current} initialRows={rows} note={note} onSaved={onSaved} onCancel={current ? onSaved : undefined} onUnsaved={onUnsaved} />
 }

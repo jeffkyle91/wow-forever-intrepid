@@ -32,6 +32,14 @@ export function raidRuns(raid: RaidLike, lineups: readonly LineupLike[], records
   })
 }
 
+/**
+ * The recorded raid that counts the same people as `run`: a size recorded as one raid with no team, and a team of that size, are the same evening twice.
+ * (Two leaders can get there at once, when one of them records without teams.) Null when there is none.
+ */
+export function clashingRun(run: AttendanceRun | null, records: readonly RecordLike[]): AttendanceRun | null {
+  return records.flatMap((record) => record.run ?? []).find((other) => run !== null && other.size === run.size && (other.teamKey === null) !== (run.teamKey === null)) ?? null
+}
+
 /** Which of the raids a roll of the addon is about: the one of its size, and by the team's name when that size has several. Undefined when it is none of them. */
 export function runOfRoll(roll: AttendanceRoll, runs: readonly (AttendanceRun | null)[]): AttendanceRun | null | undefined {
   if (runs.includes(null)) return null
